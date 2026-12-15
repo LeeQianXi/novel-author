@@ -11,7 +11,7 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
+import { APPROVAL_KIND_META, formatVolumeTitle, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -43,6 +43,12 @@ const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuer
 useHead({ title: () => project.value ? `${project.value.title} · 概览` : '作品概览' })
 
 const pending = computed(() => approvals.value.filter(item => item.status === 'pending'))
+
+function volumeLabel(title: string) {
+  const volumes = project.value?.volumes ?? []
+  const index = volumes.findIndex(volume => volume.title === title)
+  return index >= 0 ? formatVolumeTitle(index, title) : title
+}
 
 function nodeCountOfType(typeId: string) {
   return allNodes.value.filter(node => node.nodeTypeId === typeId).length
@@ -191,7 +197,7 @@ async function newChapter() {
                       {{ chapter.summary }}
                     </p>
                     <p class="mt-1 text-[11px] text-dimmed">
-                      {{ chapter.volume }} · {{ chapter.words }} 字 · {{ chapter.updatedAt }}
+                      {{ volumeLabel(chapter.volume) }} · {{ chapter.words }} 字 · {{ chapter.updatedAt }}
                     </p>
                   </div>
                   <UIcon

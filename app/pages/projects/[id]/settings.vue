@@ -1,123 +1,29 @@
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { CoverKey, Project, ProjectStatus } from '~/types/studio'
-import { useNovelQuery } from '~/composables/useStudioQueries'
+import {
+  useNovelChaptersQuery,
+  useNovelQuery
+} from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { PROJECT_STATUS_META } from '~/utils/studio'
+import {
+  COVER_CLASS,
+  COVER_LABEL,
+  formatWordCount,
+  PROJECT_STATUS_META
+} from '~/utils/studio'
 
 const route = useRoute()
-const toast = useToast()
-const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const projectId = computed(() => String(route.params.id))
 const novelQuery = useNovelQuery(projectId)
-await novelQuery.refresh()
+const chaptersQuery = useNovelChaptersQuery(projectId)
+await Promise.all([
+  novelQuery.refresh(),
+  chaptersQuery.refresh()
+])
+const { data: chapters } = chaptersQuery
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
-
-const saving = ref(false)
-const settingsForm = reactive<{
-  title: string
-  genre: string
-  premise: string
-  status: ProjectStatus
-  cover: CoverKey
-  targetWords: string
-}>({
-  title: '',
-  genre: '',
-  premise: '',
-  status: 'draft',
-  cover: 'amber',
-  targetWords: ''
-})
-
-const genreItems = computed(() => {
-  const genres = ['东方悬疑', '东方奇幻', '悬疑推理', '公路奇幻', '都市', '科幻', '历史']
-  if (project.value?.genre && !genres.includes(project.value.genre)) {
-    genres.unshift(project.value.genre)
-  }
-  return genres.map(genre => ({ label: genre, value: genre }))
-})
-
-const statusItems = computed(() => (Object.entries(PROJECT_STATUS_META) as [ProjectStatus, { label: string }][])
-  .map(([value, meta]) => ({ label: meta.label, value })))
-
-const coverItems: { label: string, value: CoverKey }[] = [
-  { label: '琥珀', value: 'amber' },
-  { label: '青玉', value: 'jade' },
-  { label: '靛蓝', value: 'indigo' },
-  { label: '玫红', value: 'rose' }
-]
-
-function loadSettings(project: Project) {
-  settingsForm.title = project.title
-  settingsForm.genre = project.genre
-  settingsForm.premise = project.premise
-  settingsForm.status = project.status
-  settingsForm.cover = project.cover
-  settingsForm.targetWords = String(project.targetWords)
-}
-
-watch(project, (value) => {
-  if (value) {
-    loadSettings(value)
-  }
-}, { immediate: true })
-
-async function saveSettings() {
-  if (!project.value) {
-    return
-  }
-
-  const title = settingsForm.title.trim()
-  const genre = settingsForm.genre.trim()
-  const targetWords = Number(settingsForm.targetWords)
-
-  if (!title) {
-    toast.add({ title: '请填写作品名称', color: 'warning' })
-    return
-  }
-  if (!genre) {
-    toast.add({ title: '请选择作品类型', color: 'warning' })
-    return
-  }
-  if (!Number.isFinite(targetWords) || targetWords <= 0) {
-    toast.add({ title: '目标字数必须大于 0', color: 'warning' })
-    return
-  }
-
-  saving.value = true
-  try {
-    const updated = await $fetch<Project>(`/api/novels/${projectId.value}`, {
-      method: 'PATCH',
-      body: {
-        title,
-        genre,
-        premise: settingsForm.premise.trim(),
-        status: settingsForm.status,
-        cover: settingsForm.cover,
-        targetWords: Math.round(targetWords)
-      }
-    })
-    novelStore.upsert(updated)
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.novels() }),
-      queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
-    ])
-    toast.add({ title: '小说设置已保存', color: 'success' })
-  } catch (error) {
-    toast.add({
-      title: '保存小说设置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
-      color: 'error'
-    })
-  } finally {
-    saving.value = false
-  }
-}
+const editOpen = ref(false)
 
 useHead({
   title: () => project.value ? `${project.value.title} · 小说设置` : '小说设置'
@@ -134,91 +40,124 @@ useHead({
     </template>
 
     <template #body>
-      <div class="max-w-3xl">
-        <UPageCard>
-          <template #header>
-            <h2 class="text-base font-semibold text-highlighted">
-              基本信息
+      <div class="space-y-8">
+        <section class="border-b border-default pb-6">
+          <div class="max-w-4xl space-y-3">
+            <h2 class="font-serif text-2xl font-semibold text-highlighted">
+              设置说明
             </h2>
-          </template>
-
-          <template #body>
-            <div class="space-y-4">
-              <UFormField
-                label="作品名称"
-                required
-              >
-                <UInput
-                  v-model="settingsForm.title"
-                  placeholder="例如：长夜渡灯"
-                  class="w-full"
-                />
-              </UFormField>
-
-              <div class="grid gap-4 sm:grid-cols-2">
-                <UFormField
-                  label="类型"
-                  required
-                >
-                  <USelect
-                    v-model="settingsForm.genre"
-                    :items="genreItems"
-                    class="w-full"
-                  />
-                </UFormField>
-                <UFormField label="状态">
-                  <USelect
-                    v-model="settingsForm.status"
-                    :items="statusItems"
-                    class="w-full"
-                  />
-                </UFormField>
-              </div>
-
-              <div class="grid gap-4 sm:grid-cols-2">
-                <UFormField label="封面色">
-                  <USelect
-                    v-model="settingsForm.cover"
-                    :items="coverItems"
-                    class="w-full"
-                  />
-                </UFormField>
-                <UFormField
-                  label="目标字数"
-                  required
-                >
-                  <UInput
-                    v-model="settingsForm.targetWords"
-                    type="number"
-                    min="1"
-                    class="w-full"
-                  />
-                </UFormField>
-              </div>
-
-              <UFormField label="一句话简介">
-                <UTextarea
-                  v-model="settingsForm.premise"
-                  :rows="4"
-                  placeholder="这部作品想讲一个怎样的故事？"
-                  class="w-full"
-                />
-              </UFormField>
+            <div class="space-y-3">
+              <p class="text-base leading-7 text-default">
+                这里展示作品当前的完整设置。点击「编辑设置」可以修改基本信息、写作目标和封面；卷在下方单独管理。
+              </p>
+              <p class="text-sm leading-6 text-muted">
+                修改后会同步到工作台、项目概览和侧边栏；卷序号按顺序自动生成，重命名卷会同步章节，已有章节的卷需先迁移章节才能删除。
+              </p>
             </div>
-          </template>
+          </div>
+        </section>
 
-          <template #footer>
-            <div class="flex w-full items-center justify-end">
-              <UButton
-                icon="i-lucide-check"
-                label="保存设置"
-                :loading="saving"
-                @click="saveSettings"
-              />
+        <section class="space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="font-serif text-xl font-semibold text-highlighted">
+              作品详情
+            </h2>
+            <UButton
+              icon="i-lucide-pencil"
+              label="编辑设置"
+              @click="editOpen = true"
+            />
+          </div>
+
+          <div class="grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(260px,1fr)] lg:items-start">
+            <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+              <div>
+                <dt class="text-xs text-dimmed">
+                  作品名称
+                </dt>
+                <dd class="mt-1 wrap-break-word text-sm text-highlighted">
+                  {{ project.title }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-dimmed">
+                  类型
+                </dt>
+                <dd class="mt-1 text-sm text-default">
+                  {{ project.genre }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-dimmed">
+                  状态
+                </dt>
+                <dd class="mt-1">
+                  <UBadge
+                    :color="PROJECT_STATUS_META[project.status].color"
+                    variant="subtle"
+                    size="sm"
+                  >
+                    {{ PROJECT_STATUS_META[project.status].label }}
+                  </UBadge>
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-dimmed">
+                  目标字数
+                </dt>
+                <dd class="mt-1 text-sm text-default">
+                  {{ formatWordCount(project.targetWords) }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-xs text-dimmed">
+                  封面色
+                </dt>
+                <dd class="mt-1 flex items-center gap-2 text-sm text-default">
+                  <span :class="['size-4 shrink-0 rounded', COVER_CLASS[project.cover]]" />
+                  {{ COVER_LABEL[project.cover] }}
+                </dd>
+              </div>
+              <div class="sm:col-span-2">
+                <dt class="text-xs text-dimmed">
+                  一句话简介
+                </dt>
+                <dd class="mt-1 whitespace-pre-line text-sm leading-6 text-default">
+                  {{ project.premise || '—' }}
+                </dd>
+              </div>
+            </dl>
+
+            <div :class="['flex h-40 flex-col justify-between rounded-xl p-4', COVER_CLASS[project.cover]]">
+              <div class="flex items-start justify-between gap-2">
+                <UBadge
+                  :color="PROJECT_STATUS_META[project.status].color"
+                  variant="solid"
+                  size="sm"
+                >
+                  {{ PROJECT_STATUS_META[project.status].label }}
+                </UBadge>
+                <span class="text-xs font-medium tracking-wide text-default/70">{{ project.genre }}</span>
+              </div>
+              <p class="break-words font-serif text-xl font-semibold tracking-wide text-highlighted">
+                {{ project.title }}
+              </p>
             </div>
-          </template>
-        </UPageCard>
+          </div>
+        </section>
+
+        <NovelVolumesSection
+          :project-id="projectId"
+          :volumes="project.volumes"
+          :chapters="chapters"
+        />
       </div>
+
+      <NovelSettingsSlideover
+        v-model:open="editOpen"
+        :project-id="projectId"
+        :project="project"
+      />
     </template>
   </UDashboardPanel>
 </template>

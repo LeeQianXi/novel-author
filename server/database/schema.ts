@@ -23,6 +23,25 @@ export const novel = pgTable('novel', {
 export type Novel = typeof novel.$inferSelect
 export type NewNovel = typeof novel.$inferInsert
 
+export const volume = pgTable('volume', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  title: varchar('title', { length: 200 }).notNull(),
+  description: text('description'),
+  status: varchar('status', { length: 20 }).notNull().default('planned'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex('volume_novel_id_title_unique').on(table.novelId, table.title),
+  index('volume_novel_id_sort_order_idx').on(table.novelId, table.sortOrder),
+  check('volume_title_not_blank', sql`btrim(${table.title}) <> ''`),
+  check('volume_status_valid', sql`${table.status} in ('planned', 'writing', 'completed')`)
+])
+
+export type Volume = typeof volume.$inferSelect
+export type NewVolume = typeof volume.$inferInsert
+
 export const level = pgTable('level', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),

@@ -8,10 +8,11 @@ import type {
   NodeTypeField,
   Project,
   RoleBinding,
-  SemanticColor
+  SemanticColor,
+  Volume
 } from '../../app/types/studio'
 import { countWords } from '../../app/utils/studio'
-import { createStudioSeed, DEFAULT_NODE_TYPE_SLUGS, makeLevels, makeNodeTypes, roleSeed } from './seed'
+import { createStudioSeed, DEFAULT_NODE_TYPE_SLUGS, makeLevels, makeNodeTypes, makeVolumes, roleSeed } from './seed'
 
 let state = createStudioSeed()
 
@@ -46,8 +47,9 @@ export function createProject(input: { title: string, genre: string, premise: st
     wordCount: 0,
     chapterCount: 0,
     updatedAt: '刚刚',
-    volumes: ['第一卷 未命名']
+    volumes: []
   }
+  project.volumes = makeVolumes(project.id, [{ title: '未命名' }])
   state.projects.unshift(project)
   state.nodeTypes.push(...makeNodeTypes(project.id, DEFAULT_NODE_TYPE_SLUGS))
   state.levels.push(...makeLevels(project.id))
@@ -70,6 +72,35 @@ export function updateProject(
     return null
   }
   Object.assign(project, patch)
+  project.updatedAt = '刚刚'
+  return project
+}
+
+export function syncProjectVolumes(projectId: string, volumes: Volume[]): Project | null {
+  const project = getProject(projectId)
+  if (!project) {
+    return null
+  }
+
+  const renamedVolumes = new Map<string, string>()
+  for (const current of project.volumes) {
+    const next = volumes.find(volume => volume.id === current.id)
+    if (next && next.title !== current.title) {
+      renamedVolumes.set(current.title, next.title)
+    }
+  }
+
+  for (const chapter of state.chapters) {
+    if (chapter.projectId !== projectId) {
+      continue
+    }
+    const renamed = renamedVolumes.get(chapter.volume)
+    if (renamed) {
+      chapter.volume = renamed
+    }
+  }
+
+  project.volumes = volumes
   project.updatedAt = '刚刚'
   return project
 }
@@ -119,6 +150,25 @@ export function migrateLevelNodes(fromLevelId: string, toLevelId: string): numbe
   return migrated
 }
 
+export function migrateVolumeChapters(fromVolumeId: string, toVolumeId: string): number | null {
+  const fromProject = state.projects.find(project => project.volumes.some(volume => volume.id === fromVolumeId))
+  const toProject = state.projects.find(project => project.volumes.some(volume => volume.id === toVolumeId))
+  const fromVolume = fromProject?.volumes.find(volume => volume.id === fromVolumeId)
+  const toVolume = toProject?.volumes.find(volume => volume.id === toVolumeId)
+  if (!fromProject || !toProject || fromProject.id !== toProject.id || !fromVolume || !toVolume || fromVolume.id === toVolume.id) {
+    return null
+  }
+
+  let migrated = 0
+  for (const chapter of state.chapters) {
+    if (chapter.projectId === fromProject.id && chapter.volume === fromVolume.title) {
+      chapter.volume = toVolume.title
+      migrated += 1
+    }
+  }
+  return migrated
+}
+
 export function removeLevel(levelId: string): { level: Level, removedNodes: number } | null {
   const index = state.levels.findIndex(level => level.id === levelId)
   if (index === -1) {
@@ -135,7 +185,7 @@ export function addChapter(projectId: string): Chapter {
   const chapter: Chapter = {
     id: `ch-${Date.now()}`,
     projectId,
-    volume: project?.volumes[project.volumes.length - 1] ?? '未命名卷',
+    volume: project?.volumes[project.volumes.length - 1]?.title ?? '未命名卷',
     title: '未命名章节',
     status: 'draft',
     words: 0,

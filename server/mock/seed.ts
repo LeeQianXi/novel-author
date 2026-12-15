@@ -10,7 +10,8 @@ import type {
   Provider,
   RoleBinding,
   StudioState,
-  Task
+  Task,
+  Volume
 } from '../../app/types/studio'
 
 const chapterContent = {
@@ -243,6 +244,18 @@ export function makeLevels(projectId: string): Level[] {
   }))
 }
 
+export function makeVolumes(
+  projectId: string,
+  seeds: Array<{ title: string, description?: string | null, status?: Volume['status'] }>
+): Volume[] {
+  return seeds.map((seed, index) => ({
+    id: `${projectId}-volume-${index + 1}`,
+    title: seed.title,
+    description: seed.description ?? null,
+    status: seed.status ?? 'planned'
+  }))
+}
+
 export const roleSeed: Omit<RoleBinding, 'id' | 'projectId'>[] = [
   { role: '规划 / 主编', primary: 'claude-sonnet-4', backup: 'gpt-4.1', output: '锚点、大纲或 patch 提议', permission: '不改正文' },
   { role: '作者', primary: 'gpt-4.1', backup: 'qwen3:32b', output: '章节草稿', permission: '只写草稿' },
@@ -264,7 +277,18 @@ export function createStudioSeed(): StudioState {
       wordCount: 86420,
       chapterCount: 5,
       updatedAt: '2 小时前',
-      volumes: ['第一卷 雾上来客', '第二卷 潮下之城']
+      volumes: makeVolumes('wugang', [
+        {
+          title: '雾上来客',
+          description: '雾港失踪案的开端，沈知微第一次沿着旧航线寻找兄长。',
+          status: 'writing'
+        },
+        {
+          title: '潮下之城',
+          description: '旧航线指向潮下旧城，失踪案与旧码头的关系逐渐浮现。',
+          status: 'planned'
+        }
+      ])
     },
     {
       id: 'shanhai',
@@ -277,7 +301,13 @@ export function createStudioSeed(): StudioState {
       wordCount: 8600,
       chapterCount: 2,
       updatedAt: '昨天',
-      volumes: ['第一卷 无地址的信']
+      volumes: makeVolumes('shanhai', [
+        {
+          title: '无地址的信',
+          description: '一封没有地址的信，让邮差走上旧地图里的山路。',
+          status: 'writing'
+        }
+      ])
     },
     {
       id: 'qiri',
@@ -290,7 +320,13 @@ export function createStudioSeed(): StudioState {
       wordCount: 58740,
       chapterCount: 3,
       updatedAt: '3 天前',
-      volumes: ['第一卷 第七个清晨']
+      volumes: makeVolumes('qiri', [
+        {
+          title: '第七个清晨',
+          description: '记忆每天重置，林见在第七天留下声音证据。',
+          status: 'completed'
+        }
+      ])
     }
   ]
 
@@ -298,7 +334,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'wg-ch1',
       projectId: 'wugang',
-      volume: '第一卷 雾上来客',
+      volume: '雾上来客',
       title: '第一章 潮声里的名字',
       status: 'canon',
       words: 3240,
@@ -309,7 +345,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'wg-ch2',
       projectId: 'wugang',
-      volume: '第一卷 雾上来客',
+      volume: '雾上来客',
       title: '第二章 灯下无影',
       status: 'canon',
       words: 3680,
@@ -320,7 +356,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'wg-ch3',
       projectId: 'wugang',
-      volume: '第一卷 雾上来客',
+      volume: '雾上来客',
       title: '第三章 北栈桥的来信',
       status: 'draft',
       words: 1460,
@@ -331,7 +367,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'wg-ch4',
       projectId: 'wugang',
-      volume: '第二卷 潮下之城',
+      volume: '潮下之城',
       title: '第四章 未寄出的航线',
       status: 'review',
       words: 2180,
@@ -342,7 +378,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'wg-ch5',
       projectId: 'wugang',
-      volume: '第二卷 潮下之城',
+      volume: '潮下之城',
       title: '第五章 雾中摆渡人',
       status: 'planned',
       words: 0,
@@ -353,7 +389,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'sh-ch1',
       projectId: 'shanhai',
-      volume: '第一卷 无地址的信',
+      volume: '无地址的信',
       title: '第一章 第一封无地址的信',
       status: 'draft',
       words: 980,
@@ -364,7 +400,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'sh-ch2',
       projectId: 'shanhai',
-      volume: '第一卷 无地址的信',
+      volume: '无地址的信',
       title: '第二章 收信人不存在',
       status: 'planned',
       words: 0,
@@ -375,7 +411,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'qr-ch1',
       projectId: 'qiri',
-      volume: '第一卷 第七个清晨',
+      volume: '第七个清晨',
       title: '第一章 第七个清晨',
       status: 'canon',
       words: 2890,
@@ -386,7 +422,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'qr-ch2',
       projectId: 'qiri',
-      volume: '第一卷 第七个清晨',
+      volume: '第七个清晨',
       title: '第二章 回响的缺口',
       status: 'canon',
       words: 2610,
@@ -397,7 +433,7 @@ export function createStudioSeed(): StudioState {
     {
       id: 'qr-ch3',
       projectId: 'qiri',
-      volume: '第一卷 第七个清晨',
+      volume: '第七个清晨',
       title: '第三章 明日不再来',
       status: 'canon',
       words: 2410,

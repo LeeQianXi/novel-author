@@ -4,6 +4,15 @@ export type SemanticColor = 'primary' | 'secondary' | 'success' | 'info' | 'warn
 
 export type ProjectStatus = 'draft' | 'serializing' | 'completed'
 
+export type VolumeStatus = 'planned' | 'writing' | 'completed'
+
+export interface Volume {
+  id: string
+  title: string
+  description: string | null
+  status: VolumeStatus
+}
+
 export interface Project {
   id: string
   title: string
@@ -15,7 +24,7 @@ export interface Project {
   wordCount: number
   chapterCount: number
   updatedAt: string
-  volumes: string[]
+  volumes: Volume[]
 }
 
 export type ChapterStatus = 'canon' | 'draft' | 'review' | 'planned'

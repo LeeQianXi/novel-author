@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { Chapter, ChapterStatus } from '~/types/studio'
-import { CHAPTER_STATUS_META } from '~/utils/studio'
+import type { Chapter, ChapterStatus, Volume } from '~/types/studio'
+import { CHAPTER_STATUS_META, formatVolumeTitle } from '~/utils/studio'
 
 const props = defineProps<{
   chapters: Chapter[]
   selectedId?: string
+  volumes: Volume[]
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +29,11 @@ const groups = computed(() => {
   }
   return [...map.entries()].map(([volume, items]) => ({ volume, items }))
 })
+
+function volumeLabel(title: string) {
+  const index = props.volumes.findIndex(volume => volume.title === title)
+  return index >= 0 ? formatVolumeTitle(index, title) : title
+}
 </script>
 
 <template>
@@ -52,7 +58,7 @@ const groups = computed(() => {
         :key="group.volume"
       >
         <p class="px-2 pb-1.5 text-[11px] font-medium text-dimmed">
-          {{ group.volume }}
+          {{ volumeLabel(group.volume) }}
         </p>
         <ul class="space-y-0.5">
           <li

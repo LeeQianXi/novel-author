@@ -5,7 +5,7 @@ import type { Chapter } from '~/types/studio'
 import { useNovelChaptersQuery, useNovelQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { countWords } from '~/utils/studio'
+import { countWords, formatVolumeTitle } from '~/utils/studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +20,12 @@ await Promise.all([novelQuery.refresh(), chaptersQuery.refresh()])
 const { data: chapterList } = chaptersQuery
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
 const chapters = computed(() => chapterList.value ?? [])
+
+function volumeLabel(title: string) {
+  const volumes = project.value?.volumes ?? []
+  const index = volumes.findIndex(volume => volume.title === title)
+  return index >= 0 ? formatVolumeTitle(index, title) : title
+}
 
 const selectedId = ref(typeof route.query.chapter === 'string' ? route.query.chapter : '')
 
@@ -201,7 +207,7 @@ function generate() {
               v-if="chapter"
               class="hidden truncate text-xs text-dimmed sm:inline"
             >
-              {{ chapter.volume }}
+              {{ volumeLabel(chapter.volume) }}
             </span>
             <ChapterStatusBadge
               v-if="chapter"
@@ -251,6 +257,7 @@ function generate() {
             <EditorChapterList
               :chapters="chapters"
               :selected-id="chapter?.id"
+              :volumes="project?.volumes ?? []"
               @select="selectChapter"
               @create="addChapter"
             />
@@ -262,7 +269,7 @@ function generate() {
               class="mx-auto max-w-3xl px-6 pb-16 pt-10 sm:px-10 lg:pt-14"
             >
               <p class="text-[11px] tracking-[0.18em] text-dimmed">
-                {{ chapter.volume }} · 草稿
+                {{ volumeLabel(chapter.volume) }} · 草稿
               </p>
 
               <UInput
@@ -341,7 +348,7 @@ function generate() {
             <span
               v-if="chapter"
               class="truncate"
-            >{{ chapter.volume }}</span>
+            >{{ volumeLabel(chapter.volume) }}</span>
           </div>
           <div class="flex shrink-0 items-center gap-3">
             <span class="hidden items-center gap-1.5 sm:flex">
@@ -368,6 +375,7 @@ function generate() {
             <EditorChapterList
               :chapters="chapters"
               :selected-id="chapter?.id"
+              :volumes="project?.volumes ?? []"
               @select="selectChapter"
               @create="addChapter"
             />

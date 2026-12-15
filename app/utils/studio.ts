@@ -7,7 +7,8 @@ import type {
   ProjectStatus,
   ProviderStatus,
   SemanticColor,
-  TaskStatus
+  TaskStatus,
+  VolumeStatus
 } from '~/types/studio'
 
 export const CHAPTER_STATUS_META: Record<ChapterStatus, { label: string, color: SemanticColor }> = {
@@ -32,10 +33,42 @@ export const COVER_CLASS: Record<CoverKey, string> = {
   rose: 'project-cover--rose'
 }
 
+export const COVER_LABEL: Record<CoverKey, string> = {
+  amber: '琥珀',
+  jade: '青玉',
+  indigo: '靛蓝',
+  rose: '玫红'
+}
+
 export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string, color: SemanticColor }> = {
   draft: { label: '筹备中', color: 'info' },
   serializing: { label: '连载中', color: 'success' },
   completed: { label: '已完结', color: 'neutral' }
+}
+
+export const VOLUME_STATUS_META: Record<VolumeStatus, { label: string, color: SemanticColor }> = {
+  planned: { label: '规划中', color: 'neutral' },
+  writing: { label: '写作中', color: 'info' },
+  completed: { label: '已完成', color: 'success' }
+}
+
+const CHINESE_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+
+export function formatVolumeNumber(index: number) {
+  const number = index + 1
+  if (number < 10) {
+    return `第${CHINESE_DIGITS[number]}卷`
+  }
+  if (number < 100) {
+    const tens = Math.floor(number / 10)
+    const ones = number % 10
+    return `第${tens === 1 ? '' : CHINESE_DIGITS[tens]}十${ones ? CHINESE_DIGITS[ones] : ''}卷`
+  }
+  return `第${number}卷`
+}
+
+export function formatVolumeTitle(index: number, title: string) {
+  return `${formatVolumeNumber(index)} ${title}`
 }
 
 export const APPROVAL_KIND_META: Record<ApprovalKind, string> = {
