@@ -1,0 +1,10 @@
+allowBuilds:
+  '@parcel/watcher': false
+  '@tailwindcss/oxide': false
+  esbuild: false
+  unrs-resolver: false
+  vue-demi: false
+
+minimumReleaseAgeExclude:
+  - '@nuxt/ui'
+  - '@nuxt/scripts@1.4.0'

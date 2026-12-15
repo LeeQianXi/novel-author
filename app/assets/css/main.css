@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@theme static {
+  --font-sans: 'Public Sans', ui-sans-serif, system-ui, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-green-50: #EFFDF5;
+  --color-green-100: #D9FBE8;
+  --color-green-200: #B3F5D1;
+  --color-green-300: #75EDAE;
+  --color-green-400: #00DC82;
+  --color-green-500: #00C16A;
+  --color-green-600: #00A155;
+  --color-green-700: #007F45;
+  --color-green-800: #016538;
+  --color-green-900: #0A5331;
+  --color-green-950: #052E16;
+}
+
+@layer theme {
+  :root,
+  .light {
+    --ui-container: 80rem;
+
+    --ui-text-dimmed: var(--ui-color-neutral-500);
+    --ui-text-muted: var(--ui-color-neutral-600);
+    --ui-text-highlighted: var(--ui-color-neutral-950);
+    --ui-border-muted: color-mix(in oklab, var(--ui-color-neutral-100), var(--ui-color-neutral-200));
+
+    --code-keyword: #7C3AED;
+    --code-function: #2563EB;
+    --code-attribute: #BE185D;
+    --code-string: var(--ui-color-neutral-700);
+    --code-highlight: color-mix(in oklab, var(--ui-color-neutral-950) 4%, transparent);
+
+    --file-typescript: #2563EB;
+    --file-vue: #15803D;
+  }
+
+  .dark {
+    --ui-bg: var(--ui-color-neutral-950);
+    --ui-bg-muted: color-mix(in oklab, var(--ui-color-neutral-950), var(--ui-color-neutral-900));
+
+    --ui-text-dimmed: color-mix(in oklab, var(--ui-color-neutral-400), var(--ui-color-neutral-500));
+    --ui-text-muted: var(--ui-color-neutral-400);
+    --ui-text-highlighted: var(--ui-color-neutral-50);
+    --ui-border-muted: color-mix(in oklab, var(--ui-color-neutral-900), var(--ui-color-neutral-800));
+
+    --code-keyword: #C4B5FD;
+    --code-function: #93C5FD;
+    --code-attribute: #F9A8D4;
+    --code-string: var(--ui-color-neutral-300);
+    --code-highlight: rgb(255 255 255 / 4%);
+
+    --file-typescript: #60A5FA;
+    --file-vue: #4ADE80;
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--ui-bg);
+  color: var(--ui-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: color-mix(in oklab, var(--ui-primary) 25%, transparent);
+}
+
+.project-cover--amber {
+  background:
+    radial-gradient(120% 120% at 12% 0%, oklch(0.92 0.07 82), transparent 58%),
+    linear-gradient(135deg, oklch(0.95 0.035 78), oklch(0.87 0.075 55) 55%, oklch(0.91 0.05 98));
+}
+
+.project-cover--jade {
+  background:
+    radial-gradient(120% 120% at 85% 0%, oklch(0.9 0.06 175), transparent 55%),
+    linear-gradient(135deg, oklch(0.94 0.03 155), oklch(0.86 0.06 172) 55%, oklch(0.92 0.035 135));
+}
+
+.project-cover--indigo {
+  background:
+    radial-gradient(120% 120% at 15% 0%, oklch(0.9 0.06 265), transparent 55%),
+    linear-gradient(135deg, oklch(0.94 0.03 255), oklch(0.85 0.07 280) 55%, oklch(0.92 0.04 240));
+}
+
+.project-cover--rose {
+  background:
+    radial-gradient(120% 120% at 85% 0%, oklch(0.92 0.06 15), transparent 55%),
+    linear-gradient(135deg, oklch(0.95 0.03 20), oklch(0.87 0.07 5) 55%, oklch(0.93 0.04 40));
+}
+
+.dark .project-cover--amber {
+  background:
+    radial-gradient(120% 120% at 12% 0%, oklch(0.42 0.08 75), transparent 58%),
+    linear-gradient(135deg, oklch(0.32 0.04 85), oklch(0.38 0.07 55) 55%, oklch(0.3 0.04 100));
+}
+
+.dark .project-cover--jade {
+  background:
+    radial-gradient(120% 120% at 85% 0%, oklch(0.4 0.07 175), transparent 55%),
+    linear-gradient(135deg, oklch(0.3 0.04 155), oklch(0.36 0.07 172) 55%, oklch(0.28 0.04 135));
+}
+
+.dark .project-cover--indigo {
+  background:
+    radial-gradient(120% 120% at 15% 0%, oklch(0.4 0.07 265), transparent 55%),
+    linear-gradient(135deg, oklch(0.3 0.04 255), oklch(0.35 0.08 280) 55%, oklch(0.28 0.04 240));
+}
+
+.dark .project-cover--rose {
+  background:
+    radial-gradient(120% 120% at 85% 0%, oklch(0.42 0.07 15), transparent 55%),
+    linear-gradient(135deg, oklch(0.31 0.04 20), oklch(0.37 0.08 5) 55%, oklch(0.29 0.04 40));
+}

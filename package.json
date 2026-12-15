@@ -1,0 +1,38 @@
+{
+  "name": "novel-author",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nuxt build",
+    "dev": "nuxt dev",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "lint": "eslint .",
+    "typecheck": "nuxt typecheck"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
+    "@element-plus/nuxt": "1.2.1",
+    "@iconify-json/lucide": "^1.2.166",
+    "@iconify-json/simple-icons": "^1.2.107",
+    "@nuxt/scripts": "1.4.0",
+    "@nuxt/ui": "^4.13.2",
+    "@pinia/colada": "^2.0.3",
+    "@pinia/colada-nuxt": "1.2.1",
+    "@pinia/nuxt": "1.0.3",
+    "@vueuse/nuxt": "15.1.0",
+    "element-plus": "^2.14.9",
+    "nuxt": "^4.7.1",
+    "pinia": "^4.1.0",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-better-tailwindcss": "^4.12.0",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.4.1"
+  },
+  "packageManager": "pnpm@12.29.0"
+}
