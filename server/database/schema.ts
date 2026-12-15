@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
-import { check, integer, jsonb, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
+import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
+import type { NodeTypeField } from './validation'
 
 export const novel = pgTable('novel', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
@@ -46,7 +47,7 @@ export const nodeType = pgTable('node_type', {
   description: text('description'),
   icon: varchar('icon', { length: 100 }),
   color: varchar('color', { length: 20 }),
-  fields: jsonb('fields').$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+  fields: jsonb('fields').$type<NodeTypeField[]>().notNull().default(sql`'[]'::jsonb`),
   sortOrder: integer('sort_order').notNull().default(0),
   meta: jsonb('meta').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -59,3 +60,24 @@ export const nodeType = pgTable('node_type', {
 
 export type NodeType = typeof nodeType.$inferSelect
 export type NewNodeType = typeof nodeType.$inferInsert
+
+export const node = pgTable('node', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  nodeTypeId: integer('node_type_id').notNull().references(() => nodeType.id, { onDelete: 'restrict' }),
+  levelId: integer('level_id').notNull().references(() => level.id, { onDelete: 'restrict' }),
+  name: varchar('name', { length: 200 }).notNull(),
+  description: text('description'),
+  data: jsonb('data').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  meta: jsonb('meta').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('node_novel_id_idx').on(table.novelId),
+  index('node_node_type_id_idx').on(table.nodeTypeId),
+  index('node_level_id_idx').on(table.levelId),
+  check('node_name_not_blank', sql`btrim(${table.name}) <> ''`)
+])
+
+export type Node = typeof node.$inferSelect
+export type NewNode = typeof node.$inferInsert
