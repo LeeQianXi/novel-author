@@ -1,12 +1,41 @@
 <script setup lang="ts">
+import {
+  useNovelLevelsQuery,
+  useNovelNodesQuery,
+  useNovelNodeTypesQuery,
+  useNovelQuery
+} from '~/composables/useStudioQueries'
+import { useNovelMetadataStore } from '~/stores/novels'
+import { NODE_FIELD_TYPE_OPTIONS } from '~/utils/studio'
+
 const route = useRoute()
-const store = useStudioStore()
+const novelStore = useNovelMetadataStore()
 
 const projectId = computed(() => String(route.params.id))
-const typeId = computed(() => String(route.params.nodeType))
-const project = computed(() => store.getProject(projectId.value))
-const nodeType = computed(() => store.nodeTypeById(typeId.value))
-const nodeCount = computed(() => store.nodesOf(projectId.value).filter(node => node.typeId === typeId.value).length)
+const typeSlug = computed(() => String(route.params.nodeType))
+const novelQuery = useNovelQuery(projectId)
+const nodeTypesQuery = useNovelNodeTypesQuery(projectId)
+const nodesQuery = useNovelNodesQuery(projectId)
+const levelsQuery = useNovelLevelsQuery(projectId)
+await Promise.all([
+  novelQuery.refresh(),
+  nodeTypesQuery.refresh(),
+  nodesQuery.refresh(),
+  levelsQuery.refresh()
+])
+const { data: nodeTypes } = nodeTypesQuery
+const { data: nodes } = nodesQuery
+const { data: levels } = levelsQuery
+const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const nodeType = computed(() => nodeTypes.value.find(type => type.type === typeSlug.value))
+const nodeCount = computed(() => nodeType.value
+  ? nodes.value.filter(node => node.nodeTypeId === nodeType.value?.id).length
+  : 0
+)
+
+const fieldTypeLabels = Object.fromEntries(
+  NODE_FIELD_TYPE_OPTIONS.map(option => [option.value, option.label])
+)
 
 useHead({
   title: () => project.value && nodeType.value
@@ -16,67 +45,88 @@ useHead({
 </script>
 
 <template>
-  <div v-if="project">
-    <div
-      v-if="nodeType"
-      class="mx-auto max-w-6xl px-5 py-6 sm:px-8 sm:py-8"
-    >
-      <p class="text-[11px] tracking-[0.18em] text-dimmed">
-        NODE TYPE
+  <UDashboardPanel
+    v-if="nodeType"
+    id="node-type-panel"
+  >
+    <template #header>
+      <UDashboardNavbar :title="nodeType.name">
+        <template #title>
+          <span class="flex items-center gap-2">
+            <UIcon
+              :name="nodeType.icon"
+              class="size-5"
+            />
+            <span>{{ nodeType.name }}</span>
+          </span>
+        </template>
+      </UDashboardNavbar>
+    </template>
+    <template #body>
+      <p class="text-xs text-dimmed">
+        {{ nodeType.type }} · {{ nodeCount }} 个节点
       </p>
-
-      <div class="mt-2 flex items-center gap-3">
-        <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-elevated text-muted">
-          <UIcon
-            :name="nodeType.icon"
-            class="size-5"
-          />
-        </span>
-        <div class="min-w-0">
-          <h1 class="font-serif text-2xl font-semibold tracking-tight text-highlighted sm:text-3xl">
-            {{ nodeType.name }}
-          </h1>
-          <p class="mt-1 text-xs text-dimmed">
-            节点类型 · {{ nodeCount }} 个节点
-          </p>
-        </div>
-      </div>
-
-      <p class="mt-3 max-w-2xl text-sm leading-6 text-muted">
-        与其它类型同构：节点可添加、可移除；字段、状态与关系由节点自己携带，类型只决定标签。
+      <p
+        v-if="nodeType.description"
+        class="max-w-2xl text-sm leading-6 text-muted"
+      >
+        {{ nodeType.description }}
       </p>
-
-      <NodeCollection
-        :project-id="projectId"
-        :type-id="typeId"
-        class="mt-6"
-      />
-    </div>
-
-    <div
-      v-else
-      class="grid min-h-[60vh] place-items-center px-6"
-    >
-      <div class="text-center">
-        <div class="mx-auto grid size-12 place-items-center rounded-full bg-elevated text-dimmed">
-          <UIcon
-            name="i-lucide-shapes"
-            class="size-6"
-          />
-        </div>
-        <h1 class="mt-4 font-serif text-xl font-semibold text-highlighted">
-          找不到这个节点类型
-        </h1>
-        <p class="mt-2 text-sm text-muted">
-          它可能已被移除，或地址有误。
-        </p>
-        <UButton
-          class="mt-5"
-          icon="i-lucide-arrow-left"
-          label="返回节点"
-          :to="`/projects/${project.id}/nodes`"
+      <div class="space-y-6">
+        <section
+          v-if="nodeType.fields.length"
+          class="rounded-2xl border border-default p-4"
+        >
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-highlighted">
+              字段定义
+            </h2>
+          </div>
+          <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              v-for="field in nodeType.fields"
+              :key="field.key"
+              class="rounded-lg bg-elevated/60 px-3 py-2"
+            >
+              <div class="flex items-center gap-2">
+                <span class="truncate text-sm font-medium text-highlighted">{{ field.label }}</span>
+                <code class="text-[10px] text-dimmed">{{ field.key }}</code>
+                <UBadge
+                  v-if="field.required"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                  class="ml-auto shrink-0"
+                >
+                  必填
+                </UBadge>
+              </div>
+              <p class="mt-1 truncate text-[11px] text-dimmed">
+                {{ fieldTypeLabels[field.type] ?? field.type }}<template v-if="field.options?.length">
+                  · {{ field.options.join(' / ') }}
+                </template>
+              </p>
+            </div>
+          </div>
+        </section>
+        <NodeCollection
+          :project-id="projectId"
+          :type-id="nodeType.id"
+          :nodes="nodes"
+          :node-types="nodeTypes"
+          :levels="levels"
         />
       </div>
-    </div>
-  </div>
+    </template>
+  </UDashboardPanel>
+
+  <UEmpty
+    v-else
+    class="min-h-[60vh]"
+    icon="i-lucide-shapes"
+    title="找不到这个节点类型"
+    variant="naked"
+    size="xl"
+    :actions="[{ label: '返回节点', icon: 'i-lucide-arrow-left', to: `/projects/${projectId}/nodes` }]"
+  />
 </template>

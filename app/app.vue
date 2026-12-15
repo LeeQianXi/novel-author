@@ -21,6 +21,9 @@ useSeoMeta({
 
 <template>
   <UApp :locale="zh_cn">
-    <NuxtPage />
+    <NuxtLoadingIndicator color="var(--ui-primary)" />
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
   </UApp>
 </template>

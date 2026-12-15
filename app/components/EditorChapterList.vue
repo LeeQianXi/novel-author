@@ -90,7 +90,7 @@ const groups = computed(() => {
         v-if="!chapters.length"
         class="px-3 py-8 text-center text-xs text-dimmed"
       >
-        还没有章节，点击右上角新建。
+        暂无
       </p>
     </div>
   </div>

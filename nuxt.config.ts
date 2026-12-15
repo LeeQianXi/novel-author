@@ -27,7 +27,8 @@ export default defineNuxtConfig({
   },
 
   routeRules: {
-    '/': { prerender: true }
+    '/': { prerender: true },
+    '/api': { prerender: false }
   },
 
   compatibilityDate: '2026-06-30',

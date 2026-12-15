@@ -1,16 +1,20 @@
-import type { ChapterStatus, CoverKey, EdgeClass, SemanticColor, TaskStatus } from '~/types/studio'
+import type {
+  ApprovalKind,
+  ApprovalRisk,
+  ChapterStatus,
+  CoverKey,
+  NodeFieldType,
+  ProjectStatus,
+  ProviderStatus,
+  SemanticColor,
+  TaskStatus
+} from '~/types/studio'
 
 export const CHAPTER_STATUS_META: Record<ChapterStatus, { label: string, color: SemanticColor }> = {
   canon: { label: '正典', color: 'success' },
   draft: { label: '草稿', color: 'info' },
   review: { label: '待审', color: 'warning' },
   planned: { label: '待写', color: 'neutral' }
-}
-
-export const EDGE_CLASS_META: Record<EdgeClass, { label: string, color: SemanticColor }> = {
-  struct: { label: '结构边', color: 'neutral' },
-  mesh: { label: '网状边', color: 'info' },
-  skip: { label: '跳跃边', color: 'warning' }
 }
 
 export const TASK_STATUS_META: Record<TaskStatus, { label: string, color: SemanticColor }> = {
@@ -28,10 +32,29 @@ export const COVER_CLASS: Record<CoverKey, string> = {
   rose: 'project-cover--rose'
 }
 
-export const PROJECT_STATUS_COLOR: Record<'筹备中' | '连载中' | '已完结', SemanticColor> = {
-  筹备中: 'info',
-  连载中: 'success',
-  已完结: 'neutral'
+export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string, color: SemanticColor }> = {
+  draft: { label: '筹备中', color: 'info' },
+  serializing: { label: '连载中', color: 'success' },
+  completed: { label: '已完结', color: 'neutral' }
+}
+
+export const APPROVAL_KIND_META: Record<ApprovalKind, string> = {
+  setting_change: '设定变更',
+  chapter_submit: '章节提交',
+  new_node: '新节点',
+  state_extraction: '状态抽取'
+}
+
+export const APPROVAL_RISK_META: Record<ApprovalRisk, { label: string, color: SemanticColor }> = {
+  low: { label: '低', color: 'neutral' },
+  medium: { label: '中', color: 'warning' },
+  high: { label: '高', color: 'error' }
+}
+
+export const PROVIDER_STATUS_META: Record<ProviderStatus, { label: string, color: SemanticColor }> = {
+  connected: { label: '已连接', color: 'success' },
+  configured: { label: '已配置', color: 'info' },
+  unconfigured: { label: '未配置', color: 'neutral' }
 }
 
 export const NODE_TYPE_COLOR_OPTIONS: { label: string, value: SemanticColor }[] = [
@@ -60,6 +83,16 @@ export const NODE_TYPE_ICON_OPTIONS: { label: string, value: string }[] = [
   { label: '其他', value: 'i-lucide-shapes' }
 ]
 
+export const NODE_FIELD_TYPE_OPTIONS: { label: string, value: NodeFieldType }[] = [
+  { label: '单行文本', value: 'string' },
+  { label: '长文本', value: 'text' },
+  { label: '数字', value: 'number' },
+  { label: '布尔', value: 'boolean' },
+  { label: '日期时间', value: 'date' },
+  { label: '枚举', value: 'enum' },
+  { label: 'JSON', value: 'json' }
+]
+
 export function countWords(text: string): number {
   return text.replace(/\s+/g, '').length
 }
@@ -69,4 +102,17 @@ export function formatWordCount(words: number): string {
     return `${(words / 10000).toFixed(1)} 万字`
   }
   return `${words} 字`
+}
+
+export function formatNodeFieldValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return '—'
+  }
+  if (typeof value === 'boolean') {
+    return value ? '是' : '否'
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value)
+  }
+  return String(value)
 }

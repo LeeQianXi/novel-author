@@ -2,15 +2,18 @@ export type CoverKey = 'amber' | 'jade' | 'indigo' | 'rose'
 
 export type SemanticColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
 
+export type ProjectStatus = 'draft' | 'serializing' | 'completed'
+
 export interface Project {
   id: string
   title: string
   genre: string
   premise: string
-  status: '筹备中' | '连载中' | '已完结'
+  status: ProjectStatus
   cover: CoverKey
   targetWords: number
   wordCount: number
+  chapterCount: number
   updatedAt: string
   volumes: string[]
 }
@@ -29,63 +32,67 @@ export interface Chapter {
   content: string
 }
 
-export interface NodeType {
-  id: string
-  name: string
-  color: SemanticColor
-  icon: string
+export type NodeFieldType = 'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum' | 'json'
+
+export interface NodeTypeField {
+  key: string
+  label: string
+  type: NodeFieldType
+  required: boolean
+  default?: unknown
+  options?: string[]
+  description?: string
 }
 
-export type EdgeClass = 'struct' | 'mesh' | 'skip'
+export interface NodeType {
+  id: string
+  projectId: string
+  type: string
+  name: string
+  description: string | null
+  icon: string
+  color: SemanticColor
+  fields: NodeTypeField[]
+  sortOrder: number
+  meta: Record<string, unknown>
+}
+
+export interface Level {
+  id: string
+  projectId: string
+  name: string
+  description: string | null
+  level: number
+}
+
+export interface CanonNode {
+  id: string
+  projectId: string
+  nodeTypeId: string
+  levelId: string
+  name: string
+  description: string | null
+  data: Record<string, unknown>
+  meta: Record<string, unknown>
+}
 
 export interface NodeField {
   label: string
   value: string
 }
 
-export interface NodeRelation {
-  type: string
-  label: string
-  targetId: string
-  edgeClass: EdgeClass
-}
+export type ApprovalKind = 'setting_change' | 'chapter_submit' | 'new_node' | 'state_extraction'
 
-export interface Evidence {
-  chapterTitle: string
-  quote: string
-  revision?: number
-}
-
-export interface NodeFrontier {
-  latest: string
-  next: string
-  obligations: string[]
-}
-
-export interface CanonNode {
-  id: string
-  projectId: string
-  typeId: string
-  name: string
-  scope: string
-  status: '正典' | '提议'
-  version: number
-  summary: string
-  staticFields?: NodeField[]
-  stateFields?: NodeField[]
-  relations: NodeRelation[]
-  evidence: Evidence[]
-  frontier?: NodeFrontier
-}
+export type ApprovalRisk = 'low' | 'medium' | 'high'
 
 export interface Approval {
   id: string
   projectId: string
-  kind: '设定变更' | '章节提交' | '新节点' | '状态抽取'
+  kind: ApprovalKind
   title: string
   description: string
   source: string
-  risk: '低' | '中' | '高'
+  risk: ApprovalRisk
   evidence: string
   diff: NodeField[]
   status: 'pending' | 'approved' | 'rejected'
@@ -106,11 +113,13 @@ export interface Task {
   summary: string
 }
 
+export type ProviderStatus = 'connected' | 'configured' | 'unconfigured'
+
 export interface Provider {
   id: string
   name: string
   baseUrl: string
-  status: '已连接' | '已配置' | '未配置'
+  status: ProviderStatus
   keyHint: string
   modelCount: number
   lastSync: string
@@ -134,4 +143,67 @@ export interface RoleBinding {
   backup: string
   output: string
   permission: string
+}
+
+export interface CallLog {
+  id: string
+  projectId: string
+  time: string
+  task: string
+  role: string
+  model: string
+  tokens: string
+  latency: string
+  success: boolean
+}
+
+export interface ChapterContextItem {
+  level: string
+  title: string
+  detail: string
+  reason: string
+}
+
+export interface ChapterAssertion {
+  text: string
+  state: string
+  color: SemanticColor
+  evidence: string
+}
+
+export interface ChapterIssue {
+  severity: string
+  color: SemanticColor
+  title: string
+  detail: string
+  ref: string
+}
+
+export interface ChapterInsights {
+  contextItems: ChapterContextItem[]
+  assertions: ChapterAssertion[]
+  issues: ChapterIssue[]
+}
+
+export interface StudioState {
+  projects: Project[]
+  chapters: Chapter[]
+  nodes: CanonNode[]
+  nodeTypes: NodeType[]
+  levels: Level[]
+  approvals: Approval[]
+  tasks: Task[]
+  providers: Provider[]
+  models: ModelInfo[]
+  roleBindings: RoleBinding[]
+}
+
+export interface DashboardData {
+  novels: Project[]
+  pendingApprovals: Approval[]
+  activeTasks: Task[]
+  runningTaskCount: number
+  queuedTaskCount: number
+  nodeCount: number
+  nodeNovelCount: number
 }

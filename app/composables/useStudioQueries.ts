@@ -1,0 +1,167 @@
+import type { MaybeRefOrGetter } from 'vue'
+import { computed, toValue } from 'vue'
+import type {
+  Approval,
+  CallLog,
+  CanonNode,
+  Chapter,
+  ChapterInsights,
+  DashboardData,
+  Level,
+  ModelInfo,
+  NodeType,
+  Project,
+  Provider,
+  RoleBinding,
+  Task
+} from '~/types/studio'
+import { useNovelMetadataStore } from '~/stores/novels'
+import { queryKeys } from '~/utils/queryKeys'
+
+const NOVEL_STALE_TIME = 5 * 60 * 1000
+
+function useProjectId(projectId: MaybeRefOrGetter<string>) {
+  return computed(() => toValue(projectId))
+}
+
+function useProjectListQuery<T>(
+  projectId: MaybeRefOrGetter<string>,
+  key: (id: string) => string[],
+  url: (id: string) => string
+) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => [...key(id.value)],
+    query: () => $fetch<T[]>(url(id.value)),
+    enabled: () => Boolean(id.value),
+    initialData: () => [] as T[],
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useNovelsQuery() {
+  const novelStore = useNovelMetadataStore()
+  return useQuery({
+    key: queryKeys.novels,
+    query: async () => {
+      const novels = await $fetch<Project[]>('/api/novels')
+      novelStore.setList(novels)
+      return novels
+    },
+    initialData: () => novelStore.list,
+    initialDataUpdatedAt: 0,
+    staleTime: NOVEL_STALE_TIME
+  })
+}
+
+export function useNovelQuery(projectId: MaybeRefOrGetter<string>) {
+  const novelStore = useNovelMetadataStore()
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => [...queryKeys.novel(id.value)],
+    query: async () => {
+      const novel = await $fetch<Project>(`/api/novels/${id.value}`)
+      novelStore.upsert(novel)
+      return novel
+    },
+    enabled: () => Boolean(id.value),
+    initialData: () => novelStore.getNovel(id.value),
+    initialDataUpdatedAt: 0,
+    staleTime: NOVEL_STALE_TIME
+  })
+}
+
+export function useDashboardQuery() {
+  const novelStore = useNovelMetadataStore()
+  return useQuery({
+    key: queryKeys.dashboard,
+    query: async () => {
+      const dashboard = await $fetch<DashboardData>('/api/dashboard')
+      novelStore.upsertMany(dashboard.novels)
+      return dashboard
+    },
+    initialData: () => ({
+      novels: novelStore.list,
+      pendingApprovals: [],
+      activeTasks: [],
+      runningTaskCount: 0,
+      queuedTaskCount: 0,
+      nodeCount: 0,
+      nodeNovelCount: 0
+    }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useNovelChaptersQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<Chapter>(projectId, queryKeys.chapters, id => `/api/novels/${id}/chapters`)
+}
+
+export function useNovelNodesQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<CanonNode>(projectId, queryKeys.nodes, id => `/api/novels/${id}/nodes`)
+}
+
+export function useNovelNodeTypesQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<NodeType>(projectId, queryKeys.nodeTypes, id => `/api/novels/${id}/node-types`)
+}
+
+export function useNovelLevelsQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<Level>(projectId, queryKeys.levels, id => `/api/novels/${id}/levels`)
+}
+
+export function useNovelApprovalsQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<Approval>(projectId, queryKeys.approvals, id => `/api/novels/${id}/approvals`)
+}
+
+export function useNovelTasksQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<Task>(projectId, queryKeys.tasks, id => `/api/novels/${id}/tasks`)
+}
+
+export function useProvidersQuery() {
+  return useQuery({
+    key: queryKeys.providers,
+    query: () => $fetch<Provider[]>('/api/providers'),
+    initialData: () => [],
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useModelsQuery() {
+  return useQuery({
+    key: queryKeys.models,
+    query: () => $fetch<ModelInfo[]>('/api/models'),
+    initialData: () => [],
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useRoleBindingsQuery() {
+  return useQuery({
+    key: queryKeys.roleBindings,
+    query: () => $fetch<RoleBinding[]>('/api/role-bindings'),
+    initialData: () => [],
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useCallLogsQuery() {
+  return useQuery({
+    key: queryKeys.callLogs,
+    query: () => $fetch<CallLog[]>('/api/call-logs'),
+    initialData: () => [],
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useChapterInsightsQuery() {
+  return useQuery({
+    key: queryKeys.chapterInsights,
+    query: () => $fetch<ChapterInsights>('/api/chapter-insights'),
+    initialData: () => ({
+      contextItems: [],
+      assertions: [],
+      issues: []
+    }),
+    initialDataUpdatedAt: 0
+  })
+}

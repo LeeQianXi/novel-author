@@ -1,110 +1,191 @@
 <script setup lang="ts">
+import { useQueryCache } from '@pinia/colada'
+import type { CanonNode, Level, NodeFieldType, NodeType, NodeTypeField } from '~/types/studio'
+import { queryKeys } from '~/utils/queryKeys'
+import { formatNodeFieldValue } from '~/utils/studio'
+
 const props = defineProps<{
   projectId: string
   typeId?: string
+  nodes: CanonNode[]
+  nodeTypes: NodeType[]
+  levels: Level[]
 }>()
 
 const route = useRoute()
 const toast = useToast()
-const store = useStudioStore()
+const queryCache = useQueryCache()
 
-const allNodes = computed(() => store.nodesOf(props.projectId))
+const fixedType = computed(() => props.typeId
+  ? props.nodeTypes.find(type => type.id === props.typeId)
+  : undefined
+)
 const scopeNodes = computed(() => props.typeId
-  ? allNodes.value.filter(node => node.typeId === props.typeId)
-  : allNodes.value
+  ? props.nodes.filter(node => node.nodeTypeId === props.typeId)
+  : props.nodes
 )
 
 const search = ref('')
 const typeFilter = ref('all')
+const levelFilter = ref('all')
 
 const typeFilterItems = computed(() => [
   { label: '全部类型', value: 'all' },
-  ...store.nodeTypes.map(type => ({ label: type.name, value: type.id }))
+  ...props.nodeTypes.map(type => ({ label: type.name, value: type.id }))
 ])
 
-const typeSelectItems = computed(() => store.nodeTypes.map(type => ({
+const typeSelectItems = computed(() => props.nodeTypes.map(type => ({
   label: type.name,
   value: type.id
 })))
 
+const levelFilterItems = computed(() => [
+  { label: '全部层级', value: 'all' },
+  ...props.levels.map(level => ({
+    label: `L${level.level} · ${level.name}`,
+    value: level.id
+  }))
+])
+
+const levelSelectItems = computed(() => props.levels.map(level => ({
+  label: `L${level.level} · ${level.name}`,
+  value: level.id
+})))
+
+function nodeTypeById(typeId: string) {
+  return props.nodeTypes.find(type => type.id === typeId)
+}
+
+function levelById(levelId: string) {
+  return props.levels.find(level => level.id === levelId)
+}
+
+function searchableData(node: CanonNode) {
+  return Object.values(node.data)
+    .map(value => typeof value === 'string' ? value : formatNodeFieldValue(value))
+    .join(' ')
+}
+
 const filtered = computed(() => {
   const keyword = search.value.trim().toLowerCase()
   return scopeNodes.value.filter((node) => {
-    if (!props.typeId && typeFilter.value !== 'all' && node.typeId !== typeFilter.value) {
+    if (!props.typeId && typeFilter.value !== 'all' && node.nodeTypeId !== typeFilter.value) {
       return false
     }
-    const typeName = store.nodeTypeById(node.typeId)?.name ?? ''
-    if (keyword && !`${node.name} ${node.summary} ${typeName}`.toLowerCase().includes(keyword)) {
+    if (levelFilter.value !== 'all' && node.levelId !== levelFilter.value) {
       return false
+    }
+    if (keyword) {
+      const typeName = nodeTypeById(node.nodeTypeId)?.name ?? ''
+      const text = `${node.name} ${node.description ?? ''} ${typeName} ${searchableData(node)}`.toLowerCase()
+      if (!text.includes(keyword)) {
+        return false
+      }
     }
     return true
   })
 })
 
 const stats = computed(() => {
-  const nodes = scopeNodes.value
+  const types = props.typeId
+    ? (fixedType.value ? [fixedType.value] : [])
+    : props.nodeTypes
   return [
     {
       label: '节点',
-      value: String(nodes.length),
-      hint: props.typeId ? '当前类型下的全部节点' : '所有类型共用同一种模型',
+      value: String(scopeNodes.value.length),
       icon: 'i-lucide-shapes'
     },
     {
-      label: '正典',
-      value: String(nodes.filter(node => node.status === '正典').length),
-      hint: '已确认的节点',
-      icon: 'i-lucide-check-check'
+      label: '类型',
+      value: String(types.length),
+      icon: 'i-lucide-tags'
     },
     {
-      label: '提议',
-      value: String(nodes.filter(node => node.status === '提议').length),
-      hint: '等待审批',
-      icon: 'i-lucide-stamp'
+      label: '字段',
+      value: String(types.reduce((total, type) => total + type.fields.length, 0)),
+      icon: 'i-lucide-list-tree'
     },
     {
-      label: '关系',
-      value: String(nodes.reduce((total, node) => total + node.relations.length, 0)),
-      hint: '指向其它节点的断言',
-      icon: 'i-lucide-link'
+      label: '层级',
+      value: String(props.levels.length),
+      icon: 'i-lucide-layers'
     }
   ]
 })
 
 const queryNodeId = typeof route.query.node === 'string' ? route.query.node : null
-const initialNode = queryNodeId ? store.nodeById(queryNodeId) : undefined
+const initialNode = queryNodeId ? props.nodes.find(node => node.id === queryNodeId) : undefined
 const initialNodeMatches = initialNode
   && initialNode.projectId === props.projectId
-  && (!props.typeId || initialNode.typeId === props.typeId)
+  && (!props.typeId || initialNode.nodeTypeId === props.typeId)
 
 const selectedId = ref<string | null>(initialNodeMatches ? initialNode.id : null)
 const detailOpen = ref(Boolean(selectedId.value))
 
 const selected = computed(() => {
-  const node = selectedId.value ? store.nodeById(selectedId.value) : null
+  const node = selectedId.value ? props.nodes.find(item => item.id === selectedId.value) : null
   return node && node.projectId === props.projectId ? node : null
 })
 
 const nodeOpen = ref(false)
 const deleteOpen = ref(false)
 
-const nodeForm = reactive({
-  typeId: '',
+const nodeForm = reactive<{
+  nodeTypeId: string
+  levelId: string
+  name: string
+  description: string
+  data: Record<string, unknown>
+}>({
+  nodeTypeId: '',
+  levelId: '',
   name: '',
-  scope: '',
-  summary: ''
+  description: '',
+  data: {}
 })
 
+const formType = computed(() => nodeTypeById(nodeForm.nodeTypeId))
+const formFields = computed(() => formType.value?.fields ?? [])
+
 function typeName(typeId: string) {
-  return store.nodeTypeById(typeId)?.name ?? '未分类'
+  return nodeTypeById(typeId)?.name ?? '未分类'
 }
 
 function typeColor(typeId: string) {
-  return store.nodeTypeById(typeId)?.color ?? 'neutral'
+  return nodeTypeById(typeId)?.color ?? 'neutral'
 }
 
 function typeIcon(typeId: string) {
-  return store.nodeTypeById(typeId)?.icon ?? 'i-lucide-shapes'
+  return nodeTypeById(typeId)?.icon ?? 'i-lucide-shapes'
+}
+
+function nodeTypeOf(node: CanonNode) {
+  return nodeTypeById(node.nodeTypeId)
+}
+
+function levelOf(node: CanonNode) {
+  return levelById(node.levelId)
+}
+
+function nodeFieldRows(node: CanonNode) {
+  const fields = nodeTypeOf(node)?.fields ?? []
+  const rows = fields
+    .map(field => ({
+      label: field.label,
+      value: formatNodeFieldValue(node.data[field.key])
+    }))
+    .filter(row => row.value !== '—')
+  const definedKeys = new Set(fields.map(field => field.key))
+  for (const [key, value] of Object.entries(node.data)) {
+    if (!definedKeys.has(key) && value !== undefined && value !== null && value !== '') {
+      rows.push({
+        label: key,
+        value: formatNodeFieldValue(value)
+      })
+    }
+  }
+  return rows.slice(0, 3)
 }
 
 function openNode(id: string) {
@@ -112,68 +193,242 @@ function openNode(id: string) {
   detailOpen.value = true
 }
 
+function resetNodeData() {
+  const fields = nodeTypeById(nodeForm.nodeTypeId)?.fields ?? []
+  const data: Record<string, unknown> = {}
+  for (const field of fields) {
+    if (field.default !== undefined) {
+      data[field.key] = field.default
+    }
+  }
+  nodeForm.data = data
+}
+
 function openCreateNode() {
-  if (!store.nodeTypes.length) {
+  if (!props.nodeTypes.length) {
     toast.add({
       title: '请先创建节点类型',
-      description: '在侧边栏「节点」右侧的 + 可以新建类型。',
       color: 'warning'
     })
     return
   }
-  nodeForm.typeId = props.typeId && store.nodeTypeById(props.typeId)
+  if (!props.levels.length) {
+    toast.add({
+      title: '请先创建层级',
+      color: 'warning'
+    })
+    return
+  }
+  nodeForm.nodeTypeId = props.typeId && nodeTypeById(props.typeId)
     ? props.typeId
-    : store.nodeTypes[0]?.id ?? ''
+    : props.nodeTypes[0]?.id ?? ''
+  nodeForm.levelId = props.levels[0]?.id ?? ''
   nodeForm.name = ''
-  nodeForm.scope = ''
-  nodeForm.summary = ''
+  nodeForm.description = ''
+  resetNodeData()
   nodeOpen.value = true
 }
 
-function createNode() {
-  if (!nodeForm.typeId) {
-    toast.add({ title: '请先创建节点类型', color: 'warning' })
+function onTypeChange(value: unknown) {
+  nodeForm.nodeTypeId = String(value)
+  resetNodeData()
+}
+
+function fieldValue(field: NodeTypeField) {
+  return nodeForm.data[field.key]
+}
+
+function fieldStringValue(field: NodeTypeField) {
+  const value = fieldValue(field)
+  if (value === undefined || value === null) {
+    return ''
+  }
+  return typeof value === 'string' ? value : String(value)
+}
+
+function jsonText(field: NodeTypeField) {
+  const value = fieldValue(field)
+  if (value === undefined || value === null) {
+    return ''
+  }
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
+function setFieldStringValue(field: NodeTypeField, value: unknown) {
+  const text = String(value)
+  if (text === '') {
+    nodeForm.data[field.key] = undefined
+    return
+  }
+  nodeForm.data[field.key] = text
+}
+
+function setNumberFieldValue(field: NodeTypeField, value: unknown) {
+  const text = String(value)
+  if (text === '') {
+    nodeForm.data[field.key] = undefined
+    return
+  }
+  const number = Number(text)
+  nodeForm.data[field.key] = Number.isFinite(number) ? number : text
+}
+
+function setJsonFieldValue(field: NodeTypeField, value: unknown) {
+  nodeForm.data[field.key] = String(value)
+}
+
+function setBooleanFieldValue(field: NodeTypeField, value: unknown) {
+  nodeForm.data[field.key] = Boolean(value)
+}
+
+function fieldInputType(field: NodeTypeField) {
+  return field.type === 'number' ? 'number' : 'text'
+}
+
+const fieldInputPlaceholders: Record<NodeFieldType, string> = {
+  string: '输入文本',
+  text: '输入内容',
+  number: '输入数字',
+  boolean: '',
+  date: '输入日期时间，例如 2026-12-16T08:00:00Z',
+  enum: '选择选项',
+  json: '输入 JSON'
+}
+
+function prepareNodeData() {
+  const data: Record<string, unknown> = {}
+  for (const field of formFields.value) {
+    const value = nodeForm.data[field.key]
+    if (field.type === 'boolean') {
+      data[field.key] = Boolean(value)
+      continue
+    }
+    if (value === undefined || value === null || value === '') {
+      continue
+    }
+    if (field.type === 'json') {
+      if (typeof value !== 'string') {
+        data[field.key] = value
+        continue
+      }
+      try {
+        data[field.key] = JSON.parse(value)
+      } catch {
+        toast.add({ title: `字段「${field.label}」不是合法 JSON`, color: 'warning' })
+        return null
+      }
+      continue
+    }
+    if (field.type === 'number') {
+      const number = typeof value === 'number' ? value : Number(value)
+      if (!Number.isFinite(number)) {
+        toast.add({ title: `字段「${field.label}」需要数字`, color: 'warning' })
+        return null
+      }
+      data[field.key] = number
+      continue
+    }
+    if (field.type === 'date' && (typeof value !== 'string' || Number.isNaN(Date.parse(value)))) {
+      toast.add({ title: `字段「${field.label}」需要合法的日期时间`, color: 'warning' })
+      return null
+    }
+    data[field.key] = value
+  }
+  for (const field of formFields.value) {
+    const value = data[field.key]
+    if (!field.required) {
+      continue
+    }
+    if (value === undefined || value === null || value === '') {
+      toast.add({ title: `请填写必填字段「${field.label}」`, color: 'warning' })
+      return null
+    }
+  }
+  return data
+}
+
+async function createNode() {
+  if (!nodeForm.nodeTypeId) {
+    toast.add({ title: '请先选择节点类型', color: 'warning' })
+    return
+  }
+  if (!nodeForm.levelId) {
+    toast.add({ title: '请先选择层级', color: 'warning' })
     return
   }
   if (!nodeForm.name.trim()) {
     toast.add({ title: '请填写节点名称', color: 'warning' })
     return
   }
-  const created = store.addNode({
-    projectId: props.projectId,
-    typeId: nodeForm.typeId,
-    name: nodeForm.name,
-    scope: nodeForm.scope,
-    summary: nodeForm.summary
-  })
-  nodeOpen.value = false
-  search.value = ''
-  if (!props.typeId) {
-    typeFilter.value = 'all'
+  const data = prepareNodeData()
+  if (!data) {
+    return
   }
-  toast.add({
-    title: '节点已创建',
-    description: '当前为演示数据，刷新页面后会重置。',
-    color: 'success'
-  })
-  openNode(created.id)
+  try {
+    const created = await $fetch<CanonNode>('/api/nodes', {
+      method: 'POST',
+      body: {
+        projectId: props.projectId,
+        nodeTypeId: nodeForm.nodeTypeId,
+        levelId: nodeForm.levelId,
+        name: nodeForm.name,
+        description: nodeForm.description,
+        data
+      }
+    })
+    nodeOpen.value = false
+    search.value = ''
+    if (!props.typeId) {
+      typeFilter.value = 'all'
+    }
+    levelFilter.value = 'all'
+    toast.add({
+      title: '节点已创建',
+      color: 'success'
+    })
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+    openNode(created.id)
+  } catch (error) {
+    toast.add({
+      title: '创建节点失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  }
 }
 
-function confirmRemove() {
+async function confirmRemove() {
   if (!selected.value) {
     return
   }
+  const id = selected.value.id
   const name = selected.value.name
-  store.removeNode(selected.value.id)
-  deleteOpen.value = false
-  detailOpen.value = false
-  selectedId.value = null
-  toast.add({ title: `已移除节点「${name}」`, color: 'success' })
+  try {
+    await $fetch(`/api/nodes/${id}`, { method: 'DELETE' })
+    deleteOpen.value = false
+    detailOpen.value = false
+    selectedId.value = null
+    toast.add({ title: `已移除节点「${name}」`, color: 'success' })
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  } catch (error) {
+    toast.add({
+      title: '移除节点失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  }
 }
 
-watch(() => props.typeId, () => {
+watch([() => props.projectId, () => props.typeId], () => {
   search.value = ''
   typeFilter.value = 'all'
+  levelFilter.value = 'all'
   selectedId.value = null
   detailOpen.value = false
 })
@@ -187,7 +442,6 @@ watch(() => props.typeId, () => {
         :key="stat.label"
         :label="stat.label"
         :value="stat.value"
-        :hint="stat.hint"
         :icon="stat.icon"
       />
     </section>
@@ -196,13 +450,18 @@ watch(() => props.typeId, () => {
       <UInput
         v-model="search"
         icon="i-lucide-search"
-        placeholder="搜索名称、类型或摘要"
+        placeholder="搜索名称、说明或字段值"
         class="w-full sm:max-w-xs"
       />
       <USelect
         v-if="!typeId"
         v-model="typeFilter"
         :items="typeFilterItems"
+        class="w-40"
+      />
+      <USelect
+        v-model="levelFilter"
+        :items="levelFilterItems"
         class="w-40"
       />
       <div class="flex items-center gap-3 sm:ml-auto">
@@ -229,7 +488,7 @@ watch(() => props.typeId, () => {
         <div class="flex items-start gap-2.5">
           <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-elevated text-muted">
             <UIcon
-              :name="typeIcon(node.typeId)"
+              :name="typeIcon(node.nodeTypeId)"
               class="size-4.5"
             />
           </span>
@@ -237,38 +496,40 @@ watch(() => props.typeId, () => {
             <span class="flex items-center gap-2">
               <span class="truncate font-serif text-base font-semibold text-highlighted">{{ node.name }}</span>
               <UBadge
-                :color="node.status === '正典' ? 'success' : 'warning'"
+                v-if="levelOf(node)"
+                color="neutral"
                 variant="subtle"
                 size="xs"
                 class="ml-auto shrink-0"
               >
-                {{ node.status }}
+                {{ levelOf(node)?.name }} · L{{ levelOf(node)?.level }}
               </UBadge>
             </span>
             <span class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-dimmed">
               <UBadge
-                :color="typeColor(node.typeId)"
+                :color="typeColor(node.nodeTypeId)"
                 variant="subtle"
                 size="xs"
               >
-                {{ typeName(node.typeId) }}
+                {{ typeName(node.nodeTypeId) }}
               </UBadge>
-              <span>v{{ node.version }}</span>
-              <span>· {{ node.scope }}</span>
             </span>
           </span>
         </div>
 
-        <p class="mt-3 line-clamp-2 text-sm leading-6 text-muted">
-          {{ node.summary }}
+        <p
+          v-if="node.description"
+          class="mt-3 line-clamp-2 text-sm leading-6 text-muted"
+        >
+          {{ node.description }}
         </p>
 
         <dl
-          v-if="node.stateFields?.length"
+          v-if="nodeFieldRows(node).length"
           class="mt-3 space-y-1.5 border-t border-default pt-3"
         >
           <div
-            v-for="field in node.stateFields.slice(0, 3)"
+            v-for="field in nodeFieldRows(node)"
             :key="field.label"
             class="flex items-start gap-2 text-xs"
           >
@@ -280,60 +541,36 @@ watch(() => props.typeId, () => {
             </dd>
           </div>
         </dl>
-
-        <div class="mt-auto flex items-center gap-1.5 pt-3 text-[11px] text-dimmed">
-          <UIcon
-            name="i-lucide-link"
-            class="size-3.5"
-          />
-          {{ node.relations.length }} 条关系
-          <span
-            v-if="node.evidence.length"
-            class="ml-auto flex items-center gap-1"
-          >
-            <UIcon
-              name="i-lucide-quote"
-              class="size-3.5"
-            />
-            {{ node.evidence.length }} 处证据
-          </span>
-        </div>
       </button>
     </div>
 
-    <div
+    <UEmpty
       v-else
-      class="mt-4 rounded-2xl border border-dashed border-default px-6 py-16 text-center"
+      class="mt-4"
+      icon="i-lucide-shapes"
+      title="没有匹配的节点"
+      size="md"
     >
-      <div class="mx-auto grid size-12 place-items-center rounded-full bg-elevated text-dimmed">
-        <UIcon
-          name="i-lucide-shapes"
-          class="size-6"
+      <template #actions>
+        <UButton
+          icon="i-lucide-plus"
+          label="新建节点"
+          @click="openCreateNode"
         />
-      </div>
-      <p class="mt-4 text-sm font-medium text-highlighted">
-        没有匹配的节点
-      </p>
-      <p class="mt-1 text-xs text-muted">
-        可以更换筛选条件，或新建一个节点。
-      </p>
-      <UButton
-        class="mt-4"
-        icon="i-lucide-plus"
-        label="新建节点"
-        @click="openCreateNode"
-      />
-    </div>
+      </template>
+    </UEmpty>
 
     <USlideover
       v-model:open="detailOpen"
       :title="selected?.name ?? '节点详情'"
-      :description="selected?.summary"
+      :description="selected?.description ?? undefined"
     >
       <template #body>
         <CanonNodeDetail
           v-if="selected"
           :node="selected"
+          :node-type="nodeTypeOf(selected)"
+          :level="levelOf(selected)"
         />
       </template>
       <template
@@ -355,22 +592,35 @@ watch(() => props.typeId, () => {
     <UModal
       v-model:open="nodeOpen"
       title="新建节点"
-      description="节点是同一种模型，类型只决定显示标签；字段、状态与关系由节点自己携带。"
     >
       <template #body>
         <div class="space-y-4">
-          <UFormField
-            label="类型"
-            required
-          >
-            <USelect
-              v-model="nodeForm.typeId"
-              :items="typeSelectItems"
-              placeholder="选择类型"
-              class="w-full"
-              :disabled="Boolean(typeId)"
-            />
-          </UFormField>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <UFormField
+              label="类型"
+              required
+            >
+              <USelect
+                :model-value="nodeForm.nodeTypeId"
+                :items="typeSelectItems"
+                placeholder="选择类型"
+                class="w-full"
+                :disabled="Boolean(typeId)"
+                @update:model-value="onTypeChange"
+              />
+            </UFormField>
+            <UFormField
+              label="层级"
+              required
+            >
+              <USelect
+                v-model="nodeForm.levelId"
+                :items="levelSelectItems"
+                placeholder="选择层级"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
 
           <UFormField
             label="名称"
@@ -378,27 +628,72 @@ watch(() => props.typeId, () => {
           >
             <UInput
               v-model="nodeForm.name"
-              placeholder="例如：潮汐律、渡灯术、找回兄长"
+              placeholder="例如：沈知微"
               class="w-full"
             />
           </UFormField>
 
-          <UFormField label="作用域">
-            <UInput
-              v-model="nodeForm.scope"
-              placeholder="例如：全书、第一卷"
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField label="摘要">
+          <UFormField label="说明">
             <UTextarea
-              v-model="nodeForm.summary"
-              :rows="3"
+              v-model="nodeForm.description"
+              :rows="2"
               placeholder="这个节点是什么？"
               class="w-full"
             />
           </UFormField>
+
+          <div
+            v-if="formFields.length"
+            class="space-y-3 border-t border-default pt-4"
+          >
+            <p class="text-xs font-medium text-dimmed">
+              {{ formType?.name }} 的字段
+            </p>
+
+            <UFormField
+              v-for="field in formFields"
+              :key="field.key"
+              :label="field.label"
+              :required="field.required"
+            >
+              <UTextarea
+                v-if="field.type === 'text'"
+                :model-value="fieldStringValue(field)"
+                :rows="3"
+                :placeholder="fieldInputPlaceholders[field.type]"
+                class="w-full"
+                @update:model-value="value => setFieldStringValue(field, value)"
+              />
+              <UTextarea
+                v-else-if="field.type === 'json'"
+                :model-value="jsonText(field)"
+                :rows="2"
+                :placeholder="fieldInputPlaceholders[field.type]"
+                class="w-full font-mono"
+                @update:model-value="value => setJsonFieldValue(field, value)"
+              />
+              <USwitch
+                v-else-if="field.type === 'boolean'"
+                :model-value="Boolean(fieldValue(field))"
+                @update:model-value="value => setBooleanFieldValue(field, value)"
+              />
+              <USelect
+                v-else-if="field.type === 'enum'"
+                :model-value="fieldStringValue(field)"
+                :items="(field.options ?? []).map(option => ({ label: option, value: option }))"
+                class="w-full"
+                @update:model-value="value => setFieldStringValue(field, value)"
+              />
+              <UInput
+                v-else
+                :model-value="fieldStringValue(field)"
+                :type="fieldInputType(field)"
+                :placeholder="fieldInputPlaceholders[field.type]"
+                class="w-full"
+                @update:model-value="field.type === 'number' ? setNumberFieldValue(field, $event) : setFieldStringValue(field, $event)"
+              />
+            </UFormField>
+          </div>
         </div>
       </template>
 
@@ -422,7 +717,7 @@ watch(() => props.typeId, () => {
     <UModal
       v-model:open="deleteOpen"
       title="移除节点"
-      :description="selected ? `确定移除「${selected.name}」？指向它的关系也会被清理。` : '确定移除这个节点？'"
+      :description="selected ? `确定移除「${selected.name}」？` : '确定移除这个节点？'"
     >
       <template #footer>
         <div class="flex w-full items-center justify-end gap-2">
