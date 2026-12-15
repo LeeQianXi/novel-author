@@ -1,35 +1,10 @@
-import type { CanonLevel, ChapterStatus, CoverKey, EdgeClass, NodeVariant, SemanticColor, TaskStatus } from '~/types/studio'
-
-export const LEVEL_META: Record<CanonLevel, { label: string, scope: string, timeScale: string }> = {
-  L0: { label: 'L0 · 作品根', scope: '主题、世界不变量与规则', timeScale: '全书 · 几乎不变' },
-  L1: { label: 'L1 · 卷 / 弧', scope: '主要剧情线、人物弧', timeScale: '卷级 · 长期' },
-  L2: { label: 'L2 · 章', scope: '章级剧情线、中程冲突', timeScale: '章级 · 中期' },
-  L3: { label: 'L3 · 场景 / 节拍', scope: '短时小剧情、局部目标', timeScale: '场景级 · 短期' },
-  L4: { label: 'L4 · 断言 / 事件', scope: '事实、事件、状态变化', timeScale: '瞬时或持久' }
-}
+import type { ChapterStatus, CoverKey, EdgeClass, SemanticColor, TaskStatus } from '~/types/studio'
 
 export const CHAPTER_STATUS_META: Record<ChapterStatus, { label: string, color: SemanticColor }> = {
   canon: { label: '正典', color: 'success' },
   draft: { label: '草稿', color: 'info' },
   review: { label: '待审', color: 'warning' },
   planned: { label: '待写', color: 'neutral' }
-}
-
-export const VARIANT_COLOR: Record<NodeVariant, SemanticColor> = {
-  作品: 'primary',
-  卷: 'primary',
-  章: 'info',
-  场景: 'neutral',
-  剧情线: 'secondary',
-  事件: 'warning',
-  人物: 'info',
-  地点: 'success',
-  区域: 'success',
-  路线: 'success',
-  组织: 'warning',
-  物品: 'neutral',
-  规则: 'primary',
-  概念: 'primary'
 }
 
 export const EDGE_CLASS_META: Record<EdgeClass, { label: string, color: SemanticColor }> = {
@@ -58,6 +33,32 @@ export const PROJECT_STATUS_COLOR: Record<'筹备中' | '连载中' | '已完结
   连载中: 'success',
   已完结: 'neutral'
 }
+
+export const NODE_TYPE_COLOR_OPTIONS: { label: string, value: SemanticColor }[] = [
+  { label: '主色', value: 'primary' },
+  { label: '次色', value: 'secondary' },
+  { label: '信息', value: 'info' },
+  { label: '成功', value: 'success' },
+  { label: '警告', value: 'warning' },
+  { label: '错误', value: 'error' },
+  { label: '中性', value: 'neutral' }
+]
+
+export const NODE_TYPE_ICON_OPTIONS: { label: string, value: string }[] = [
+  { label: '人物', value: 'i-lucide-user-round' },
+  { label: '世界观', value: 'i-lucide-globe-2' },
+  { label: '场景', value: 'i-lucide-layers' },
+  { label: '事件', value: 'i-lucide-zap' },
+  { label: '背景故事', value: 'i-lucide-book-open' },
+  { label: '地图', value: 'i-lucide-map' },
+  { label: '任务', value: 'i-lucide-target' },
+  { label: '技能', value: 'i-lucide-sparkles' },
+  { label: '地点', value: 'i-lucide-map-pin' },
+  { label: '路线', value: 'i-lucide-route' },
+  { label: '组织', value: 'i-lucide-building-2' },
+  { label: '物品', value: 'i-lucide-package' },
+  { label: '其他', value: 'i-lucide-shapes' }
+]
 
 export function countWords(text: string): number {
   return text.replace(/\s+/g, '').length

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatWordCount, PROJECT_STATUS_COLOR, VARIANT_COLOR } from '~/utils/studio'
+import { formatWordCount, PROJECT_STATUS_COLOR } from '~/utils/studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,7 +14,15 @@ const chapters = computed(() => store.chaptersOf(projectId.value))
 const pending = computed(() => store.approvalsOf(projectId.value).filter(item => item.status === 'pending'))
 const canonNodes = computed(() => store.nodesOf(projectId.value).filter(node => node.status === '正典'))
 const allNodes = computed(() => store.nodesOf(projectId.value))
-const storylines = computed(() => store.nodesOf(projectId.value).filter(node => node.variant === '剧情线' && node.frontier))
+const storylines = computed(() => store.nodesOf(projectId.value).filter(node => node.frontier))
+
+function typeName(typeId: string) {
+  return store.nodeTypeById(typeId)?.name ?? '未分类'
+}
+
+function typeColor(typeId: string) {
+  return store.nodeTypeById(typeId)?.color ?? 'neutral'
+}
 
 const progress = computed(() => {
   if (!project.value) {
@@ -98,9 +106,9 @@ function newChapter() {
             <UButton
               color="neutral"
               variant="outline"
-              icon="i-lucide-network"
-              label="正典图谱"
-              :to="`/projects/${project.id}/canon`"
+              icon="i-lucide-shapes"
+              label="节点"
+              :to="`/projects/${project.id}/nodes`"
             />
             <UButton
               icon="i-lucide-pen-line"
@@ -226,16 +234,16 @@ function newChapter() {
                 :key="line.id"
               >
                 <NuxtLink
-                  :to="{ path: `/projects/${project.id}/canon`, query: { node: line.id } }"
+                  :to="{ path: `/projects/${project.id}/nodes`, query: { node: line.id } }"
                   class="block px-4 py-3 transition hover:bg-elevated"
                 >
                   <div class="flex items-center gap-2">
                     <UBadge
-                      :color="VARIANT_COLOR[line.variant]"
+                      :color="typeColor(line.typeId)"
                       variant="subtle"
                       size="xs"
                     >
-                      {{ line.level }}
+                      {{ typeName(line.typeId) }}
                     </UBadge>
                     <span class="truncate text-sm font-medium text-highlighted">{{ line.name }}</span>
                   </div>

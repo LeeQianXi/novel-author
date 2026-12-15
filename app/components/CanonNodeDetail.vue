@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { CanonNode } from '~/types/studio'
-import { EDGE_CLASS_META, LEVEL_META, VARIANT_COLOR } from '~/utils/studio'
+import { EDGE_CLASS_META } from '~/utils/studio'
 
 const props = defineProps<{ node: CanonNode }>()
 const store = useStudioStore()
+
+const nodeType = computed(() => store.nodeTypeById(props.node.typeId))
 
 const relations = computed(() => props.node.relations.map(relation => ({
   ...relation,
@@ -14,23 +16,22 @@ const relations = computed(() => props.node.relations.map(relation => ({
 <template>
   <div class="space-y-6">
     <div class="flex flex-wrap items-center gap-2">
+      <UIcon
+        v-if="nodeType"
+        :name="nodeType.icon"
+        class="size-4 text-dimmed"
+      />
       <UBadge
-        :color="VARIANT_COLOR[node.variant]"
+        :color="nodeType?.color ?? 'neutral'"
         variant="subtle"
       >
-        {{ node.variant }}
+        {{ nodeType?.name ?? '未分类' }}
       </UBadge>
       <UBadge
         :color="node.status === '正典' ? 'success' : 'warning'"
         variant="outline"
       >
         {{ node.status }}
-      </UBadge>
-      <UBadge
-        color="neutral"
-        variant="subtle"
-      >
-        {{ LEVEL_META[node.level].label }}
       </UBadge>
       <span class="text-xs text-dimmed">v{{ node.version }} · 作用域 {{ node.scope }}</span>
     </div>

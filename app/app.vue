@@ -15,7 +15,7 @@ useHead({
 })
 
 useSeoMeta({
-  description: '本地、单人的 AI 小说创作工作台：章节链、正典图谱、设定人物与地图，以及可审批的 AI 团队任务。'
+  description: '本地、单人的 AI 小说创作工作台：章节链、节点与关系，以及可审批的 AI 团队任务。'
 })
 </script>
 

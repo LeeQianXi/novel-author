@@ -6,9 +6,11 @@ import type {
   Chapter,
   CoverKey,
   ModelInfo,
+  NodeType,
   Project,
   Provider,
   RoleBinding,
+  SemanticColor,
   Task
 } from '~/types/studio'
 import { countWords } from '~/utils/studio'
@@ -235,266 +237,28 @@ export const useStudioStore = defineStore('studio', () => {
     }
   ])
 
+  const nodeTypes = ref<NodeType[]>([
+    { id: 'character', name: '人物', color: 'info', icon: 'i-lucide-user-round' },
+    { id: 'worldview', name: '世界观', color: 'primary', icon: 'i-lucide-globe-2' },
+    { id: 'scene', name: '场景', color: 'info', icon: 'i-lucide-layers' },
+    { id: 'event', name: '事件', color: 'warning', icon: 'i-lucide-zap' },
+    { id: 'backstory', name: '背景故事', color: 'neutral', icon: 'i-lucide-book-open' },
+    { id: 'map', name: '地图', color: 'success', icon: 'i-lucide-map' },
+    { id: 'quest', name: '任务', color: 'warning', icon: 'i-lucide-target' },
+    { id: 'skill', name: '技能', color: 'success', icon: 'i-lucide-sparkles' },
+    { id: 'location', name: '地点', color: 'success', icon: 'i-lucide-map-pin' },
+    { id: 'route', name: '路线', color: 'success', icon: 'i-lucide-route' },
+    { id: 'organization', name: '组织', color: 'secondary', icon: 'i-lucide-building-2' },
+    { id: 'item', name: '物品', color: 'neutral', icon: 'i-lucide-package' },
+    { id: 'plotline', name: '剧情线', color: 'secondary', icon: 'i-lucide-route' }
+  ])
+
   const nodes = ref<CanonNode[]>([
-    {
-      id: 'wg-root',
-      projectId: 'wugang',
-      name: '雾港纪事',
-      variant: '作品',
-      kind: 'narrative',
-      level: 'L0',
-      scope: '全书',
-      status: '正典',
-      version: 12,
-      summary: '一座被海雾包围的港城，以及一条只在雾夜显形的旧航线。',
-      stateFields: [
-        { label: '类型', value: '东方悬疑' },
-        { label: '核心母题', value: '归乡与代偿' }
-      ],
-      relations: [
-        { type: 'contains', label: '包含', targetId: 'wg-vol1', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'wg-line-main', edgeClass: 'struct' },
-        { type: 'constrains', label: '受约束于', targetId: 'wg-theme', edgeClass: 'skip' },
-        { type: 'constrains', label: '受约束于', targetId: 'wg-tide', edgeClass: 'skip' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'wg-vol1',
-      projectId: 'wugang',
-      name: '第一卷 雾上来客',
-      variant: '卷',
-      kind: 'narrative',
-      level: 'L1',
-      scope: '第一卷',
-      status: '正典',
-      version: 4,
-      summary: '沈知微追查北栈桥失踪案，第一次触碰旧航线的秘密。',
-      stateFields: [
-        { label: '章节范围', value: '第一至三章' },
-        { label: '卷级目标', value: '让沈知微确认兄长失踪并非意外' }
-      ],
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-root', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'wg-ch1', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'wg-ch2', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'wg-ch3', edgeClass: 'struct' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'wg-line-main',
-      projectId: 'wugang',
-      name: '主线 · 沉在雾里的名字',
-      variant: '剧情线',
-      kind: 'narrative',
-      level: 'L1',
-      scope: '全书',
-      status: '正典',
-      version: 6,
-      summary: '沈知微寻找兄长下落，逐步发现渡灯人世代隐瞒的航路。',
-      frontier: {
-        latest: '收到一封字迹与兄长相同的信',
-        next: '确认来信与灯塔密约的关系',
-        obligations: ['解释三年前名册被裁去的一页', '让沈知微在旧码头与一名知情者接触']
-      },
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-root', edgeClass: 'struct' },
-        { type: 'reveals', label: '逐步揭示', targetId: 'wg-line-light', edgeClass: 'skip' }
-      ],
-      evidence: [
-        { chapterTitle: '第一章 潮声里的名字', quote: '三年前，哥哥沈听澜也是在这样的雾里失踪的。', revision: 8 }
-      ]
-    },
-    {
-      id: 'wg-line-light',
-      projectId: 'wugang',
-      name: '灯塔密约',
-      variant: '剧情线',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第一卷',
-      status: '正典',
-      version: 2,
-      summary: '守塔人与船行每隔十三年共同维护旧航线，代价从不写入任何名册。',
-      frontier: {
-        latest: '守塔人交出半张航海图',
-        next: '揭示旧航线尽头的潮下城',
-        obligations: ['解释灯灭者不得返港', '回收守塔人签名']
-      },
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-vol1', edgeClass: 'struct' },
-        { type: 'constrained_by', label: '受约束于', targetId: 'wg-tide', edgeClass: 'skip' },
-        { type: 'foreshadows', label: '预示', targetId: 'wg-under', edgeClass: 'skip' }
-      ],
-      evidence: [
-        { chapterTitle: '第四章 未寄出的航线', quote: '每隔十三年，雾潮会把它翻出来一次。', revision: 9 }
-      ]
-    },
-    {
-      id: 'wg-ch1',
-      projectId: 'wugang',
-      name: '第一章 潮声里的名字',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第一章',
-      status: '正典',
-      version: 3,
-      summary: '沈知微守灯，潮水送来双环扣缆绳，指向三年前的失踪。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-vol1', edgeClass: 'struct' },
-        { type: 'foreshadows', label: '预示', targetId: 'wg-event2', edgeClass: 'skip' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'wg-ch2',
-      projectId: 'wugang',
-      name: '第二章 灯下无影',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第二章',
-      status: '正典',
-      version: 3,
-      summary: '陆照带来旧卷宗，渡灯名册缺页，守塔人的签名浮出水面。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-vol1', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'wg-scene1', edgeClass: 'struct' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'wg-ch3',
-      projectId: 'wugang',
-      name: '第三章 北栈桥的来信',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第三章',
-      status: '提议',
-      version: 1,
-      summary: '一封字迹与兄长相同的信，把沈知微引向旧码头。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-vol1', edgeClass: 'struct' },
-        { type: 'foreshadows', label: '引出', targetId: 'wg-ch4', edgeClass: 'skip' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'wg-ch4',
-      projectId: 'wugang',
-      name: '第四章 未寄出的航线',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第二卷',
-      status: '提议',
-      version: 1,
-      summary: '守塔人交出半张旧航海图，沈知微第一次理解渡灯的意义。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-vol1', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'wg-scene2', edgeClass: 'struct' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'wg-scene1',
-      projectId: 'wugang',
-      name: '场景 · 灯下卷宗',
-      variant: '场景',
-      kind: 'narrative',
-      level: 'L3',
-      scope: '第二章',
-      status: '正典',
-      version: 2,
-      summary: '陆照与沈知微在灯下翻检卷宗，发现三年前被裁去的一页。',
-      relations: [{ type: 'part_of', label: '属于', targetId: 'wg-ch2', edgeClass: 'struct' }],
-      evidence: [
-        { chapterTitle: '第二章 灯下无影', quote: '只有三年前那一页，被人整整齐齐地裁掉了。' }
-      ]
-    },
-    {
-      id: 'wg-scene2',
-      projectId: 'wugang',
-      name: '场景 · 灯塔图纸',
-      variant: '场景',
-      kind: 'narrative',
-      level: 'L3',
-      scope: '第四章',
-      status: '提议',
-      version: 1,
-      summary: '守塔人摊开旧航海图，讲述每隔十三年一次的雾潮。',
-      relations: [{ type: 'part_of', label: '属于', targetId: 'wg-ch4', edgeClass: 'struct' }],
-      evidence: [
-        { chapterTitle: '第四章 未寄出的航线', quote: '“灯不是用来照路的。”老人看着她，“灯是用来告诉海，谁还没有回来。”' }
-      ]
-    },
-    {
-      id: 'wg-event1',
-      projectId: 'wugang',
-      name: '事件 · 三年前的双环扣缆绳',
-      variant: '事件',
-      kind: 'narrative',
-      level: 'L4',
-      scope: '第一章',
-      status: '正典',
-      version: 1,
-      summary: '雾夜潮水把一截渡灯人独有的双环扣缆绳送到北栈桥，另一端绷直入雾。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-ch1', edgeClass: 'struct' },
-        { type: 'evidence_for', label: '佐证', targetId: 'wg-line-main', edgeClass: 'skip' }
-      ],
-      evidence: [
-        { chapterTitle: '第一章 潮声里的名字', quote: '绳结是渡灯人独有的双环扣。缆绳的另一端没入雾中，绷得很直，像有人在那头轻轻扯了一下。' }
-      ]
-    },
-    {
-      id: 'wg-event2',
-      projectId: 'wugang',
-      name: '事件 · 名册缺页',
-      variant: '事件',
-      kind: 'narrative',
-      level: 'L4',
-      scope: '第二章',
-      status: '正典',
-      version: 1,
-      summary: '十年前北栈桥失踪者名册中，三年前那一页被整齐裁去。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-ch2', edgeClass: 'struct' },
-        { type: 'evidence_for', label: '佐证', targetId: 'wg-line-main', edgeClass: 'skip' }
-      ],
-      evidence: [
-        { chapterTitle: '第二章 灯下无影', quote: '只有三年前那一页，被人整整齐齐地裁掉了。' }
-      ]
-    },
-    {
-      id: 'wg-event3',
-      projectId: 'wugang',
-      name: '事件 · 来自旧码头的信',
-      variant: '事件',
-      kind: 'narrative',
-      level: 'L4',
-      scope: '第三章',
-      status: '提议',
-      version: 1,
-      summary: '一封没有邮戳与落款、字迹与沈听澜相同的信，要求沈知微雾夜去旧码头。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'wg-ch3', edgeClass: 'struct' },
-        { type: 'evidence_for', label: '指向', targetId: 'wg-line-light', edgeClass: 'skip' }
-      ],
-      evidence: [
-        { chapterTitle: '第三章 北栈桥的来信', quote: '信封上的字迹却和沈听澜一模一样。' }
-      ]
-    },
     {
       id: 'wg-shen',
       projectId: 'wugang',
+      typeId: 'character',
       name: '沈知微',
-      variant: '人物',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '正典',
       version: 5,
@@ -503,7 +267,6 @@ export const useStudioStore = defineStore('studio', () => {
         { label: '外貌', value: '身形清瘦，左眉有一道浅疤' },
         { label: '性格', value: '克制、固执，习惯先听完再开口' },
         { label: '目标', value: '找到兄长沈听澜，弄清旧航线真相' },
-        { label: '恐惧', value: '灯灭之后，没有人记得回来的路' },
         { label: '口吻', value: '句子短，少用感叹，常以潮水作比' }
       ],
       stateFields: [
@@ -516,7 +279,9 @@ export const useStudioStore = defineStore('studio', () => {
         { type: 'located_in', label: '位于', targetId: 'wg-bridge', edgeClass: 'mesh' },
         { type: 'member_of', label: '属于', targetId: 'wg-ferry', edgeClass: 'mesh' },
         { type: 'ally_of', label: '同盟', targetId: 'wg-lu', edgeClass: 'mesh' },
-        { type: 'holds', label: '持有', targetId: 'wg-lamp', edgeClass: 'mesh' }
+        { type: 'holds', label: '持有', targetId: 'wg-lamp', edgeClass: 'mesh' },
+        { type: 'has_skill', label: '掌握', targetId: 'wg-skill-lamp', edgeClass: 'mesh' },
+        { type: 'accepted_quest', label: '接取任务', targetId: 'wg-quest-brother', edgeClass: 'mesh' }
       ],
       evidence: [
         { chapterTitle: '第一章 潮声里的名字', quote: '沈知微提着灯站在北栈桥尽头。' },
@@ -526,10 +291,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'wg-lu',
       projectId: 'wugang',
+      typeId: 'character',
       name: '陆照',
-      variant: '人物',
-      kind: 'object',
-      level: 'L2',
       scope: '第一卷',
       status: '正典',
       version: 3,
@@ -547,7 +310,8 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       relations: [
         { type: 'located_in', label: '位于', targetId: 'wg-oldpier', edgeClass: 'mesh' },
-        { type: 'ally_of', label: '同盟', targetId: 'wg-shen', edgeClass: 'mesh' }
+        { type: 'ally_of', label: '同盟', targetId: 'wg-shen', edgeClass: 'mesh' },
+        { type: 'supports', label: '协助', targetId: 'wg-quest-brother', edgeClass: 'mesh' }
       ],
       evidence: [
         { chapterTitle: '第二章 灯下无影', quote: '“北栈桥过去十年失踪过十一个人。”他说。' }
@@ -556,10 +320,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'wg-gu',
       projectId: 'wugang',
+      typeId: 'character',
       name: '顾青崖',
-      variant: '人物',
-      kind: 'object',
-      level: 'L3',
       scope: '第二卷',
       status: '提议',
       version: 1,
@@ -585,10 +347,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'wg-wugang',
       projectId: 'wugang',
+      typeId: 'location',
       name: '雾港',
-      variant: '地点',
-      kind: 'object',
-      level: 'L0',
       scope: '全书',
       status: '正典',
       version: 8,
@@ -606,16 +366,13 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       evidence: [
         { chapterTitle: '第一章 潮声里的名字', quote: '雾是在后半夜漫上码头的。' }
-      ],
-      mapPosition: { x: 48, y: 52 }
+      ]
     },
     {
       id: 'wg-bridge',
       projectId: 'wugang',
+      typeId: 'location',
       name: '北栈桥',
-      variant: '地点',
-      kind: 'object',
-      level: 'L2',
       scope: '第一卷',
       status: '正典',
       version: 4,
@@ -631,16 +388,13 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       evidence: [
         { chapterTitle: '第一章 潮声里的名字', quote: '沈知微提着灯站在北栈桥尽头。' }
-      ],
-      mapPosition: { x: 28, y: 62 }
+      ]
     },
     {
       id: 'wg-oldpier',
       projectId: 'wugang',
+      typeId: 'location',
       name: '旧码头',
-      variant: '地点',
-      kind: 'object',
-      level: 'L2',
       scope: '第一卷',
       status: '正典',
       version: 2,
@@ -654,16 +408,13 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       evidence: [
         { chapterTitle: '第三章 北栈桥的来信', quote: '“明日雾起，去旧码头，别带灯。”' }
-      ],
-      mapPosition: { x: 43, y: 37 }
+      ]
     },
     {
       id: 'wg-lighthouse',
       projectId: 'wugang',
+      typeId: 'location',
       name: '残灯灯塔',
-      variant: '地点',
-      kind: 'object',
-      level: 'L2',
       scope: '第二卷',
       status: '正典',
       version: 3,
@@ -677,16 +428,13 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       evidence: [
         { chapterTitle: '第三章 北栈桥的来信', quote: '背面用铅笔描着一座塔的轮廓。' }
-      ],
-      mapPosition: { x: 73, y: 28 }
+      ]
     },
     {
       id: 'wg-under',
       projectId: 'wugang',
+      typeId: 'location',
       name: '潮下城',
-      variant: '区域',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '提议',
       version: 1,
@@ -699,16 +447,13 @@ export const useStudioStore = defineStore('studio', () => {
         { type: 'located_in', label: '位于', targetId: 'wg-wugang', edgeClass: 'mesh' },
         { type: 'is_end_of', label: '航线终点', targetId: 'wg-oldroute', edgeClass: 'mesh' }
       ],
-      evidence: [],
-      mapPosition: { x: 86, y: 74 }
+      evidence: []
     },
     {
       id: 'wg-oldroute',
       projectId: 'wugang',
+      typeId: 'route',
       name: '旧航线',
-      variant: '路线',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '正典',
       version: 2,
@@ -728,12 +473,34 @@ export const useStudioStore = defineStore('studio', () => {
       ]
     },
     {
+      id: 'wg-map',
+      projectId: 'wugang',
+      typeId: 'map',
+      name: '雾港总图',
+      scope: '全书',
+      status: '正典',
+      version: 1,
+      summary: '雾港上城、码头与外海的行政区划图，记录主要地点与旧航线。',
+      stateFields: [
+        { label: '范围', value: '雾港及外海' },
+        { label: '图层', value: '底图、行政区、航线' },
+        { label: '关联地点', value: '北栈桥、旧码头、残灯灯塔、潮下城' }
+      ],
+      relations: [
+        { type: 'depicts', label: '描绘', targetId: 'wg-wugang', edgeClass: 'mesh' },
+        { type: 'depicts', label: '描绘', targetId: 'wg-bridge', edgeClass: 'mesh' },
+        { type: 'depicts', label: '描绘', targetId: 'wg-oldpier', edgeClass: 'mesh' },
+        { type: 'depicts', label: '描绘', targetId: 'wg-lighthouse', edgeClass: 'mesh' },
+        { type: 'depicts', label: '描绘', targetId: 'wg-under', edgeClass: 'mesh' },
+        { type: 'depicts', label: '描绘', targetId: 'wg-oldroute', edgeClass: 'mesh' }
+      ],
+      evidence: []
+    },
+    {
       id: 'wg-ferry',
       projectId: 'wugang',
+      typeId: 'organization',
       name: '渡灯人',
-      variant: '组织',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '正典',
       version: 4,
@@ -753,10 +520,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'wg-lamp',
       projectId: 'wugang',
+      typeId: 'item',
       name: '渡灯',
-      variant: '物品',
-      kind: 'object',
-      level: 'L3',
       scope: '第一卷',
       status: '正典',
       version: 2,
@@ -776,10 +541,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'wg-tide',
       projectId: 'wugang',
+      typeId: 'worldview',
       name: '潮汐律',
-      variant: '规则',
-      kind: 'object',
-      level: 'L0',
       scope: '全书',
       status: '正典',
       version: 6,
@@ -799,10 +562,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'wg-theme',
       projectId: 'wugang',
+      typeId: 'worldview',
       name: '归乡与代偿',
-      variant: '概念',
-      kind: 'object',
-      level: 'L0',
       scope: '全书',
       status: '正典',
       version: 2,
@@ -811,86 +572,104 @@ export const useStudioStore = defineStore('studio', () => {
         { label: '关键词', value: '归乡、代偿、记忆' }
       ],
       relations: [
-        { type: 'constrains', label: '贯穿', targetId: 'wg-line-main', edgeClass: 'skip' },
-        { type: 'constrains', label: '贯穿', targetId: 'wg-root', edgeClass: 'skip' }
+        { type: 'constrains', label: '贯穿', targetId: 'wg-line-main', edgeClass: 'skip' }
       ],
       evidence: []
     },
     {
-      id: 'sh-root',
-      projectId: 'shanhai',
-      name: '山海邮差',
-      variant: '作品',
-      kind: 'narrative',
-      level: 'L0',
+      id: 'wg-line-main',
+      projectId: 'wugang',
+      typeId: 'plotline',
+      name: '主线 · 沉在雾里的名字',
       scope: '全书',
       status: '正典',
-      version: 2,
-      summary: '沿着旧地图上的山路，替亡者把最后一封信送到收信人手里。',
-      stateFields: [{ label: '类型', value: '公路奇幻' }],
+      version: 6,
+      summary: '沈知微寻找兄长下落，逐步发现渡灯人世代隐瞒的航路。',
+      frontier: {
+        latest: '收到一封字迹与兄长相同的信',
+        next: '确认来信与灯塔密约的关系',
+        obligations: ['解释三年前名册被裁去的一页', '让沈知微在旧码头与一名知情者接触']
+      },
       relations: [
-        { type: 'contains', label: '包含', targetId: 'sh-vol1', edgeClass: 'struct' },
-        { type: 'constrains', label: '受约束于', targetId: 'sh-rule', edgeClass: 'skip' }
+        { type: 'reveals', label: '逐步揭示', targetId: 'wg-line-light', edgeClass: 'skip' },
+        { type: 'tracks', label: '推进', targetId: 'wg-quest-brother', edgeClass: 'skip' }
       ],
-      evidence: []
+      evidence: [
+        { chapterTitle: '第一章 潮声里的名字', quote: '三年前，哥哥沈听澜也是在这样的雾里失踪的。', revision: 8 }
+      ]
     },
     {
-      id: 'sh-vol1',
-      projectId: 'shanhai',
-      name: '第一卷 无地址的信',
-      variant: '卷',
-      kind: 'narrative',
-      level: 'L1',
+      id: 'wg-line-light',
+      projectId: 'wugang',
+      typeId: 'plotline',
+      name: '灯塔密约',
       scope: '第一卷',
       status: '正典',
       version: 2,
-      summary: '阿遥接下第一封无地址的信，踏上无妄山。',
+      summary: '守塔人与船行每隔十三年共同维护旧航线，代价从不写入任何名册。',
+      frontier: {
+        latest: '守塔人交出半张航海图',
+        next: '揭示旧航线尽头的潮下城',
+        obligations: ['解释灯灭者不得返港', '回收守塔人签名']
+      },
       relations: [
-        { type: 'part_of', label: '属于', targetId: 'sh-root', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'sh-ch1', edgeClass: 'struct' }
+        { type: 'constrained_by', label: '受约束于', targetId: 'wg-tide', edgeClass: 'skip' },
+        { type: 'foreshadows', label: '预示', targetId: 'wg-under', edgeClass: 'skip' }
       ],
-      evidence: []
-    },
-    {
-      id: 'sh-ch1',
-      projectId: 'shanhai',
-      name: '第一章 第一封无地址的信',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第一章',
-      status: '提议',
-      version: 1,
-      summary: '阿遥在山神庙避雨，接到第一封没有地址的信。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'sh-vol1', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'sh-scene1', edgeClass: 'struct' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'sh-scene1',
-      projectId: 'shanhai',
-      name: '场景 · 山神庙避雨',
-      variant: '场景',
-      kind: 'narrative',
-      level: 'L3',
-      scope: '第一章',
-      status: '提议',
-      version: 1,
-      summary: '阿遥在山神庙里接过信和油灯。',
-      relations: [{ type: 'part_of', label: '属于', targetId: 'sh-ch1', edgeClass: 'struct' }],
       evidence: [
-        { chapterTitle: '第一章 第一封无地址的信', quote: '“信自己知道。”老人把油灯往她手里一塞。' }
+        { chapterTitle: '第四章 未寄出的航线', quote: '每隔十三年，雾潮会把它翻出来一次。', revision: 9 }
+      ]
+    },
+    {
+      id: 'wg-quest-brother',
+      projectId: 'wugang',
+      typeId: 'quest',
+      name: '任务 · 找回沈听澜',
+      scope: '第一卷',
+      status: '正典',
+      version: 2,
+      summary: '在雾夜旧航线上寻找三年前失踪的兄长。',
+      stateFields: [
+        { label: '状态', value: '进行中' },
+        { label: '接取人', value: '沈知微' },
+        { label: '下一目标', value: '去旧码头赴约' }
+      ],
+      relations: [
+        { type: 'assigned_to', label: '接取人', targetId: 'wg-shen', edgeClass: 'mesh' },
+        { type: 'requires_location', label: '目标地点', targetId: 'wg-oldpier', edgeClass: 'mesh' },
+        { type: 'related_to', label: '相关剧情线', targetId: 'wg-line-main', edgeClass: 'mesh' }
+      ],
+      evidence: [
+        { chapterTitle: '第三章 北栈桥的来信', quote: '“明日雾起，去旧码头，别带灯。”' }
+      ]
+    },
+    {
+      id: 'wg-skill-lamp',
+      projectId: 'wugang',
+      typeId: 'skill',
+      name: '技能 · 渡灯术',
+      scope: '第一卷',
+      status: '正典',
+      version: 1,
+      summary: '以渡灯在雾中标记归途，潮位足够时最稳定。',
+      stateFields: [
+        { label: '掌握者', value: '沈知微' },
+        { label: '熟练度', value: '入门' },
+        { label: '限制', value: '灯灭即失效' }
+      ],
+      relations: [
+        { type: 'mastered_by', label: '掌握者', targetId: 'wg-shen', edgeClass: 'mesh' },
+        { type: 'requires_item', label: '需要物品', targetId: 'wg-lamp', edgeClass: 'mesh' }
+      ],
+      evidence: [
+        { chapterTitle: '第一章 潮声里的名字', quote: '可雾港的规矩是，渡灯人不能离开灯。' }
       ]
     },
     {
       id: 'sh-aya',
       projectId: 'shanhai',
+      typeId: 'character',
       name: '阿遥',
-      variant: '人物',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '正典',
       version: 2,
@@ -906,7 +685,8 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       relations: [
         { type: 'located_in', label: '位于', targetId: 'sh-shan', edgeClass: 'mesh' },
-        { type: 'apprentice_of', label: '徒弟', targetId: 'sh-oldman', edgeClass: 'mesh' }
+        { type: 'apprentice_of', label: '徒弟', targetId: 'sh-oldman', edgeClass: 'mesh' },
+        { type: 'accepted_quest', label: '接取任务', targetId: 'sh-quest-letter', edgeClass: 'mesh' }
       ],
       evidence: [
         { chapterTitle: '第一章 第一封无地址的信', quote: '“送到哪里？”她问。' }
@@ -915,10 +695,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'sh-oldman',
       projectId: 'shanhai',
+      typeId: 'character',
       name: '老邮差',
-      variant: '人物',
-      kind: 'object',
-      level: 'L2',
       scope: '第一卷',
       status: '正典',
       version: 1,
@@ -939,10 +717,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'sh-shan',
       projectId: 'shanhai',
+      typeId: 'location',
       name: '无妄山',
-      variant: '地点',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '正典',
       version: 3,
@@ -956,16 +732,13 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       evidence: [
         { chapterTitle: '第一章 第一封无地址的信', quote: '沿着只存在于旧地图上的山路。' }
-      ],
-      mapPosition: { x: 42, y: 52 }
+      ]
     },
     {
       id: 'sh-temple',
       projectId: 'shanhai',
+      typeId: 'location',
       name: '山神庙',
-      variant: '地点',
-      kind: 'object',
-      level: 'L3',
       scope: '第一卷',
       status: '正典',
       version: 1,
@@ -979,16 +752,13 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       evidence: [
         { chapterTitle: '第一章 第一封无地址的信', quote: '“信自己知道。”老人把油灯往她手里一塞。' }
-      ],
-      mapPosition: { x: 60, y: 36 }
+      ]
     },
     {
       id: 'sh-letter',
       projectId: 'shanhai',
+      typeId: 'item',
       name: '无地址的信',
-      variant: '物品',
-      kind: 'object',
-      level: 'L3',
       scope: '第一卷',
       status: '正典',
       version: 1,
@@ -1008,10 +778,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'sh-rule',
       projectId: 'shanhai',
+      typeId: 'worldview',
       name: '信必亲送',
-      variant: '规则',
-      kind: 'object',
-      level: 'L0',
       scope: '全书',
       status: '正典',
       version: 1,
@@ -1021,83 +789,80 @@ export const useStudioStore = defineStore('studio', () => {
         { label: '例外', value: '无人签收时可带回山神庙' }
       ],
       relations: [
-        { type: 'constrains', label: '约束', targetId: 'sh-ch1', edgeClass: 'skip' }
+        { type: 'constrains', label: '约束', targetId: 'sh-quest-letter', edgeClass: 'skip' }
       ],
       evidence: [
         { chapterTitle: '第一章 第一封无地址的信', quote: '可山里的老人说，这样的信，邮差必须送。' }
       ]
     },
     {
-      id: 'qr-root',
-      projectId: 'qiri',
-      name: '七日回响',
-      variant: '作品',
-      kind: 'narrative',
-      level: 'L0',
-      scope: '全书',
-      status: '正典',
-      version: 1,
-      summary: '城市每天清晨重置一次记忆，只有录音设备保留着上一日的回响。',
-      stateFields: [{ label: '类型', value: '悬疑推理' }],
-      relations: [
-        { type: 'contains', label: '包含', targetId: 'qr-vol1', edgeClass: 'struct' },
-        { type: 'constrains', label: '受约束于', targetId: 'qr-rule', edgeClass: 'skip' }
-      ],
-      evidence: []
-    },
-    {
-      id: 'qr-vol1',
-      projectId: 'qiri',
-      name: '第一卷 第七个清晨',
-      variant: '卷',
-      kind: 'narrative',
-      level: 'L1',
+      id: 'sh-quest-letter',
+      projectId: 'shanhai',
+      typeId: 'quest',
+      name: '任务 · 送达无地址的信',
       scope: '第一卷',
       status: '正典',
       version: 1,
-      summary: '林见发现第七天的录音里多出一段不属于过去的敲门声。',
-      relations: [
-        { type: 'part_of', label: '属于', targetId: 'qr-root', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'qr-ch1', edgeClass: 'struct' },
-        { type: 'contains', label: '包含', targetId: 'qr-ch2', edgeClass: 'struct' }
+      summary: '把第一封没有地址的信送到收信人手里。',
+      stateFields: [
+        { label: '状态', value: '进行中' },
+        { label: '接取人', value: '阿遥' },
+        { label: '收信人', value: '未知' }
       ],
-      evidence: []
+      relations: [
+        { type: 'assigned_to', label: '接取人', targetId: 'sh-aya', edgeClass: 'mesh' },
+        { type: 'requires_item', label: '任务物品', targetId: 'sh-letter', edgeClass: 'mesh' }
+      ],
+      evidence: [
+        { chapterTitle: '第一章 第一封无地址的信', quote: '“信自己知道。”老人把油灯往她手里一塞。' }
+      ]
     },
     {
-      id: 'qr-ch1',
-      projectId: 'qiri',
-      name: '第一章 第七个清晨',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第一章',
+      id: 'sh-skill-path',
+      projectId: 'shanhai',
+      typeId: 'skill',
+      name: '技能 · 认路',
+      scope: '全书',
       status: '正典',
-      version: 2,
-      summary: '林见在第七天的录音里听到敲门声。',
-      relations: [{ type: 'part_of', label: '属于', targetId: 'qr-vol1', edgeClass: 'struct' }],
-      evidence: []
+      version: 1,
+      summary: '只凭旧地图和山势就能辨认同一条山路。',
+      stateFields: [
+        { label: '掌握者', value: '阿遥' },
+        { label: '来源', value: '师父所授' },
+        { label: '限制', value: '只认得旧地图上的路' }
+      ],
+      relations: [
+        { type: 'mastered_by', label: '掌握者', targetId: 'sh-aya', edgeClass: 'mesh' }
+      ],
+      evidence: [
+        { chapterTitle: '第一章 第一封无地址的信', quote: '沿着只存在于旧地图上的山路。' }
+      ]
     },
     {
-      id: 'qr-ch2',
-      projectId: 'qiri',
-      name: '第二章 回响的缺口',
-      variant: '章',
-      kind: 'narrative',
-      level: 'L2',
-      scope: '第二章',
+      id: 'sh-line-main',
+      projectId: 'shanhai',
+      typeId: 'plotline',
+      name: '山海邮路',
+      scope: '全书',
       status: '正典',
-      version: 2,
-      summary: '敲门声之后，录音里出现了林见自己的呼吸。',
-      relations: [{ type: 'part_of', label: '属于', targetId: 'qr-vol1', edgeClass: 'struct' }],
+      version: 1,
+      summary: '阿遥沿着旧地图上的山路，把一封封无地址的信送到它们该去的地方。',
+      frontier: {
+        latest: '接到第一封无地址的信',
+        next: '找到信中收信人的线索',
+        obligations: ['不能拆开信件', '每封信必须亲手送达']
+      },
+      relations: [
+        { type: 'tracks', label: '推进', targetId: 'sh-quest-letter', edgeClass: 'skip' },
+        { type: 'constrained_by', label: '受约束于', targetId: 'sh-rule', edgeClass: 'skip' }
+      ],
       evidence: []
     },
     {
       id: 'qr-lin',
       projectId: 'qiri',
+      typeId: 'character',
       name: '林见',
-      variant: '人物',
-      kind: 'object',
-      level: 'L1',
       scope: '全书',
       status: '正典',
       version: 3,
@@ -1113,7 +878,9 @@ export const useStudioStore = defineStore('studio', () => {
       ],
       relations: [
         { type: 'located_in', label: '位于', targetId: 'qr-city', edgeClass: 'mesh' },
-        { type: 'holds', label: '持有', targetId: 'qr-recorder', edgeClass: 'mesh' }
+        { type: 'holds', label: '持有', targetId: 'qr-recorder', edgeClass: 'mesh' },
+        { type: 'has_skill', label: '掌握', targetId: 'qr-skill-echo', edgeClass: 'mesh' },
+        { type: 'accepted_quest', label: '接取任务', targetId: 'qr-quest-evidence', edgeClass: 'mesh' }
       ],
       evidence: [
         { chapterTitle: '第一章 第七个清晨', quote: '林见是在第七个清晨发现异常的。' }
@@ -1122,10 +889,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'qr-city',
       projectId: 'qiri',
+      typeId: 'location',
       name: '望江路',
-      variant: '地点',
-      kind: 'object',
-      level: 'L2',
       scope: '第一卷',
       status: '正典',
       version: 2,
@@ -1137,16 +902,13 @@ export const useStudioStore = defineStore('studio', () => {
       relations: [],
       evidence: [
         { chapterTitle: '第一章 第七个清晨', quote: '七点零四分的洒水车。' }
-      ],
-      mapPosition: { x: 52, y: 58 }
+      ]
     },
     {
       id: 'qr-recorder',
       projectId: 'qiri',
+      typeId: 'item',
       name: '旧式录音笔',
-      variant: '物品',
-      kind: 'object',
-      level: 'L2',
       scope: '第一卷',
       status: '正典',
       version: 1,
@@ -1166,10 +928,8 @@ export const useStudioStore = defineStore('studio', () => {
     {
       id: 'qr-rule',
       projectId: 'qiri',
+      typeId: 'worldview',
       name: '七日回响',
-      variant: '规则',
-      kind: 'object',
-      level: 'L0',
       scope: '全书',
       status: '正典',
       version: 2,
@@ -1180,11 +940,74 @@ export const useStudioStore = defineStore('studio', () => {
         { label: '限制', value: '只能回溯上一日' }
       ],
       relations: [
-        { type: 'constrains', label: '约束', targetId: 'qr-ch1', edgeClass: 'skip' }
+        { type: 'constrains', label: '约束', targetId: 'qr-quest-evidence', edgeClass: 'skip' }
       ],
       evidence: [
         { chapterTitle: '第二章 回响的缺口', quote: '回响只保留一天，这是林见试过无数次才确认的规则。' }
       ]
+    },
+    {
+      id: 'qr-quest-evidence',
+      projectId: 'qiri',
+      typeId: 'quest',
+      name: '任务 · 留下不被重置的证据',
+      scope: '第一卷',
+      status: '正典',
+      version: 1,
+      summary: '在记忆重置前，把第七天的回响保存下来。',
+      stateFields: [
+        { label: '状态', value: '进行中' },
+        { label: '接取人', value: '林见' },
+        { label: '阻力', value: '记忆每日重置' }
+      ],
+      relations: [
+        { type: 'assigned_to', label: '接取人', targetId: 'qr-lin', edgeClass: 'mesh' },
+        { type: 'related_to', label: '相关物品', targetId: 'qr-recorder', edgeClass: 'mesh' }
+      ],
+      evidence: [
+        { chapterTitle: '第二章 回响的缺口', quote: '他把音量调到最大。' }
+      ]
+    },
+    {
+      id: 'qr-skill-echo',
+      projectId: 'qiri',
+      typeId: 'skill',
+      name: '技能 · 回响辨听',
+      scope: '第一卷',
+      status: '正典',
+      version: 1,
+      summary: '能从重复的街道噪音里分辨出不属于当天的那一段。',
+      stateFields: [
+        { label: '掌握者', value: '林见' },
+        { label: '来源', value: '长期录音训练' },
+        { label: '限制', value: '只能辨认上一日' }
+      ],
+      relations: [
+        { type: 'mastered_by', label: '掌握者', targetId: 'qr-lin', edgeClass: 'mesh' }
+      ],
+      evidence: [
+        { chapterTitle: '第一章 第七个清晨', quote: '只有第七天多了一段。' }
+      ]
+    },
+    {
+      id: 'qr-line-main',
+      projectId: 'qiri',
+      typeId: 'plotline',
+      name: '七日循环',
+      scope: '全书',
+      status: '正典',
+      version: 1,
+      summary: '林见在不断重置的记忆里追踪来自未来的回响。',
+      frontier: {
+        latest: '第七天的录音出现敲门声',
+        next: '确认敲门声的来源',
+        obligations: ['解释回响为何多出一天', '交代兄长录音笔的来历']
+      },
+      relations: [
+        { type: 'tracks', label: '推进', targetId: 'qr-quest-evidence', edgeClass: 'skip' },
+        { type: 'constrained_by', label: '受约束于', targetId: 'qr-rule', edgeClass: 'skip' }
+      ],
+      evidence: []
     }
   ])
 
@@ -1226,13 +1049,13 @@ export const useStudioStore = defineStore('studio', () => {
       id: 'ap-3',
       projectId: 'wugang',
       kind: '新节点',
-      title: '新增节点：潮下城（区域）',
+      title: '新增节点：潮下城（地点）',
       description: '第四章的航海图引出退潮时才会显露的海下旧城。',
       source: '设定同步 · 第四章',
       risk: '低',
       evidence: '第四章：「是航线自己长出来的样子。」',
       diff: [
-        { label: '变体', value: '区域' },
+        { label: '类型', value: '地点' },
         { label: '作用域', value: '全书' },
         { label: '显露条件', value: '雾夜 · 潮位七尺' }
       ],
@@ -1266,7 +1089,7 @@ export const useStudioStore = defineStore('studio', () => {
       risk: '低',
       evidence: '第一章：北栈桥尽头与旧航线。',
       diff: [
-        { label: '变体', value: '地点' },
+        { label: '类型', value: '地点' },
         { label: '版本', value: 'v2' }
       ],
       status: 'approved',
@@ -1340,7 +1163,7 @@ export const useStudioStore = defineStore('studio', () => {
       id: 'tk-7',
       projectId: 'shanhai',
       title: '世界观同步',
-      role: '设定 / 地图管理',
+      role: '设定 / 节点管理',
       model: 'claude-sonnet-4',
       status: 'done',
       updatedAt: '昨天',
@@ -1490,6 +1313,10 @@ export const useStudioStore = defineStore('studio', () => {
     return nodes.value.find(n => n.id === id)
   }
 
+  function nodeTypeById(id: string) {
+    return nodeTypes.value.find(type => type.id === id)
+  }
+
   function createProject(input: { title: string, genre: string, premise: string, targetWords: number }): Project {
     const covers: CoverKey[] = ['amber', 'jade', 'indigo', 'rose']
     const project: Project = {
@@ -1579,10 +1406,73 @@ export const useStudioStore = defineStore('studio', () => {
     Object.assign(binding, patch)
   }
 
+  function addNodeType(input: { name: string, color: SemanticColor, icon?: string }): NodeType {
+    const nodeType: NodeType = {
+      id: `type-${Date.now()}`,
+      name: input.name.trim(),
+      color: input.color,
+      icon: input.icon ?? 'i-lucide-shapes'
+    }
+    nodeTypes.value.push(nodeType)
+    return nodeType
+  }
+
+  function removeNodeType(typeId: string) {
+    if (nodes.value.some(node => node.typeId === typeId)) {
+      return false
+    }
+    const index = nodeTypes.value.findIndex(type => type.id === typeId)
+    if (index === -1) {
+      return false
+    }
+    nodeTypes.value.splice(index, 1)
+    return true
+  }
+
+  function updateNodeType(typeId: string, patch: Partial<Pick<NodeType, 'name' | 'color' | 'icon'>>) {
+    const nodeType = nodeTypes.value.find(type => type.id === typeId)
+    if (!nodeType) {
+      return false
+    }
+    Object.assign(nodeType, patch)
+    return true
+  }
+
+  function addNode(input: { projectId: string, typeId: string, name: string, scope?: string, summary?: string }): CanonNode {
+    const node: CanonNode = {
+      id: `node-${Date.now()}`,
+      projectId: input.projectId,
+      typeId: input.typeId,
+      name: input.name.trim(),
+      scope: input.scope?.trim() || '未指定',
+      status: '正典',
+      version: 1,
+      summary: input.summary?.trim() || '尚未填写摘要。',
+      staticFields: [],
+      stateFields: [],
+      relations: [],
+      evidence: []
+    }
+    nodes.value.push(node)
+    return node
+  }
+
+  function removeNode(nodeId: string) {
+    const index = nodes.value.findIndex(node => node.id === nodeId)
+    if (index === -1) {
+      return
+    }
+    nodes.value.splice(index, 1)
+    for (const node of nodes.value) {
+      node.relations = node.relations.filter(relation => relation.targetId !== nodeId)
+    }
+  }
+
   return {
     projects,
     chapters,
     nodes,
+    nodeTypes,
     approvals,
     tasks,
     providers,
@@ -1598,12 +1488,18 @@ export const useStudioStore = defineStore('studio', () => {
     bindingsOf,
     pendingApprovalCount,
     nodeById,
+    nodeTypeById,
     createProject,
     addChapter,
     updateChapterContent,
     updateChapterTitle,
     submitChapter,
     decideApproval,
-    updateRoleBinding
+    updateRoleBinding,
+    addNodeType,
+    removeNodeType,
+    updateNodeType,
+    addNode,
+    removeNode
   }
 })

@@ -48,7 +48,7 @@ const stats = computed(() => [
     icon: 'i-lucide-workflow'
   },
   {
-    label: '正典节点',
+    label: '节点',
     value: String(store.nodes.filter(node => node.status === '正典').length),
     hint: `跨越 ${new Set(store.nodes.map(node => node.projectId)).size} 部作品`,
     icon: 'i-lucide-git-fork'
@@ -130,7 +130,7 @@ function createProject() {
             工作台
           </h1>
           <p class="mt-3 max-w-2xl text-sm leading-6 text-muted sm:text-base">
-            把故事拆成可追溯的断言与关系：从章节链出发，维护正典图谱，让 AI 在明确的边界里提交提议。
+            把故事里的对象统一成可增删的节点与关系：从章节链出发，让 AI 在明确的边界里提交提议。
           </p>
         </div>
 

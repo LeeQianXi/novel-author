@@ -89,7 +89,7 @@ const callLogs: CallLog[] = [
   { id: 'log-2', projectId: 'wugang', time: '今天 00:58', task: '第二章 连续性审校', role: '连续性审校', model: 'claude-sonnet-4', tokens: '8.7k / 1.6k', latency: '21.4s', success: true },
   { id: 'log-3', projectId: 'wugang', time: '昨天 23:40', task: '第四章 锚点规划', role: '规划 / 主编', model: 'claude-sonnet-4', tokens: '6.2k / 2.3k', latency: '31.8s', success: true },
   { id: 'log-4', projectId: 'wugang', time: '昨天 22:15', task: '第二章 状态抽取', role: '状态抽取', model: 'gpt-4.1-mini', tokens: '4.8k / 0.9k', latency: '9.6s', success: false },
-  { id: 'log-5', projectId: 'shanhai', time: '昨天 18:22', task: '世界观同步', role: '设定 / 地图管理', model: 'claude-sonnet-4', tokens: '3.1k / 1.2k', latency: '14.2s', success: true },
+  { id: 'log-5', projectId: 'shanhai', time: '昨天 18:22', task: '世界观同步', role: '设定 / 节点管理', model: 'claude-sonnet-4', tokens: '3.1k / 1.2k', latency: '14.2s', success: true },
   { id: 'log-6', projectId: 'qiri', time: '3 天前 09:10', task: '卷末复盘', role: '连续性审校', model: 'claude-sonnet-4', tokens: '15.6k / 2.8k', latency: '52.7s', success: true }
 ]
 

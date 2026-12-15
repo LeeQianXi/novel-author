@@ -29,11 +29,12 @@ export interface Chapter {
   content: string
 }
 
-export type NodeKind = 'narrative' | 'object'
-
-export type NodeVariant = '作品' | '卷' | '章' | '场景' | '剧情线' | '事件' | '人物' | '地点' | '区域' | '路线' | '组织' | '物品' | '规则' | '概念'
-
-export type CanonLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4'
+export interface NodeType {
+  id: string
+  name: string
+  color: SemanticColor
+  icon: string
+}
 
 export type EdgeClass = 'struct' | 'mesh' | 'skip'
 
@@ -64,10 +65,8 @@ export interface NodeFrontier {
 export interface CanonNode {
   id: string
   projectId: string
+  typeId: string
   name: string
-  variant: NodeVariant
-  kind: NodeKind
-  level: CanonLevel
   scope: string
   status: '正典' | '提议'
   version: number
@@ -76,7 +75,6 @@ export interface CanonNode {
   stateFields?: NodeField[]
   relations: NodeRelation[]
   evidence: Evidence[]
-  mapPosition?: { x: number, y: number }
   frontier?: NodeFrontier
 }
 
