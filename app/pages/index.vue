@@ -37,6 +37,8 @@ const { data: dashboard } = dashboardQuery
 const novels = computed(() => dashboard.value.novels)
 const pending = computed(() => dashboard.value.pendingApprovals)
 const activeTasks = computed(() => dashboard.value.activeTasks)
+const totalWords = computed(() => novels.value.reduce((total, project) => total + project.wordCount, 0))
+const totalChapters = computed(() => novels.value.reduce((total, project) => total + project.chapterCount, 0))
 
 function projectTitle(projectId: string) {
   return novels.value.find(project => project.id === projectId)?.title ?? ''
@@ -49,6 +51,16 @@ const stats = computed(() => [
     icon: 'i-lucide-book-open-text'
   },
   {
+    label: '总字数',
+    value: formatWordCount(totalWords.value),
+    icon: 'i-lucide-pen-line'
+  },
+  {
+    label: '已写章节',
+    value: String(totalChapters.value),
+    icon: 'i-lucide-file-text'
+  },
+  {
     label: '待审批变更',
     value: String(pending.value.length),
     icon: 'i-lucide-stamp'
@@ -57,6 +69,11 @@ const stats = computed(() => [
     label: 'AI 任务在运行',
     value: String(dashboard.value.runningTaskCount),
     icon: 'i-lucide-workflow'
+  },
+  {
+    label: 'AI 任务排队中',
+    value: String(dashboard.value.queuedTaskCount),
+    icon: 'i-lucide-list'
   }
 ])
 

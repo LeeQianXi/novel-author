@@ -6,7 +6,8 @@ import {
   useNovelChaptersQuery,
   useNovelNodesQuery,
   useNovelNodeTypesQuery,
-  useNovelQuery
+  useNovelQuery,
+  useNovelTasksQuery
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
@@ -23,17 +24,20 @@ const chaptersQuery = useNovelChaptersQuery(projectId)
 const approvalsQuery = useNovelApprovalsQuery(projectId)
 const nodesQuery = useNovelNodesQuery(projectId)
 const nodeTypesQuery = useNovelNodeTypesQuery(projectId)
+const tasksQuery = useNovelTasksQuery(projectId)
 await Promise.all([
   novelQuery.refresh(),
   chaptersQuery.refresh(),
   approvalsQuery.refresh(),
   nodesQuery.refresh(),
-  nodeTypesQuery.refresh()
+  nodeTypesQuery.refresh(),
+  tasksQuery.refresh()
 ])
 const { data: chapters } = chaptersQuery
 const { data: approvals } = approvalsQuery
 const { data: allNodes } = nodesQuery
 const { data: nodeTypes } = nodeTypesQuery
+const { data: tasks } = tasksQuery
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
 
 useHead({ title: () => project.value ? `${project.value.title} · 概览` : '作品概览' })
@@ -55,19 +59,29 @@ const stats = computed(() => {
       icon: 'i-lucide-pen-line'
     },
     {
-      label: '章节',
-      value: String(chapters.value.length),
-      icon: 'i-lucide-file-text'
+      label: '目标字数',
+      value: formatWordCount(project.value.targetWords),
+      icon: 'i-lucide-target'
     },
     {
-      label: '节点',
-      value: String(allNodes.value.length),
-      icon: 'i-lucide-shapes'
+      label: '已写章节',
+      value: String(chapters.value.length),
+      icon: 'i-lucide-file-text'
     },
     {
       label: '待审批',
       value: String(pending.value.length),
       icon: 'i-lucide-stamp'
+    },
+    {
+      label: 'AI 任务在运行',
+      value: String(tasks.value.filter(task => task.status === 'running').length),
+      icon: 'i-lucide-workflow'
+    },
+    {
+      label: 'AI 任务排队中',
+      value: String(tasks.value.filter(task => task.status === 'queued').length),
+      icon: 'i-lucide-list'
     }
   ]
 })

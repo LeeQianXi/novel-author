@@ -24,6 +24,8 @@ const pendingCount = computed(() => approvals.value.filter(approval => approval.
 
 const writingItems = computed<NavItem[]>(() => [
   { label: '概览', icon: 'i-lucide-layout-dashboard', to: `/projects/${props.projectId}`, exact: true },
+  { label: '小说设置', icon: 'i-lucide-settings', to: `/projects/${props.projectId}/settings` },
+  { label: '层级管理', icon: 'i-lucide-layers', to: `/projects/${props.projectId}/levels` },
   { label: '章节写作', icon: 'i-lucide-pen-line', to: `/projects/${props.projectId}/editor` }
 ])
 

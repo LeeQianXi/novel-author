@@ -3,6 +3,7 @@ import type {
   CanonNode,
   Chapter,
   CoverKey,
+  Level,
   NodeType,
   NodeTypeField,
   Project,
@@ -58,6 +59,75 @@ export function createProject(input: { title: string, genre: string, premise: st
     })
   })
   return project
+}
+
+export function updateProject(
+  projectId: string,
+  patch: Partial<Pick<Project, 'title' | 'genre' | 'premise' | 'status' | 'cover' | 'targetWords'>>
+): Project | null {
+  const project = getProject(projectId)
+  if (!project) {
+    return null
+  }
+  Object.assign(project, patch)
+  project.updatedAt = '刚刚'
+  return project
+}
+
+export function addLevel(input: {
+  projectId: string
+  name: string
+  level: number
+  description?: string | null
+}): Level {
+  const level: Level = {
+    id: `l-${Date.now()}-${state.levels.length + 1}`,
+    projectId: input.projectId,
+    name: input.name.trim(),
+    description: input.description?.trim() || null,
+    level: input.level
+  }
+  state.levels.push(level)
+  return level
+}
+
+export function updateLevel(
+  levelId: string,
+  patch: Partial<Pick<Level, 'name' | 'description' | 'level'>>
+): Level | null {
+  const level = state.levels.find(item => item.id === levelId)
+  if (!level) {
+    return null
+  }
+  Object.assign(level, patch)
+  return level
+}
+
+export function migrateLevelNodes(fromLevelId: string, toLevelId: string): number | null {
+  const fromLevel = state.levels.find(level => level.id === fromLevelId)
+  const toLevel = state.levels.find(level => level.id === toLevelId)
+  if (!fromLevel || !toLevel || fromLevel.projectId !== toLevel.projectId) {
+    return null
+  }
+  let migrated = 0
+  for (const node of state.nodes) {
+    if (node.levelId === fromLevelId) {
+      node.levelId = toLevelId
+      migrated += 1
+    }
+  }
+  return migrated
+}
+
+export function removeLevel(levelId: string): { level: Level, removedNodes: number } | null {
+  const index = state.levels.findIndex(level => level.id === levelId)
+  if (index === -1) {
+    return null
+  }
+  const [level] = state.levels.splice(index, 1)
+  const before = state.nodes.length
+  state.nodes = state.nodes.filter(node => node.levelId !== levelId)
+  return { level: level!, removedNodes: before - state.nodes.length }
 }
 
 export function addChapter(projectId: string): Chapter {
