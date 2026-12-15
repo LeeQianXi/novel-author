@@ -32,8 +32,7 @@ const emit = defineEmits<{ edit: [type: NodeType] }>()
         />
       </div>
     </template>
-
-    <template #title>
+    <template #leading>
       <NuxtLink
         :to="`/projects/${type.projectId}/${type.type}`"
         class="rounded outline-none transition hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -41,13 +40,14 @@ const emit = defineEmits<{ edit: [type: NodeType] }>()
         {{ type.name }}
       </NuxtLink>
     </template>
-
-    <template #footer>
+    <template #title>
       <div class="flex items-center gap-4 text-xs text-dimmed">
         <code class="mr-auto">{{ type.type }}</code>
-        <span>{{ nodeCount }} 个节点</span>
-        <span>{{ type.fields.length }} 个字段</span>
       </div>
     </template>
+    <div class="flex items-center gap-4 text-xs text-dimmed">
+      <span>{{ nodeCount }} 个节点</span>
+      <span>{{ type.fields.length }} 个字段</span>
+    </div>
   </UPageCard>
 </template>
