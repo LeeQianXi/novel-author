@@ -122,7 +122,7 @@ async function newChapter() {
         {{ project.premise }}
       </p>
       <div class="space-y-6">
-        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <UPageGrid>
           <MetricCard
             v-for="stat in stats"
             :key="stat.label"
@@ -130,7 +130,7 @@ async function newChapter() {
             :value="stat.value"
             :icon="stat.icon"
           />
-        </section>
+        </UPageGrid>
 
         <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section class="overflow-hidden rounded-2xl border border-default">

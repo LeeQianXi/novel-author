@@ -8,10 +8,11 @@ export default defineEventHandler(async (event) => {
   }
 
   const body = await readBody<Parameters<typeof updateNode>[1]>(event)
+  const node = updateNode(nodeId, body ?? {})
 
-  if (!updateNode(nodeId, body ?? {})) {
+  if (!node) {
     throw createError({ statusCode: 404, statusMessage: '节点不存在' })
   }
 
-  return { ok: true }
+  return node
 })

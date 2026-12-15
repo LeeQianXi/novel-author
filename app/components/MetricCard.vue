@@ -7,10 +7,7 @@ defineProps<{
 </script>
 
 <template>
-  <UCard
-    variant="subtle"
-    :ui="{ root: 'rounded-xl', body: 'p-4 sm:p-4' }"
-  >
+  <UPageCard variant="soft">
     <div class="flex items-center justify-between gap-3">
       <span class="text-xs text-muted">{{ label }}</span>
       <UIcon
@@ -19,8 +16,9 @@ defineProps<{
         class="size-4 text-dimmed"
       />
     </div>
-    <p class="mt-2 font-serif text-2xl font-semibold text-highlighted">
+
+    <p class="mt-1.5 font-serif text-xl font-semibold text-highlighted">
       {{ value }}
     </p>
-  </UCard>
+  </UPageCard>
 </template>

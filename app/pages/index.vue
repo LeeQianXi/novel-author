@@ -4,13 +4,7 @@ import type { Project } from '~/types/studio'
 import { useDashboardQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import {
-  APPROVAL_KIND_META,
-  COVER_CLASS,
-  formatWordCount,
-  PROJECT_STATUS_META,
-  TASK_STATUS_META
-} from '~/utils/studio'
+import { APPROVAL_KIND_META, formatWordCount, TASK_STATUS_META } from '~/utils/studio'
 
 useHead({ title: '工作台' })
 
@@ -63,17 +57,8 @@ const stats = computed(() => [
     label: 'AI 任务在运行',
     value: String(dashboard.value.runningTaskCount),
     icon: 'i-lucide-workflow'
-  },
-  {
-    label: '节点',
-    value: String(dashboard.value.nodeCount),
-    icon: 'i-lucide-git-fork'
   }
 ])
-
-function progress(project: Project) {
-  return Math.min(100, Math.round(project.wordCount / project.targetWords * 100))
-}
 
 async function createProject() {
   if (!form.title.trim()) {
@@ -133,7 +118,7 @@ async function createProject() {
     </UContainer>
     <UPageBody>
       <UContainer>
-        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <UPageGrid>
           <MetricCard
             v-for="stat in stats"
             :key="stat.label"
@@ -141,7 +126,7 @@ async function createProject() {
             :value="stat.value"
             :icon="stat.icon"
           />
-        </section>
+        </UPageGrid>
 
         <div class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section>
@@ -152,74 +137,13 @@ async function createProject() {
               <span class="text-xs text-dimmed">{{ novels.length }} 部</span>
             </div>
 
-            <div
-              v-if="novels.length"
-              class="grid gap-4 sm:grid-cols-2"
-            >
-              <NuxtLink
+            <UPageGrid v-if="novels.length">
+              <ProjectCard
                 v-for="project in novels"
                 :key="project.id"
-                :to="`/projects/${project.id}`"
-                class="group flex flex-col overflow-hidden rounded-2xl border border-default bg-default transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5"
-              >
-                <div :class="['relative h-28 overflow-hidden p-4', COVER_CLASS[project.cover]]">
-                  <div class="flex items-start justify-between">
-                    <UBadge
-                      :color="PROJECT_STATUS_META[project.status].color"
-                      variant="solid"
-                      size="sm"
-                    >
-                      {{ PROJECT_STATUS_META[project.status].label }}
-                    </UBadge>
-                    <span class="text-xs font-medium tracking-wide text-default/70">{{ project.genre }}</span>
-                  </div>
-                  <div class="absolute inset-x-4 bottom-3">
-                    <h3 class="font-serif text-xl font-semibold tracking-wide text-highlighted">
-                      {{ project.title }}
-                    </h3>
-                  </div>
-                </div>
-
-                <div class="flex flex-1 flex-col p-4">
-                  <p class="line-clamp-2 text-sm leading-6 text-muted">
-                    {{ project.premise }}
-                  </p>
-
-                  <div class="mt-4">
-                    <div class="flex items-center justify-between text-xs">
-                      <span class="text-dimmed">{{ formatWordCount(project.wordCount) }} / {{ formatWordCount(project.targetWords) }}</span>
-                      <span class="text-dimmed">{{ progress(project) }}%</span>
-                    </div>
-                    <UProgress
-                      :model-value="progress(project)"
-                      size="xs"
-                      class="mt-2"
-                    />
-                  </div>
-
-                  <div class="mt-4 flex items-center gap-4 border-t border-default pt-3 text-xs text-dimmed">
-                    <span class="flex items-center gap-1">
-                      <UIcon
-                        name="i-lucide-file-text"
-                        class="size-3.5"
-                      />
-                      {{ project.chapterCount }} 章
-                    </span>
-                    <span class="flex items-center gap-1">
-                      <UIcon
-                        name="i-lucide-clock"
-                        class="size-3.5"
-                      />
-                      {{ project.updatedAt }}
-                    </span>
-                    <UIcon
-                      name="i-lucide-arrow-right"
-                      class="ml-auto size-4 transition group-hover:translate-x-0.5 group-hover:text-primary"
-                    />
-                  </div>
-                </div>
-              </NuxtLink>
-            </div>
+                :project="project"
+              />
+            </UPageGrid>
 
             <div
               v-else
@@ -349,28 +273,14 @@ async function createProject() {
               </p>
             </div>
 
-            <NuxtLink
+            <UPageCard
               to="/models"
-              class="group flex items-center gap-3 rounded-2xl border border-default p-4 transition hover:border-primary/50 hover:bg-elevated"
-            >
-              <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                <UIcon
-                  name="i-lucide-cpu"
-                  class="size-5"
-                />
-              </span>
-              <div class="min-w-0">
-                <p class="text-sm font-medium text-highlighted">
-                  模型与角色
-                </p>
-              </div>
-              <UIcon
-                name="i-lucide-arrow-up-right"
-                class="ml-auto size-4 text-dimmed transition group-hover:text-primary"
-              />
-            </NuxtLink>
+              icon="i-lucide-cpu"
+              title="模型与角色"
+            />
           </aside>
         </div>
+
         <UModal
           v-model:open="newOpen"
           title="新建作品"

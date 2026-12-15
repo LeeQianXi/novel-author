@@ -9,7 +9,7 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, APPROVAL_RISK_META, TASK_STATUS_META } from '~/utils/studio'
+import { TASK_STATUS_META } from '~/utils/studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -145,7 +145,7 @@ function newTaskPlaceholder() {
     </template>
     <template #body>
       <div class="space-y-6">
-        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <UPageGrid>
           <MetricCard
             v-for="stat in stats"
             :key="stat.label"
@@ -153,7 +153,7 @@ function newTaskPlaceholder() {
             :value="stat.value"
             :icon="stat.icon"
           />
-        </section>
+        </UPageGrid>
 
         <div>
           <UTabs
@@ -185,45 +185,19 @@ function newTaskPlaceholder() {
                     </span>
                   </div>
 
-                  <div class="space-y-3 p-3">
-                    <article
-                      v-for="task in tasks.filter(task => task.status === column.status)"
-                      :key="task.id"
-                      class="rounded-xl border border-default bg-default p-3"
+                  <div class="p-3">
+                    <div
+                      v-if="tasks.some(task => task.status === column.status)"
+                      class="space-y-3"
                     >
-                      <div class="flex items-center gap-2">
-                        <UBadge
-                          color="neutral"
-                          variant="subtle"
-                          size="xs"
-                        >
-                          {{ task.role }}
-                        </UBadge>
-                        <span class="ml-auto text-[11px] text-dimmed">{{ task.updatedAt }}</span>
-                      </div>
-                      <p class="mt-2 text-sm font-medium text-highlighted">
-                        {{ task.title }}
-                      </p>
-                      <p class="mt-1 text-xs leading-5 text-muted">
-                        {{ task.summary }}
-                      </p>
-                      <UProgress
-                        v-if="task.progress"
-                        :model-value="task.progress"
-                        size="xs"
-                        class="mt-2"
+                      <TaskCard
+                        v-for="task in tasks.filter(task => task.status === column.status)"
+                        :key="task.id"
+                        :task="task"
                       />
-                      <div class="mt-3 flex items-center gap-1.5 border-t border-default pt-2 text-[11px] text-dimmed">
-                        <UIcon
-                          name="i-lucide-cpu"
-                          class="size-3.5"
-                        />
-                        {{ task.model }}
-                      </div>
-                    </article>
-
+                    </div>
                     <p
-                      v-if="!tasks.some(task => task.status === column.status)"
+                      v-else
                       class="rounded-lg border border-dashed border-default px-3 py-6 text-center text-xs text-dimmed"
                     >
                       暂无任务
@@ -234,84 +208,18 @@ function newTaskPlaceholder() {
             </template>
 
             <template #approvals>
-              <div class="space-y-4 pt-2">
-                <article
-                  v-for="item in orderedApprovals"
-                  :key="item.id"
-                  class="rounded-2xl border border-default p-4"
-                  :class="item.status === 'pending' ? 'bg-default' : 'bg-elevated/20'"
+              <div class="pt-2">
+                <div
+                  v-if="orderedApprovals.length"
+                  class="space-y-4"
                 >
-                  <div class="flex flex-wrap items-center gap-2">
-                    <UBadge
-                      color="neutral"
-                      variant="subtle"
-                      size="sm"
-                    >
-                      {{ APPROVAL_KIND_META[item.kind] }}
-                    </UBadge>
-                    <UBadge
-                      :color="APPROVAL_RISK_META[item.risk].color"
-                      variant="subtle"
-                      size="sm"
-                    >
-                      风险 {{ APPROVAL_RISK_META[item.risk].label }}
-                    </UBadge>
-                    <span class="ml-auto text-xs text-dimmed">{{ item.createdAt }}</span>
-                  </div>
-
-                  <h3 class="mt-3 text-base font-medium text-highlighted">
-                    {{ item.title }}
-                  </h3>
-                  <p class="mt-1.5 text-sm leading-6 text-muted">
-                    {{ item.description }}
-                  </p>
-
-                  <div class="mt-3 flex flex-wrap gap-2">
-                    <div
-                      v-for="field in item.diff"
-                      :key="field.label"
-                      class="rounded-lg bg-elevated/70 px-3 py-1.5 text-xs"
-                    >
-                      <span class="text-dimmed">{{ field.label }}：</span>
-                      <span class="text-default">{{ field.value }}</span>
-                    </div>
-                  </div>
-
-                  <div class="mt-3 rounded-lg border-l-2 border-primary/50 bg-elevated/40 px-3 py-2 text-xs leading-5 text-muted">
-                    证据 · {{ item.evidence }}
-                  </div>
-
-                  <div class="mt-4 flex flex-wrap items-center gap-2">
-                    <span class="text-[11px] text-dimmed">{{ item.source }}</span>
-
-                    <template v-if="item.status === 'pending'">
-                      <UButton
-                        class="ml-auto"
-                        color="neutral"
-                        variant="ghost"
-                        size="sm"
-                        icon="i-lucide-x"
-                        label="驳回"
-                        @click="decide(item.id, 'rejected')"
-                      />
-                      <UButton
-                        size="sm"
-                        icon="i-lucide-check"
-                        label="批准入正典"
-                        @click="decide(item.id, 'approved')"
-                      />
-                    </template>
-                    <UBadge
-                      v-else
-                      class="ml-auto"
-                      :color="item.status === 'approved' ? 'success' : 'error'"
-                      variant="subtle"
-                      size="sm"
-                    >
-                      {{ item.status === 'approved' ? '已批准' : '已驳回' }}
-                    </UBadge>
-                  </div>
-                </article>
+                  <ApprovalCard
+                    v-for="item in orderedApprovals"
+                    :key="item.id"
+                    :item="item"
+                    @decide="decision => decide(item.id, decision)"
+                  />
+                </div>
 
                 <div
                   v-if="!orderedApprovals.length"
@@ -325,9 +233,6 @@ function newTaskPlaceholder() {
                   </div>
                   <p class="mt-3 text-sm font-medium text-highlighted">
                     审批队列为空
-                  </p>
-                  <p class="mt-1 text-xs text-muted">
-                    AI 的章节提交、设定变更与状态抽取会出现在这里。
                   </p>
                 </div>
               </div>

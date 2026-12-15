@@ -201,13 +201,13 @@ export function addNode(input: {
 export function updateNode(
   nodeId: string,
   patch: Partial<Pick<CanonNode, 'nodeTypeId' | 'levelId' | 'name' | 'description' | 'data' | 'meta'>>
-): boolean {
+): CanonNode | null {
   const node = state.nodes.find(item => item.id === nodeId)
   if (!node) {
-    return false
+    return null
   }
   Object.assign(node, patch)
-  return true
+  return node
 }
 
 export function removeNode(nodeId: string): boolean {
