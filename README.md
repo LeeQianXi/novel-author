@@ -93,7 +93,11 @@ pnpm lint
 pnpm db:generate
 pnpm db:migrate
 pnpm db:seed
+pnpm db:clean --dry-run
+pnpm db:clean --yes
 ```
+
+`db:clean` 只删除种子作品和种子 Provider，保留数据库表与迁移；默认校验当前库是否完全由种子数据组成，存在额外业务数据时会拒绝执行，确认后可用 `--force` 覆盖校验。
 
 ## 启用向量化
 
