@@ -27,7 +27,9 @@ const selectedProjectId = ref(
 )
 const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const statusQuery = useEmbeddingStatusQuery(selectedProjectId)
-await statusQuery.refresh()
+if (selectedProjectId.value) {
+  await statusQuery.refresh()
+}
 const { data: status } = statusQuery
 
 const projectItems = computed(() => novels.value.map(project => ({
@@ -111,7 +113,9 @@ watch(selectedProjectId, async (projectId) => {
   if (projectId && route.query.project !== projectId) {
     await router.replace({ query: { ...route.query, project: projectId } })
   }
-  await statusQuery.refresh()
+  if (projectId) {
+    await statusQuery.refresh()
+  }
 })
 
 function matchPercent(score: number) {
