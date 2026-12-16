@@ -1,10 +1,8 @@
 import { getChapterStats } from '../../../../mock/state'
+import { readIdParam } from '../../../../utils/validation'
 
-export default defineEventHandler((event) => {
-  const projectId = getRouterParam(event, 'id')
-  if (!projectId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少小说 id' })
-  }
+export default defineEventHandler(async (event) => {
+  const projectId = await readIdParam(event, '小说')
 
   const stats = getChapterStats(projectId)
   if (!stats) {

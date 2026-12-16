@@ -1,16 +1,9 @@
 import { getStudioState, migrateLevelNodes } from '../../../mock/state'
+import { levelMigrateSchema, readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const levelId = getRouterParam(event, 'id')
-
-  if (!levelId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少层级 id' })
-  }
-
-  const body = await readBody<{ targetLevelId?: string }>(event)
-  if (!body?.targetLevelId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少目标层级' })
-  }
+  const levelId = await readIdParam(event, '层级')
+  const body = await readValidatedBody(event, data => levelMigrateSchema.parse(data))
 
   if (levelId === body.targetLevelId) {
     throw createError({ statusCode: 400, statusMessage: '目标层级不能与当前层级相同' })

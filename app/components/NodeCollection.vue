@@ -107,14 +107,10 @@ async function confirmRemove() {
   const id = editingNode.value.id
   const name = editingNode.value.name
   try {
-    await $fetch(`/api/nodes/${id}`, { method: 'DELETE' })
+    await removeNodeMutation(id)
     deleteOpen.value = false
     editingNode.value = null
     toast.add({ title: `已移除节点「${name}」`, color: 'success' })
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
-    ])
   } catch (error) {
     toast.add({
       title: '移除节点失败',
@@ -123,6 +119,16 @@ async function confirmRemove() {
     })
   }
 }
+
+const { mutateAsync: removeNodeMutation, isLoading: removing } = useMutation({
+  mutation: (id: string) => $fetch(`/api/nodes/${id}`, { method: 'DELETE' }),
+  async onSuccess() {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
+})
 
 watch([() => props.projectId, () => props.typeId], () => {
   search.value = ''
@@ -216,6 +222,8 @@ watch([() => props.projectId, () => props.typeId], () => {
             color="error"
             icon="i-lucide-trash-2"
             label="移除"
+            :loading="removing"
+            :disabled="removing"
             @click="confirmRemove"
           />
         </div>

@@ -12,7 +12,6 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { clearChapterPageCache } from '~/utils/chapterCache'
 import { APPROVAL_KIND_META, formatVolumeTitle, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
 
 const route = useRoute()
@@ -101,19 +100,24 @@ const stats = computed(() => {
   ]
 })
 
+const { mutateAsync: createChapterMutation, isLoading: creatingChapter } = useMutation({
+  mutation: () => $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, { method: 'POST' }),
+  async onSuccess() {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.continueChapter(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
+    ])
+  }
+})
+
 async function newChapter() {
-  const chapter = await $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, { method: 'POST' })
-  await Promise.all([
-    queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
-    queryCache.invalidateQueries({ key: queryKeys.continueChapter(projectId.value) }),
-    queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
-    queryCache.invalidateQueries({ key: queryKeys.dashboard() })
-  ])
-  await clearChapterPageCache(projectId.value)
+  const chapter = await createChapterMutation()
   router.push(`/projects/${projectId.value}/chapters/${chapter.id}`)
 }
 
-const refreshToken = ref(0)
 const layoutVersion = ref(0)
 
 function handleLayoutChange() {
@@ -187,6 +191,8 @@ function handleLayoutChange() {
                 size="xs"
                 icon="i-lucide-plus"
                 label="新建章节"
+                :loading="creatingChapter"
+                :disabled="creatingChapter"
                 @click="newChapter"
               />
             </div>
@@ -205,7 +211,6 @@ function handleLayoutChange() {
                   :volume="item.volume"
                   :label="item.label"
                   :total="item.count"
-                  :refresh-token="refreshToken"
                   :layout-version="layoutVersion"
                   readonly
                   @layout-change="handleLayoutChange"
@@ -233,6 +238,8 @@ function handleLayoutChange() {
                 class="overview__empty-action"
                 icon="i-lucide-plus"
                 label="新建章节"
+                :loading="creatingChapter"
+                :disabled="creatingChapter"
                 @click="newChapter"
               />
             </div>

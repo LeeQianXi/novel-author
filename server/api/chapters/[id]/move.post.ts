@@ -1,16 +1,9 @@
 import { getStudioState, moveChapter } from '../../../mock/state'
+import { chapterMoveSchema, readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const chapterId = getRouterParam(event, 'id')
-
-  if (!chapterId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少章节 id' })
-  }
-
-  const body = await readBody<{ targetVolumeId?: string }>(event)
-  if (!body?.targetVolumeId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少目标卷' })
-  }
+  const chapterId = await readIdParam(event, '章节')
+  const body = await readValidatedBody(event, data => chapterMoveSchema.parse(data))
 
   const state = getStudioState()
   const chapter = state.chapters.find(item => item.id === chapterId)

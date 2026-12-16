@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import type { Chapter } from '~/types/studio'
+import type { Chapter, ChapterSaveStatus } from '~/types/studio'
 import { useChapterQuery, useNovelQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { clearChapterPageCache } from '~/utils/chapterCache'
 import { countWords, formatVolumeTitle } from '~/utils/studio'
 
 const route = useRoute()
@@ -34,10 +33,11 @@ useHead({
   title: () => chapter.value ? `${chapter.value.title} · 章节写作` : '章节写作'
 })
 
-const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const saveStatus = ref<'saved' | 'pending' | 'saving' | 'error'>('saved')
+const pendingChapterId = ref<string | null>(null)
+const hasPendingSave = ref(false)
+const saveStatus = ref<ChapterSaveStatus>('saved')
 
-const saveStatusMeta = computed(() => {
+const saveStatusMeta = computed<{ label: string, tone: ChapterSaveStatus }>(() => {
   switch (saveStatus.value) {
     case 'pending':
       return { label: '待保存', tone: 'pending' }
@@ -50,6 +50,23 @@ const saveStatusMeta = computed(() => {
   }
 })
 
+const { mutateAsync: saveChapterMutation } = useMutation({
+  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch(`/api/chapters/${input.id}`, {
+    method: 'PATCH',
+    body: {
+      title: input.title,
+      summary: input.summary,
+      content: input.content
+    }
+  }),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
+})
+
+const { mutateAsync: submitChapterMutation } = useMutation({
+  mutation: (id: string) => $fetch(`/api/chapters/${id}/submit`, { method: 'POST' }),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
+})
+
 async function saveChapter(id: string) {
   const target = chapter.value
   if (!target || target.id !== id) {
@@ -57,16 +74,13 @@ async function saveChapter(id: string) {
   }
   saveStatus.value = 'saving'
   try {
-    await $fetch(`/api/chapters/${id}`, {
-      method: 'PATCH',
-      body: {
-        title: target.title,
-        summary: target.summary,
-        content: target.content
-      }
+    await saveChapterMutation({
+      id,
+      title: target.title,
+      summary: target.summary,
+      content: target.content
     })
-    await clearChapterPageCache(projectId.value)
-    saveStatus.value = saveTimers.size ? 'pending' : 'saved'
+    saveStatus.value = hasPendingSave.value ? 'pending' : 'saved'
   } catch (error) {
     saveStatus.value = 'error'
     toast.add({
@@ -77,25 +91,29 @@ async function saveChapter(id: string) {
   }
 }
 
+const debouncedSave = useDebounceFn(() => {
+  if (!hasPendingSave.value || !pendingChapterId.value) {
+    return
+  }
+  const id = pendingChapterId.value
+  hasPendingSave.value = false
+  void saveChapter(id)
+}, 500)
+
 function scheduleChapterSave(id: string) {
   saveStatus.value = 'pending'
-  const timer = saveTimers.get(id)
-  if (timer) {
-    clearTimeout(timer)
-  }
-  saveTimers.set(id, setTimeout(() => {
-    saveTimers.delete(id)
-    void saveChapter(id)
-  }, 500))
+  pendingChapterId.value = id
+  hasPendingSave.value = true
+  debouncedSave()
 }
 
 async function flushChapterSaves() {
-  const pending = [...saveTimers.entries()]
-  saveTimers.clear()
-  await Promise.all(pending.map(async ([id, timer]) => {
-    clearTimeout(timer)
-    await saveChapter(id)
-  }))
+  if (!hasPendingSave.value || !pendingChapterId.value) {
+    return
+  }
+  const id = pendingChapterId.value
+  hasPendingSave.value = false
+  await saveChapter(id)
 }
 
 onBeforeUnmount(() => {
@@ -172,9 +190,8 @@ async function submit() {
     return
   }
   await flushChapterSaves()
-  await $fetch(`/api/chapters/${chapter.value.id}/submit`, { method: 'POST' })
+  await submitChapterMutation(chapter.value.id)
   updateChapterInCache(chapter.value.id, { status: 'review', updatedAt: '刚刚' })
-  await clearChapterPageCache(projectId.value)
   toast.add({
     title: '已标记为待审',
     color: 'success'
@@ -387,6 +404,7 @@ function generate() {
   min-width: 0;
   overflow-y: auto;
   background-color: var(--editor-paper);
+  scrollbar-gutter: stable;
 }
 
 .editor__sheet {
@@ -514,6 +532,7 @@ function generate() {
     overflow-y: auto;
     border-left: 1px solid var(--ui-border);
     background-color: var(--ui-bg);
+    scrollbar-gutter: stable;
   }
 }
 

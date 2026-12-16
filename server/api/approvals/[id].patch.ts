@@ -1,17 +1,9 @@
 import { decideApproval } from '../../mock/state'
+import { approvalDecisionSchema, readIdParam } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const approvalId = getRouterParam(event, 'id')
-
-  if (!approvalId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少审批 id' })
-  }
-
-  const body = await readBody<{ decision: 'approved' | 'rejected' }>(event)
-
-  if (body?.decision !== 'approved' && body?.decision !== 'rejected') {
-    throw createError({ statusCode: 400, statusMessage: 'decision 只能是 approved 或 rejected' })
-  }
+  const approvalId = await readIdParam(event, '审批')
+  const body = await readValidatedBody(event, data => approvalDecisionSchema.parse(data))
 
   if (!decideApproval(approvalId, body.decision)) {
     throw createError({ statusCode: 404, statusMessage: '审批不存在或已处理' })

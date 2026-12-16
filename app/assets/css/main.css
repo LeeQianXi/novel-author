@@ -131,6 +131,12 @@
 
 html {
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
+/* 仪表盘页使用内部滚动，避免根滚动条再占一列空白。 */
+html:has(.project-layout) {
+  scrollbar-gutter: auto;
 }
 
 body {
@@ -148,6 +154,11 @@ body {
 * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--ui-text-dimmed) 45%, transparent) transparent;
+}
+
+/* 弹窗、侧栏与主内容面板内部滚动时也固定预留滚动条槽位。 */
+[data-slot="body"] {
+  scrollbar-gutter: stable;
 }
 
 @layer components {
@@ -361,6 +372,8 @@ body {
 
 .editor-panel__body {
   padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
 }
 
 .project-cover--amber {

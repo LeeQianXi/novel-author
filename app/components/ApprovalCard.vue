@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { Approval } from '~/types/studio'
+import type { Approval, ApprovalDecision } from '~/types/studio'
 import { APPROVAL_KIND_META, APPROVAL_RISK_META } from '~/utils/studio'
 
 defineProps<{ item: Approval }>()
 
-const emit = defineEmits<{ decide: [decision: 'approved' | 'rejected'] }>()
+const emit = defineEmits<{ decide: [decision: ApprovalDecision] }>()
 </script>
 
 <template>

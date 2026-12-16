@@ -44,12 +44,16 @@ function placeholder(title: string) {
   toast.add({ title, color: 'info' })
 }
 
-async function updateBinding(id: string, patch: { primary?: string, backup?: string }) {
-  await $fetch(`/api/role-bindings/${id}`, {
+const { mutateAsync: updateBindingMutation } = useMutation({
+  mutation: (input: { id: string, patch: { primary?: string, backup?: string } }) => $fetch(`/api/role-bindings/${input.id}`, {
     method: 'PATCH',
-    body: patch
-  })
-  await queryCache.invalidateQueries({ key: queryKeys.roleBindings() })
+    body: input.patch
+  }),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.roleBindings() })
+})
+
+async function updateBinding(id: string, patch: { primary?: string, backup?: string }) {
+  await updateBindingMutation({ id, patch })
 }
 </script>
 

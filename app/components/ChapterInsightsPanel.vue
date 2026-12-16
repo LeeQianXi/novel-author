@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SemanticColor } from '~/types/studio'
+import type { ChapterContextLevel, SemanticColor } from '~/types/studio'
 import { useChapterInsightsQuery } from '~/composables/useStudioQueries'
 
 const activeTab = ref('context')
@@ -18,7 +18,7 @@ const contextItems = computed(() => insights.value.contextItems)
 const assertions = computed(() => insights.value.assertions)
 const issues = computed(() => insights.value.issues)
 
-const levelColor: Record<string, SemanticColor> = {
+const levelColor: Record<ChapterContextLevel, SemanticColor> = {
   L0: 'primary',
   L1: 'info',
   L2: 'info',

@@ -1,20 +1,8 @@
 import { addLevel, getStudioState } from '../../mock/state'
+import { levelCreateSchema } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{
-    projectId?: string
-    name?: string
-    level?: unknown
-    description?: string | null
-  }>(event)
-
-  if (!body?.projectId || !body.name?.trim()) {
-    throw createError({ statusCode: 400, statusMessage: 'projectId、name 不能为空' })
-  }
-
-  if (typeof body.level !== 'number' || !Number.isInteger(body.level) || body.level < 0) {
-    throw createError({ statusCode: 400, statusMessage: '层级必须是非负整数' })
-  }
+  const body = await readValidatedBody(event, data => levelCreateSchema.parse(data))
 
   const state = getStudioState()
   if (!state.projects.some(project => project.id === body.projectId)) {

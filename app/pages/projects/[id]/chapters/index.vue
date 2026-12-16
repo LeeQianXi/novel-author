@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
+import { z } from 'zod'
 import type { Chapter, ChapterSummary } from '~/types/studio'
 import {
   useNovelChapterStatsQuery,
@@ -7,7 +8,6 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { clearChapterPageCache } from '~/utils/chapterCache'
 import { formatVolumeTitle } from '~/utils/studio'
 
 const route = useRoute()
@@ -26,23 +26,55 @@ const { data: stats } = chapterStatsQuery
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
 
 const createOpen = ref(false)
-const creating = ref(false)
 const createForm = reactive({
   volumeId: '',
   title: ''
 })
+const createSchema = z.object({
+  volumeId: z.string().min(1, '请选择所属卷'),
+  title: z.string().trim().min(1, '请填写章节标题')
+})
 
 const moveOpen = ref(false)
 const movingChapter = ref<ChapterSummary | null>(null)
-const moveTargetId = ref('')
-const moving = ref(false)
+const moveForm = reactive({
+  targetVolumeId: ''
+})
+const moveSchema = z.object({
+  targetVolumeId: z.string().min(1, '请选择目标卷')
+})
 
 const deleteOpen = ref(false)
 const deletingChapter = ref<ChapterSummary | null>(null)
-const deleting = ref(false)
 
-const refreshToken = ref(0)
 const layoutVersion = ref(0)
+
+const { mutateAsync: createChapterMutation, isLoading: creating } = useMutation({
+  mutation: (input: { volumeId: string, title: string }) => $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, {
+    method: 'POST',
+    body: input
+  }),
+  async onSuccess() {
+    await refreshChapterData()
+  }
+})
+
+const { mutateAsync: moveChapterMutation, isLoading: moving } = useMutation({
+  mutation: (input: { chapterId: string, targetVolumeId: string }) => $fetch(`/api/chapters/${input.chapterId}/move`, {
+    method: 'POST',
+    body: { targetVolumeId: input.targetVolumeId }
+  }),
+  async onSuccess() {
+    await refreshChapterData()
+  }
+})
+
+const { mutateAsync: deleteChapterMutation, isLoading: deleting } = useMutation({
+  mutation: (id: string) => $fetch(`/api/chapters/${id}`, { method: 'DELETE' }),
+  async onSuccess() {
+    await refreshChapterData()
+  }
+})
 
 const isBusy = computed(() => creating.value || moving.value || deleting.value)
 
@@ -84,14 +116,13 @@ function handleLayoutChange() {
 }
 
 async function refreshChapterData() {
-  await clearChapterPageCache(projectId.value)
   await Promise.all([
+    queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) }),
     queryCache.invalidateQueries({ key: queryKeys.chapters(projectId.value) }),
     queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
     queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
     queryCache.invalidateQueries({ key: queryKeys.dashboard() })
   ])
-  refreshToken.value += 1
 }
 
 function openCreate() {
@@ -109,7 +140,7 @@ function openMove(chapter: ChapterSummary) {
     return
   }
   movingChapter.value = chapter
-  moveTargetId.value = ''
+  moveForm.targetVolumeId = ''
   moveOpen.value = true
 }
 
@@ -122,26 +153,11 @@ function openDelete(chapter: ChapterSummary) {
 }
 
 async function createChapter() {
-  if (!createForm.volumeId) {
-    toast.add({ title: '请选择所属卷', color: 'warning' })
-    return
-  }
-  const title = createForm.title.trim()
-  if (!title) {
-    toast.add({ title: '请填写章节标题', color: 'warning' })
-    return
-  }
-
-  creating.value = true
   try {
-    const chapter = await $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, {
-      method: 'POST',
-      body: {
-        volumeId: createForm.volumeId,
-        title
-      }
+    const chapter = await createChapterMutation({
+      volumeId: createForm.volumeId,
+      title: createForm.title.trim()
     })
-    await refreshChapterData()
     createOpen.value = false
     await navigateTo(`/projects/${projectId.value}/chapters/${chapter.id}`)
   } catch (error) {
@@ -150,26 +166,22 @@ async function createChapter() {
       description: error instanceof Error ? error.message : '请稍后重试',
       color: 'error'
     })
-  } finally {
-    creating.value = false
   }
 }
 
 async function moveChapter() {
-  if (!movingChapter.value || !moveTargetId.value) {
-    toast.add({ title: '请选择目标卷', color: 'warning' })
+  const chapter = movingChapter.value
+  if (!chapter) {
     return
   }
 
-  moving.value = true
   try {
-    await $fetch(`/api/chapters/${movingChapter.value.id}/move`, {
-      method: 'POST',
-      body: { targetVolumeId: moveTargetId.value }
+    await moveChapterMutation({
+      chapterId: chapter.id,
+      targetVolumeId: moveForm.targetVolumeId
     })
-    await refreshChapterData()
     toast.add({
-      title: `已移动章节「${movingChapter.value.title}」`,
+      title: `已移动章节「${chapter.title}」`,
       color: 'success'
     })
     moveOpen.value = false
@@ -179,24 +191,19 @@ async function moveChapter() {
       description: error instanceof Error ? error.message : '请稍后重试',
       color: 'error'
     })
-  } finally {
-    moving.value = false
   }
 }
 
 async function deleteChapter() {
-  if (!deletingChapter.value) {
+  const chapter = deletingChapter.value
+  if (!chapter) {
     return
   }
 
-  deleting.value = true
   try {
-    await $fetch(`/api/chapters/${deletingChapter.value.id}`, {
-      method: 'DELETE'
-    })
-    await refreshChapterData()
+    await deleteChapterMutation(chapter.id)
     toast.add({
-      title: `已删除章节「${deletingChapter.value.title}」`,
+      title: `已删除章节「${chapter.title}」`,
       color: 'success'
     })
     deleteOpen.value = false
@@ -206,8 +213,6 @@ async function deleteChapter() {
       description: error instanceof Error ? error.message : '请稍后重试',
       color: 'error'
     })
-  } finally {
-    deleting.value = false
   }
 }
 
@@ -272,7 +277,6 @@ useHead({
                   :volume="item.volume"
                   :label="item.label"
                   :total="item.count"
-                  :refresh-token="refreshToken"
                   :layout-version="layoutVersion"
                   @move="openMove"
                   @remove="openDelete"
@@ -339,9 +343,16 @@ useHead({
         title="新建章节"
       >
         <template #body>
-          <div class="modal-body">
+          <UForm
+            id="chapter-create-form"
+            :schema="createSchema"
+            :state="createForm"
+            class="modal-body"
+            @submit="createChapter"
+          >
             <UFormField
               label="所属卷"
+              name="volumeId"
               required
             >
               <USelect
@@ -353,6 +364,7 @@ useHead({
             </UFormField>
             <UFormField
               label="章节标题"
+              name="title"
               required
             >
               <UInput
@@ -361,7 +373,7 @@ useHead({
                 class="w-full"
               />
             </UFormField>
-          </div>
+          </UForm>
         </template>
         <template #footer>
           <div class="modal-actions">
@@ -373,10 +385,12 @@ useHead({
               @click="createOpen = false"
             />
             <UButton
+              type="submit"
+              form="chapter-create-form"
               icon="i-lucide-plus"
               label="创建章节"
               :loading="creating"
-              @click="createChapter"
+              :disabled="creating"
             />
           </div>
         </template>
@@ -387,22 +401,29 @@ useHead({
         title="移动章节"
       >
         <template #body>
-          <div
+          <UForm
             v-if="movingChapter"
+            id="chapter-move-form"
+            :schema="moveSchema"
+            :state="moveForm"
             class="modal-body"
+            @submit="moveChapter"
           >
             <p>
               将「{{ movingChapter.title }}」移动到：
             </p>
-            <UFormField label="目标卷">
+            <UFormField
+              label="目标卷"
+              name="targetVolumeId"
+            >
               <USelect
-                v-model="moveTargetId"
+                v-model="moveForm.targetVolumeId"
                 :items="moveTargetItems"
                 placeholder="选择目标卷"
                 class="w-full"
               />
             </UFormField>
-          </div>
+          </UForm>
         </template>
         <template #footer>
           <div class="modal-actions">
@@ -414,11 +435,12 @@ useHead({
               @click="moveOpen = false"
             />
             <UButton
+              type="submit"
+              form="chapter-move-form"
               icon="i-lucide-route"
               label="移动"
-              :disabled="!moveTargetId"
               :loading="moving"
-              @click="moveChapter"
+              :disabled="moving"
             />
           </div>
         </template>
@@ -452,6 +474,7 @@ useHead({
               icon="i-lucide-trash-2"
               label="删除章节"
               :loading="deleting"
+              :disabled="deleting"
               @click="deleteChapter"
             />
           </div>

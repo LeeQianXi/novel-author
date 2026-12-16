@@ -1,15 +1,11 @@
 import { updateRoleBinding } from '../../mock/state'
+import { readIdParam, roleBindingUpdateSchema } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const bindingId = getRouterParam(event, 'id')
+  const bindingId = await readIdParam(event, '角色绑定')
+  const body = await readValidatedBody(event, data => roleBindingUpdateSchema.parse(data ?? {}))
 
-  if (!bindingId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少角色绑定 id' })
-  }
-
-  const body = await readBody<Parameters<typeof updateRoleBinding>[1]>(event)
-
-  if (!updateRoleBinding(bindingId, body ?? {})) {
+  if (!updateRoleBinding(bindingId, body)) {
     throw createError({ statusCode: 404, statusMessage: '角色绑定不存在' })
   }
 

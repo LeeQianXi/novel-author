@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { CoverKey, Project, ProjectStatus } from '~/types/studio'
+import { z } from 'zod'
+import type { CoverKey, Project, ProjectGenre, ProjectStatus } from '~/types/studio'
+import { COVER_KEYS, PROJECT_GENRES, PROJECT_STATUSES } from '~/types/enums'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
 import { COVER_LABEL, PROJECT_STATUS_META } from '~/utils/studio'
@@ -16,31 +18,32 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const saving = ref(false)
-
 const settingsForm = reactive<{
   title: string
-  genre: string
+  genre: ProjectGenre
   premise: string
   status: ProjectStatus
   cover: CoverKey
-  targetWords: string
+  targetWords: number
 }>({
   title: '',
-  genre: '',
+  genre: PROJECT_GENRES[0],
   premise: '',
   status: 'draft',
   cover: 'amber',
-  targetWords: ''
+  targetWords: 0
 })
 
-const genreItems = computed(() => {
-  const genres = ['东方悬疑', '东方奇幻', '悬疑推理', '公路奇幻', '都市', '科幻', '历史']
-  if (props.project.genre && !genres.includes(props.project.genre)) {
-    genres.unshift(props.project.genre)
-  }
-  return genres.map(genre => ({ label: genre, value: genre }))
+const settingsSchema = z.object({
+  title: z.string().trim().min(1, '请填写作品名称'),
+  genre: z.enum(PROJECT_GENRES, '请选择作品类型'),
+  premise: z.string(),
+  status: z.enum(PROJECT_STATUSES, '作品状态无效'),
+  cover: z.enum(COVER_KEYS, '封面色无效'),
+  targetWords: z.number('目标字数必须大于 0').positive('目标字数必须大于 0')
 })
+
+const genreItems = computed(() => PROJECT_GENRES.map(genre => ({ label: genre, value: genre })))
 
 const statusItems = computed(() => (Object.entries(PROJECT_STATUS_META) as [ProjectStatus, { label: string }][])
   .map(([value, meta]) => ({ label: meta.label, value })))
@@ -54,7 +57,7 @@ function loadForm() {
   settingsForm.premise = props.project.premise
   settingsForm.status = props.project.status
   settingsForm.cover = props.project.cover
-  settingsForm.targetWords = String(props.project.targetWords)
+  settingsForm.targetWords = props.project.targetWords
 }
 
 watch(open, (isOpen) => {
@@ -63,42 +66,39 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
-async function saveSettings() {
-  const title = settingsForm.title.trim()
-  const genre = settingsForm.genre.trim()
-  const targetWords = Number(settingsForm.targetWords)
-
-  if (!title) {
-    toast.add({ title: '请填写作品名称', color: 'warning' })
-    return
-  }
-  if (!genre) {
-    toast.add({ title: '请选择作品类型', color: 'warning' })
-    return
-  }
-  if (!Number.isFinite(targetWords) || targetWords <= 0) {
-    toast.add({ title: '目标字数必须大于 0', color: 'warning' })
-    return
-  }
-  saving.value = true
-  try {
-    const updated = await $fetch<Project>(`/api/novels/${props.projectId}`, {
-      method: 'PATCH',
-      body: {
-        title,
-        genre,
-        premise: settingsForm.premise.trim(),
-        status: settingsForm.status,
-        cover: settingsForm.cover,
-        targetWords: Math.round(targetWords)
-      }
-    })
+const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
+  mutation: (payload: {
+    title: string
+    genre: ProjectGenre
+    premise: string
+    status: ProjectStatus
+    cover: CoverKey
+    targetWords: number
+  }) => $fetch<Project>(`/api/novels/${props.projectId}`, {
+    method: 'PATCH',
+    body: payload
+  }),
+  async onSuccess(updated) {
     novelStore.upsert(updated)
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.novels() }),
       queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
+  }
+})
+
+async function saveSettings() {
+  const payload = {
+    title: settingsForm.title.trim(),
+    genre: settingsForm.genre,
+    premise: settingsForm.premise.trim(),
+    status: settingsForm.status,
+    cover: settingsForm.cover,
+    targetWords: Math.round(settingsForm.targetWords)
+  }
+  try {
+    await saveSettingsMutation(payload)
     toast.add({ title: '小说设置已保存', color: 'success' })
     open.value = false
   } catch (error) {
@@ -107,8 +107,6 @@ async function saveSettings() {
       description: error instanceof Error ? error.message : '请稍后重试',
       color: 'error'
     })
-  } finally {
-    saving.value = false
   }
 }
 </script>
@@ -120,7 +118,13 @@ async function saveSettings() {
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>
-      <div class="space-y-6">
+      <UForm
+        id="novel-settings-form"
+        :schema="settingsSchema"
+        :state="settingsForm"
+        class="space-y-6"
+        @submit="saveSettings"
+      >
         <section class="space-y-4">
           <h2 class="text-sm font-semibold text-highlighted">
             基本信息
@@ -128,6 +132,7 @@ async function saveSettings() {
 
           <UFormField
             label="作品名称"
+            name="title"
             required
           >
             <UInput
@@ -140,6 +145,7 @@ async function saveSettings() {
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField
               label="类型"
+              name="genre"
               required
             >
               <USelect
@@ -148,7 +154,10 @@ async function saveSettings() {
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="状态">
+            <UFormField
+              label="状态"
+              name="status"
+            >
               <USelect
                 v-model="settingsForm.status"
                 :items="statusItems"
@@ -157,7 +166,10 @@ async function saveSettings() {
             </UFormField>
           </div>
 
-          <UFormField label="一句话简介">
+          <UFormField
+            label="一句话简介"
+            name="premise"
+          >
             <UTextarea
               v-model="settingsForm.premise"
               :rows="3"
@@ -175,6 +187,7 @@ async function saveSettings() {
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField
               label="目标字数"
+              name="targetWords"
               required
             >
               <UInput
@@ -184,7 +197,10 @@ async function saveSettings() {
                 class="w-full"
               />
             </UFormField>
-            <UFormField label="封面色">
+            <UFormField
+              label="封面色"
+              name="cover"
+            >
               <USelect
                 v-model="settingsForm.cover"
                 :items="coverItems"
@@ -193,7 +209,7 @@ async function saveSettings() {
             </UFormField>
           </div>
         </section>
-      </div>
+      </UForm>
     </template>
 
     <template #footer>
@@ -206,10 +222,12 @@ async function saveSettings() {
           @click="open = false"
         />
         <UButton
+          type="submit"
+          form="novel-settings-form"
           icon="i-lucide-check"
           label="保存设置"
           :loading="saving"
-          @click="saveSettings"
+          :disabled="saving"
         />
       </div>
     </template>

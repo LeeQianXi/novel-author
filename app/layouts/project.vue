@@ -19,7 +19,7 @@ const novelList = computed(() => novelStore.list)
     v-if="project"
     storage-key="novel-project"
     unit="rem"
-    class="bg-default"
+    class="project-layout bg-default"
   >
     <UDashboardSidebar :default-size="15">
       <template #header>

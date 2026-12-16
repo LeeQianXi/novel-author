@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
 import type { NodeTypeField } from './validation'
 
 export const novel = pgTable('novel', {
@@ -149,6 +149,7 @@ export const chapterNodeRelation = pgTable('chapter_node_relation', {
 export type ChapterNodeRelation = typeof chapterNodeRelation.$inferSelect
 export type NewChapterNodeRelation = typeof chapterNodeRelation.$inferInsert
 
+// 只保存手动选择的前文章节；紧邻上一章按阅读顺序派生，不写入该表。
 export const chapterPrevious = pgTable('chapter_previous', {
   chapterId: integer('chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
   previousChapterId: integer('previous_chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
@@ -162,4 +163,35 @@ export const chapterPrevious = pgTable('chapter_previous', {
 export type ChapterPrevious = typeof chapterPrevious.$inferSelect
 export type NewChapterPrevious = typeof chapterPrevious.$inferInsert
 
-// 校验规则尚未实现，后续在这里补充 chapter_rule_relation。
+export const validationRule = pgTable('validation_rule', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  name: varchar('name', { length: 200 }).notNull(),
+  description: text('description').notNull().default(''),
+  instruction: text('instruction').notNull(),
+  severity: varchar('severity', { length: 20 }).notNull().default('warning'),
+  enabled: boolean('enabled').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('validation_rule_novel_id_idx').on(table.novelId),
+  check('validation_rule_name_not_blank', sql`btrim(${table.name}) <> ''`),
+  check('validation_rule_instruction_not_blank', sql`btrim(${table.instruction}) <> ''`),
+  check('validation_rule_severity_valid', sql`${table.severity} in ('blocker', 'warning', 'suggestion')`)
+])
+
+export type ValidationRule = typeof validationRule.$inferSelect
+export type NewValidationRule = typeof validationRule.$inferInsert
+
+export const chapterRuleRelation = pgTable('chapter_rule_relation', {
+  chapterId: integer('chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
+  ruleId: integer('rule_id').notNull().references(() => validationRule.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  primaryKey({ columns: [table.chapterId, table.ruleId] }),
+  index('chapter_rule_relation_rule_id_idx').on(table.ruleId)
+])
+
+export type ChapterRuleRelation = typeof chapterRuleRelation.$inferSelect
+export type NewChapterRuleRelation = typeof chapterRuleRelation.$inferInsert

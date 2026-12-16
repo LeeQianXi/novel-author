@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { ChapterNodeRelation, ChapterPreviousCandidate, ChapterRelations } from '~/types/studio'
+import { z } from 'zod'
+import type {
+  ChapterNodeRelation,
+  ChapterPreviousCandidate,
+  ChapterRelations,
+  ChapterRuleRelation,
+  SemanticColor,
+  ValidationRule,
+  ValidationRuleSeverity
+} from '~/types/studio'
 import { queryKeys } from '~/utils/queryKeys'
 import {
   useChapterPreviousCandidatesQuery,
   useChapterRelationsQuery,
   useNovelLevelsQuery,
   useNovelNodesQuery,
-  useNovelNodeTypesQuery
+  useNovelNodeTypesQuery,
+  useNovelValidationRulesQuery
 } from '~/composables/useStudioQueries'
 
 const props = defineProps<{
@@ -23,13 +33,15 @@ const previousCandidatesQuery = useChapterPreviousCandidatesQuery(() => props.ch
 const nodesQuery = useNovelNodesQuery(() => props.projectId)
 const nodeTypesQuery = useNovelNodeTypesQuery(() => props.projectId)
 const levelsQuery = useNovelLevelsQuery(() => props.projectId)
+const validationRulesQuery = useNovelValidationRulesQuery(() => props.projectId)
 
 await Promise.all([
   relationsQuery.refresh(),
   previousCandidatesQuery.refresh(),
   nodesQuery.refresh(),
   nodeTypesQuery.refresh(),
-  levelsQuery.refresh()
+  levelsQuery.refresh(),
+  validationRulesQuery.refresh()
 ])
 
 const activeTab = ref('nodes')
@@ -41,19 +53,19 @@ const tabs = [
 
 const { data: relations } = relationsQuery
 const nodeRelations = ref<ChapterNodeRelation[]>([])
-const previousChapterIds = ref<string[]>([])
 const previousSelection = ref<string[]>([])
-const saving = ref(false)
+const ruleRelations = ref<ChapterRuleRelation[]>([])
 
 watch(relations, (value) => {
   const next = value ?? {
     chapterId: props.chapterId,
     nodeRelations: [],
-    previousChapterIds: []
+    previousChapterIds: [],
+    ruleRelations: []
   }
   nodeRelations.value = next.nodeRelations.map(item => ({ ...item }))
-  previousChapterIds.value = [...next.previousChapterIds]
   previousSelection.value = [...next.previousChapterIds]
+  ruleRelations.value = (next.ruleRelations ?? []).map(item => ({ ...item }))
 }, { immediate: true })
 
 const nodes = computed(() => nodesQuery.data.value ?? [])
@@ -84,31 +96,47 @@ const nodeOptions = computed(() => nodes.value.map(node => ({
 })))
 
 const editingNodeId = ref<string | null>(null)
-const draftNodeId = ref<string>()
-const draftRelation = ref('')
-const draftNote = ref('')
+const nodeFormOpen = ref(false)
+const relationForm = reactive({
+  nodeId: '',
+  relation: '',
+  note: ''
+})
+
+const relationSchema = z.object({
+  nodeId: z.string().min(1, '请选择节点'),
+  relation: z.string().trim().min(1, '请填写关系'),
+  note: z.string()
+})
 
 const availableNodeOptions = computed(() => nodeOptions.value.filter(option =>
   option.value === editingNodeId.value
   || !nodeRelations.value.some(relation => relation.nodeId === option.value)
 ))
 
-const canSaveNodeRelation = computed(() =>
-  Boolean(draftNodeId.value && draftRelation.value.trim())
-)
-
 function resetNodeForm() {
   editingNodeId.value = null
-  draftNodeId.value = undefined
-  draftRelation.value = ''
-  draftNote.value = ''
+  relationForm.nodeId = ''
+  relationForm.relation = ''
+  relationForm.note = ''
+}
+
+function createNodeRelation() {
+  resetNodeForm()
+  nodeFormOpen.value = true
+}
+
+function closeNodeForm() {
+  nodeFormOpen.value = false
+  resetNodeForm()
 }
 
 function editNodeRelation(relation: ChapterNodeRelation) {
   editingNodeId.value = relation.nodeId
-  draftNodeId.value = relation.nodeId
-  draftRelation.value = relation.relation
-  draftNote.value = relation.note
+  relationForm.nodeId = relation.nodeId
+  relationForm.relation = relation.relation
+  relationForm.note = relation.note
+  nodeFormOpen.value = true
 }
 
 const previousCandidates = computed<ChapterPreviousCandidate[]>(() =>
@@ -117,45 +145,67 @@ const previousCandidates = computed<ChapterPreviousCandidate[]>(() =>
 const previousCandidateById = computed(() =>
   new Map(previousCandidates.value.map(candidate => [candidate.id, candidate]))
 )
-const previousOptions = computed(() => previousCandidates.value.map(candidate => ({
-  value: candidate.id,
-  label: `${candidate.volume} · ${candidate.title}`
-})))
-const previousSelectionItems = computed(() => previousSelection.value.map((id) => {
-  return previousCandidateById.value.get(id) ?? {
-    id,
-    title: id,
-    volume: '',
-    summary: ''
-  }
-}))
+const immediatePreviousId = computed(() => previousCandidates.value.at(-1)?.id)
+const immediatePrevious = computed(() => previousCandidates.value.at(-1) ?? null)
+const previousOptions = computed(() => previousCandidates.value
+  .filter(candidate => candidate.id !== immediatePreviousId.value)
+  .map(candidate => ({
+    value: candidate.id,
+    label: `${candidate.volume} · ${candidate.title}`
+  })))
+const previousSelectionItems = computed(() => {
+  const selected = previousSelection.value
+    .filter(id => id !== immediatePreviousId.value)
+    .map((id) => {
+      return previousCandidateById.value.get(id) ?? {
+        id,
+        title: id,
+        volume: '',
+        summary: ''
+      }
+    })
+  return immediatePrevious.value ? [immediatePrevious.value, ...selected] : selected
+})
 
-function sameIdSet(left: string[], right: string[]) {
-  if (left.length !== right.length) {
-    return false
+watch(immediatePreviousId, (id) => {
+  if (id && previousSelection.value.includes(id)) {
+    previousSelection.value = previousSelection.value.filter(item => item !== id)
   }
-  const rightSet = new Set(right)
-  return left.every(id => rightSet.has(id))
+}, { immediate: true })
+
+const validationRules = computed<ValidationRule[]>(() =>
+  validationRulesQuery.data.value ?? []
+)
+const ruleSeverityMeta: Record<ValidationRuleSeverity, { label: string, color: SemanticColor }> = {
+  blocker: { label: '阻断', color: 'error' },
+  warning: { label: '警告', color: 'warning' },
+  suggestion: { label: '建议', color: 'info' }
 }
 
-const previousDirty = computed(() =>
-  !sameIdSet(previousSelection.value, previousChapterIds.value)
-)
-
-async function persistRelations(input: {
-  nodeRelations: ChapterNodeRelation[]
-  previousChapterIds: string[]
-}) {
-  saving.value = true
-  try {
-    const next = await $fetch<ChapterRelations>(`/api/chapters/${props.chapterId}/relations`, {
-      method: 'PUT',
-      body: input
-    })
+const { mutateAsync: saveRelationsMutation, isLoading: saving } = useMutation({
+  mutation: (input: {
+    nodeRelations: ChapterNodeRelation[]
+    previousChapterIds: string[]
+    ruleRelations: ChapterRuleRelation[]
+  }) => $fetch<ChapterRelations>(`/api/chapters/${props.chapterId}/relations`, {
+    method: 'PUT',
+    body: input
+  }),
+  onSuccess(next) {
     queryCache.setQueryData<ChapterRelations>(
       queryKeys.chapterRelations(props.chapterId),
       () => next
     )
+  }
+})
+
+async function persistRelations(input: {
+  nodeRelations: ChapterNodeRelation[]
+  previousChapterIds: string[]
+  ruleRelations: ChapterRuleRelation[]
+}) {
+  try {
+    await saveRelationsMutation(input)
     return true
   } catch (error) {
     toast.add({
@@ -164,19 +214,14 @@ async function persistRelations(input: {
       color: 'error'
     })
     return false
-  } finally {
-    saving.value = false
   }
 }
 
 async function saveNodeRelation() {
-  if (!draftNodeId.value || !draftRelation.value.trim()) {
-    return
-  }
   const nextRelation: ChapterNodeRelation = {
-    nodeId: draftNodeId.value,
-    relation: draftRelation.value.trim(),
-    note: draftNote.value.trim()
+    nodeId: relationForm.nodeId,
+    relation: relationForm.relation.trim(),
+    note: relationForm.note.trim()
   }
   const nextRelations = editingNodeId.value
     ? nodeRelations.value.map(relation =>
@@ -186,35 +231,74 @@ async function saveNodeRelation() {
 
   const saved = await persistRelations({
     nodeRelations: nextRelations,
-    previousChapterIds: previousSelection.value
+    previousChapterIds: previousSelection.value,
+    ruleRelations: ruleRelations.value
   })
   if (saved) {
     resetNodeForm()
+    nodeFormOpen.value = false
   }
 }
 
 async function removeNodeRelation(nodeId: string) {
   const saved = await persistRelations({
     nodeRelations: nodeRelations.value.filter(relation => relation.nodeId !== nodeId),
-    previousChapterIds: previousSelection.value
+    previousChapterIds: previousSelection.value,
+    ruleRelations: ruleRelations.value
   })
   if (saved && editingNodeId.value === nodeId) {
     resetNodeForm()
   }
 }
 
-function removePreviousChapter(id: string) {
-  previousSelection.value = previousSelection.value.filter(item => item !== id)
+async function updatePreviousSelection(ids: string[]) {
+  const next = ids.filter(id => id !== immediatePreviousId.value)
+  const previous = previousSelection.value
+  previousSelection.value = next
+  const saved = await persistRelations({
+    nodeRelations: nodeRelations.value,
+    previousChapterIds: next,
+    ruleRelations: ruleRelations.value
+  })
+  if (!saved) {
+    previousSelection.value = previous
+  }
 }
 
-async function savePreviousRelations() {
-  if (!previousDirty.value) {
+async function removePreviousChapter(id: string) {
+  if (id === immediatePreviousId.value) {
     return
   }
-  await persistRelations({
+  await updatePreviousSelection(previousSelection.value.filter(item => item !== id))
+}
+
+function isRuleEnabled(rule: ValidationRule) {
+  return ruleRelations.value.find(relation => relation.ruleId === rule.id)?.enabled ?? rule.enabled
+}
+
+async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
+  const exists = ruleRelations.value.some(relation => relation.ruleId === rule.id)
+  let nextRelations: ChapterRuleRelation[]
+  if (enabled === rule.enabled) {
+    nextRelations = ruleRelations.value.filter(relation => relation.ruleId !== rule.id)
+  } else if (exists) {
+    nextRelations = ruleRelations.value.map(relation =>
+      relation.ruleId === rule.id ? { ...relation, enabled } : relation
+    )
+  } else {
+    nextRelations = [...ruleRelations.value, { ruleId: rule.id, enabled }]
+  }
+
+  const previousRelations = ruleRelations.value
+  ruleRelations.value = nextRelations
+  const saved = await persistRelations({
     nodeRelations: nodeRelations.value,
-    previousChapterIds: previousSelection.value
+    previousChapterIds: previousSelection.value,
+    ruleRelations: nextRelations
   })
+  if (!saved) {
+    ruleRelations.value = previousRelations
+  }
 }
 </script>
 
@@ -228,62 +312,17 @@ async function savePreviousRelations() {
   >
     <template #nodes>
       <div class="space-y-4 pt-2">
-        <form
-          class="space-y-3 border-b border-default pb-4"
-          @submit.prevent="saveNodeRelation"
-        >
+        <div class="flex items-center justify-between gap-2">
           <p class="text-xs font-medium text-highlighted">
-            {{ editingNodeId ? '编辑节点关联' : '添加节点关联' }}
+            本章节点
           </p>
-          <UFormField label="节点">
-            <USelectMenu
-              v-model="draftNodeId"
-              :items="availableNodeOptions"
-              value-key="value"
-              label-key="label"
-              :search-input="{ placeholder: '搜索节点' }"
-              placeholder="选择节点"
-              class="w-full"
-              :disabled="Boolean(editingNodeId)"
-            />
-          </UFormField>
-          <UFormField label="关系">
-            <UInput
-              v-model="draftRelation"
-              placeholder="出场 / 伏笔 / 引用"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField label="说明">
-            <UTextarea
-              v-model="draftNote"
-              :rows="2"
-              autoresize
-              :maxrows="5"
-              placeholder="关联说明（可选）"
-              class="w-full"
-            />
-          </UFormField>
-          <div class="flex items-center gap-2">
-            <UButton
-              type="submit"
-              size="xs"
-              :label="editingNodeId ? '保存' : '添加'"
-              :loading="saving"
-              :disabled="!canSaveNodeRelation || saving"
-            />
-            <UButton
-              v-if="editingNodeId"
-              type="button"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              label="取消"
-              :disabled="saving"
-              @click="resetNodeForm"
-            />
-          </div>
-        </form>
+          <UButton
+            size="xs"
+            icon="i-lucide-plus"
+            label="添加节点"
+            @click="createNodeRelation"
+          />
+        </div>
 
         <div
           v-if="nodeRelations.length"
@@ -352,31 +391,28 @@ async function savePreviousRelations() {
     <template #previous>
       <div class="space-y-4 pt-2">
         <USelectMenu
-          v-model="previousSelection"
+          :model-value="previousSelection"
           :items="previousOptions"
           value-key="value"
           label-key="label"
           multiple
           :virtualize="true"
           :search-input="{ placeholder: '搜索前文章节' }"
-          placeholder="选择前文章节"
+          placeholder="选择其他前文章节"
           class="w-full"
+          @update:model-value="updatePreviousSelection"
         />
+        <p class="text-xs leading-5 text-dimmed">
+          上一章会自动携带，不写入前文关联记录；其他前文章节选择后自动保存。
+        </p>
         <div class="flex items-center justify-between gap-2">
           <p class="text-xs text-dimmed">
-            {{ previousSelection.length }} 章已选
-            <span
-              v-if="previousDirty"
-              class="ml-1 text-warning"
-            >有未保存修改</span>
+            {{ previousSelectionItems.length }} 章已关联
           </p>
-          <UButton
-            size="xs"
-            label="保存关联"
-            :loading="saving"
-            :disabled="!previousDirty || saving"
-            @click="savePreviousRelations"
-          />
+          <span
+            v-if="saving"
+            class="text-xs text-dimmed"
+          >保存中…</span>
         </div>
 
         <div
@@ -390,12 +426,22 @@ async function savePreviousRelations() {
           >
             <div class="flex items-start gap-2">
               <div class="min-w-0 flex-1">
-                <NuxtLink
-                  :to="`/projects/${projectId}/chapters/${item.id}`"
-                  class="block truncate text-sm font-medium text-highlighted transition hover:text-primary"
-                >
-                  {{ item.title }}
-                </NuxtLink>
+                <div class="flex items-center gap-2">
+                  <NuxtLink
+                    :to="`/projects/${projectId}/chapters/${item.id}`"
+                    class="block min-w-0 truncate text-sm font-medium text-highlighted transition hover:text-primary"
+                  >
+                    {{ item.title }}
+                  </NuxtLink>
+                  <UBadge
+                    v-if="item.id === immediatePreviousId"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    上一章
+                  </UBadge>
+                </div>
                 <p
                   v-if="item.volume"
                   class="mt-0.5 text-xs text-dimmed"
@@ -410,6 +456,7 @@ async function savePreviousRelations() {
                 </p>
               </div>
               <UButton
+                v-if="item.id !== immediatePreviousId"
                 icon="i-lucide-x"
                 color="error"
                 variant="ghost"
@@ -418,6 +465,12 @@ async function savePreviousRelations() {
                 title="移除"
                 :disabled="saving"
                 @click="removePreviousChapter(item.id)"
+              />
+              <UIcon
+                v-else
+                name="i-lucide-lock"
+                class="mt-1 size-4 shrink-0 text-dimmed"
+                title="上一章固定携带，不写入关联记录"
               />
             </div>
           </div>
@@ -432,14 +485,147 @@ async function savePreviousRelations() {
     </template>
 
     <template #validation>
-      <div class="pt-2">
+      <div class="space-y-4 pt-2">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-xs font-medium text-highlighted">
+            本章校验规则
+          </p>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="管理规则"
+            :to="`/projects/${projectId}/validation-rules`"
+          />
+        </div>
+        <p class="text-xs leading-5 text-dimmed">
+          规则启用状态只作为默认值；这里的开关只影响当前章节。
+        </p>
+
+        <template v-if="validationRules.length">
+          <div class="divide-y divide-default border-t border-default">
+            <div
+              v-for="rule in validationRules"
+              :key="rule.id"
+              class="py-3"
+            >
+              <div class="flex items-start gap-2">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium text-highlighted">
+                    {{ rule.name }}
+                  </p>
+                  <p class="mt-1 line-clamp-2 text-xs leading-5 text-muted">
+                    {{ rule.instruction }}
+                  </p>
+                </div>
+                <UBadge
+                  :color="ruleSeverityMeta[rule.severity].color"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ ruleSeverityMeta[rule.severity].label }}
+                </UBadge>
+                <USwitch
+                  :model-value="isRuleEnabled(rule)"
+                  :aria-label="`${isRuleEnabled(rule) ? '停用' : '启用'}章节规则 ${rule.name}`"
+                  title="本章启用"
+                  @update:model-value="toggleRuleRelation(rule, $event)"
+                />
+              </div>
+            </div>
+          </div>
+        </template>
+
         <UEmpty
+          v-else
           icon="i-lucide-shield-check"
-          title="校验规则尚未实现"
-          description="后续接入校验规则后，可在这里关联规则并查看校验结果。"
+          title="还没有校验规则"
+          description="先在「校验规则」页面创建规则，再回到章节关联。"
           variant="naked"
-        />
+        >
+          <template #actions>
+            <UButton
+              size="xs"
+              label="打开校验规则"
+              :to="`/projects/${projectId}/validation-rules`"
+            />
+          </template>
+        </UEmpty>
       </div>
     </template>
   </UTabs>
+
+  <USlideover
+    v-model:open="nodeFormOpen"
+    side="left"
+    :title="editingNodeId ? '编辑节点关联' : '添加节点关联'"
+    :ui="{ content: 'sm:max-w-xl' }"
+  >
+    <template #body>
+      <UForm
+        id="node-relation-form"
+        :schema="relationSchema"
+        :state="relationForm"
+        class="space-y-4"
+        @submit="saveNodeRelation"
+      >
+        <UFormField
+          label="节点"
+          name="nodeId"
+        >
+          <USelectMenu
+            v-model="relationForm.nodeId"
+            :items="availableNodeOptions"
+            value-key="value"
+            label-key="label"
+            :search-input="{ placeholder: '搜索节点' }"
+            placeholder="选择节点"
+            class="w-full"
+            :disabled="Boolean(editingNodeId)"
+          />
+        </UFormField>
+        <UFormField
+          label="关系"
+          name="relation"
+        >
+          <UInput
+            v-model="relationForm.relation"
+            placeholder="出场 / 伏笔 / 引用"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          label="说明"
+          name="note"
+        >
+          <UTextarea
+            v-model="relationForm.note"
+            :rows="2"
+            autoresize
+            :maxrows="5"
+            placeholder="关联说明（可选）"
+            class="w-full"
+          />
+        </UFormField>
+        <div class="flex items-center gap-2">
+          <UButton
+            type="submit"
+            size="xs"
+            :label="editingNodeId ? '保存' : '添加'"
+            :loading="saving"
+            :disabled="saving"
+          />
+          <UButton
+            type="button"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="取消"
+            :disabled="saving"
+            @click="closeNodeForm"
+          />
+        </div>
+      </UForm>
+    </template>
+  </USlideover>
 </template>

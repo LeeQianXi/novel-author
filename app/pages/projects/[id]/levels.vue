@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
+import { z } from 'zod'
 import type { Level } from '~/types/studio'
 import {
   useNovelLevelsQuery,
@@ -32,11 +33,47 @@ const editingLevel = ref<Level | null>(null)
 
 const migrateOpen = ref(false)
 const migratingLevel = ref<Level | null>(null)
-const migrateTargetId = ref('')
+const migrateForm = reactive({
+  targetLevelId: ''
+})
+const migrateSchema = z.object({
+  targetLevelId: z.string().min(1, '请选择目标层级')
+})
 
 const removeOpen = ref(false)
 const removingLevel = ref<Level | null>(null)
-const removeConfirm = ref('')
+const removeForm = reactive({
+  confirm: ''
+})
+const removeSchema = z.object({
+  confirm: z.string()
+}).superRefine((value, ctx) => {
+  if (value.confirm !== removingLevel.value?.name) {
+    ctx.addIssue({ code: 'custom', message: '输入的名称不匹配', path: ['confirm'] })
+  }
+})
+
+const { mutateAsync: migrateLevelMutation, isLoading: migrating } = useMutation({
+  mutation: (input: { levelId: string, targetLevelId: string }) => $fetch<{ migrated: number }>(
+    `/api/levels/${input.levelId}/migrate`,
+    {
+      method: 'POST',
+      body: { targetLevelId: input.targetLevelId }
+    }
+  ),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodes(projectId.value) })
+})
+
+const { mutateAsync: removeLevelMutation, isLoading: removing } = useMutation({
+  mutation: (id: string) => $fetch<{ removedNodes: number }>(`/api/levels/${id}`, { method: 'DELETE' }),
+  async onSuccess() {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.levels(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.nodes(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
+})
 
 function levelNodeCount(levelId: string) {
   return nodes.value.filter(node => node.levelId === levelId).length
@@ -58,11 +95,6 @@ const migrateTargetItems = computed(() => levels.value
 )
 
 const removingNodeCount = computed(() => removingLevel.value ? levelNodeCount(removingLevel.value.id) : 0)
-const canRemove = computed(() => Boolean(
-  removingLevel.value
-  && removeConfirm.value === removingLevel.value.name
-))
-
 function openCreate() {
   editingLevel.value = null
   formOpen.value = true
@@ -75,31 +107,30 @@ function openEdit(level: Level) {
 
 function openMigrate(level: Level) {
   migratingLevel.value = level
-  migrateTargetId.value = ''
+  migrateForm.targetLevelId = ''
   migrateOpen.value = true
 }
 
 function openRemove(level: Level) {
   removingLevel.value = level
-  removeConfirm.value = ''
+  removeForm.confirm = ''
   removeOpen.value = true
 }
 
 async function migrateNodes() {
-  if (!migratingLevel.value || !migrateTargetId.value) {
-    toast.add({ title: '请选择目标层级', color: 'warning' })
+  const source = migratingLevel.value
+  if (!source) {
     return
   }
 
-  const sourceName = migratingLevel.value.name
-  const targetName = levels.value.find(level => level.id === migrateTargetId.value)?.name ?? ''
+  const sourceName = source.name
+  const targetName = levels.value.find(level => level.id === migrateForm.targetLevelId)?.name ?? ''
 
   try {
-    const result = await $fetch<{ migrated: number }>(`/api/levels/${migratingLevel.value.id}/migrate`, {
-      method: 'POST',
-      body: { targetLevelId: migrateTargetId.value }
+    const result = await migrateLevelMutation({
+      levelId: source.id,
+      targetLevelId: migrateForm.targetLevelId
     })
-    await queryCache.invalidateQueries({ key: queryKeys.nodes(projectId.value) })
     toast.add({
       title: `已将 ${result.migrated} 个节点从「${sourceName}」迁移到「${targetName}」`,
       color: 'success'
@@ -115,20 +146,13 @@ async function migrateNodes() {
 }
 
 async function removeLevel() {
-  if (!removingLevel.value || !canRemove.value) {
+  const level = removingLevel.value
+  if (!level) {
     return
   }
 
-  const level = removingLevel.value
   try {
-    const result = await $fetch<{ removedNodes: number }>(`/api/levels/${level.id}`, {
-      method: 'DELETE'
-    })
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.levels(projectId.value) }),
-      queryCache.invalidateQueries({ key: queryKeys.nodes(projectId.value) }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
-    ])
+    const result = await removeLevelMutation(level.id)
     toast.add({
       title: `已删除层级「${level.name}」`,
       description: result.removedNodes ? `同时删除了 ${result.removedNodes} 个节点` : undefined,
@@ -269,22 +293,29 @@ useHead({
         title="迁移节点"
       >
         <template #body>
-          <div
+          <UForm
             v-if="migratingLevel"
+            id="level-migrate-form"
+            :schema="migrateSchema"
+            :state="migrateForm"
             class="modal-body"
+            @submit="migrateNodes"
           >
             <p>
               将「{{ migratingLevel.name }}」下的 {{ levelNodeCount(migratingLevel.id) }} 个节点迁移到：
             </p>
-            <UFormField label="目标层级">
+            <UFormField
+              label="目标层级"
+              name="targetLevelId"
+            >
               <USelect
-                v-model="migrateTargetId"
+                v-model="migrateForm.targetLevelId"
                 :items="migrateTargetItems"
                 placeholder="选择目标层级"
                 class="w-full"
               />
             </UFormField>
-          </div>
+          </UForm>
         </template>
         <template #footer>
           <div class="modal-actions">
@@ -295,10 +326,12 @@ useHead({
               @click="migrateOpen = false"
             />
             <UButton
+              type="submit"
+              form="level-migrate-form"
               icon="i-lucide-route"
               label="迁移"
-              :disabled="!migrateTargetId"
-              @click="migrateNodes"
+              :loading="migrating"
+              :disabled="migrating"
             />
           </div>
         </template>
@@ -309,21 +342,28 @@ useHead({
         title="删除层级"
       >
         <template #body>
-          <div
+          <UForm
             v-if="removingLevel"
+            id="level-remove-form"
+            :schema="removeSchema"
+            :state="removeForm"
             class="modal-body"
+            @submit="removeLevel"
           >
             <p>
               删除「{{ removingLevel.name }}」后，该层级下的 {{ removingNodeCount }} 个节点也会一并删除，且不可恢复。
             </p>
-            <UFormField :label="`请输入「${removingLevel.name}」以确认`">
+            <UFormField
+              :label="`请输入「${removingLevel.name}」以确认`"
+              name="confirm"
+            >
               <UInput
-                v-model="removeConfirm"
+                v-model="removeForm.confirm"
                 :placeholder="removingLevel.name"
                 class="w-full"
               />
             </UFormField>
-          </div>
+          </UForm>
         </template>
         <template #footer>
           <div class="modal-actions">
@@ -334,11 +374,13 @@ useHead({
               @click="removeOpen = false"
             />
             <UButton
+              type="submit"
+              form="level-remove-form"
               color="error"
               icon="i-lucide-trash-2"
               label="删除"
-              :disabled="!canRemove"
-              @click="removeLevel"
+              :loading="removing"
+              :disabled="removing"
             />
           </div>
         </template>

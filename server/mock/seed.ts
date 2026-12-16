@@ -11,6 +11,7 @@ import type {
   RoleBinding,
   StudioState,
   Task,
+  ValidationRule,
   Volume
 } from '../../app/types/studio'
 
@@ -1225,5 +1226,61 @@ export function createStudioSeed(): StudioState {
     }
   }
 
-  return { projects, chapters, chapterRelations: [], nodes, nodeTypes, levels, approvals, tasks, providers, models, roleBindings }
+  const validationRules: ValidationRule[] = projects.flatMap(project => [
+    {
+      id: `vr-${project.id}-world`,
+      projectId: project.id,
+      name: '世界规则一致性',
+      description: '检查 AI 审批时，正文是否违反已登记的世界规则。',
+      instruction: '检查本章正文是否违反已登记的世界规则。若发现冲突，请引用对应规则名称、正文证据和冲突点；没有冲突时明确说明通过。',
+      severity: 'blocker',
+      enabled: true,
+      updatedAt: '1 小时前'
+    },
+    {
+      id: `vr-${project.id}-knowledge`,
+      projectId: project.id,
+      name: '人物知情边界',
+      description: '防止人物提前知道尚未通过剧情获得的信息。',
+      instruction: '检查人物是否使用了前文尚未通过可见事件、对话或物品获得的信息。指出人物、信息内容、当前章节位置，并给出前文依据。',
+      severity: 'warning',
+      enabled: true,
+      updatedAt: '1 小时前'
+    },
+    {
+      id: `vr-${project.id}-continuity`,
+      projectId: project.id,
+      name: '前文连续性',
+      description: '检查章节与前文的时间、地点和人物状态是否衔接。',
+      instruction: '检查本章与前文在时间、地点、人物状态和已发生事件上的矛盾。只报告有证据的冲突，并引用前文章节与正文位置。',
+      severity: 'warning',
+      enabled: true,
+      updatedAt: '1 小时前'
+    },
+    {
+      id: `vr-${project.id}-style`,
+      projectId: project.id,
+      name: '冗长与重复',
+      description: '给 AI 审批的风格类建议规则。',
+      instruction: '检查正文中重复解释、信息堆叠或拖慢节奏的段落，给出可以删改的具体句子或段落，不要重写整章。',
+      severity: 'suggestion',
+      enabled: true,
+      updatedAt: '1 小时前'
+    }
+  ])
+
+  return {
+    projects,
+    chapters,
+    chapterRelations: [],
+    validationRules,
+    nodes,
+    nodeTypes,
+    levels,
+    approvals,
+    tasks,
+    providers,
+    models,
+    roleBindings
+  }
 }

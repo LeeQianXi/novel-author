@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
+import { z } from 'zod'
 import type { Project, Volume, VolumeStatus } from '~/types/studio'
+import { VOLUME_STATUSES } from '~/types/enums'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
 import { formatVolumeNumber, formatVolumeTitle, VOLUME_STATUS_META } from '~/utils/studio'
-import { clearChapterPageCache } from '~/utils/chapterCache'
 
 const props = defineProps<{
   projectId: string
@@ -18,11 +19,12 @@ const novelStore = useNovelMetadataStore()
 
 const NEW_VOLUME_ID = '__new_volume__'
 
-const saving = ref(false)
 const editingId = ref<string | null>(null)
 const migrateOpen = ref(false)
 const migratingVolume = ref<Volume | null>(null)
-const migrateTargetId = ref('')
+const migrateForm = reactive({
+  targetVolumeId: ''
+})
 const dragIndex = ref<number | null>(null)
 const dragOverIndex = ref<number | null>(null)
 const volumeKeySequence = ref(0)
@@ -35,6 +37,20 @@ const editForm = reactive<{
   title: '',
   description: '',
   status: 'planned'
+})
+
+const volumeSchema = z.object({
+  title: z.string().trim().min(1, '请填写卷名'),
+  description: z.string(),
+  status: z.enum(VOLUME_STATUSES, '卷状态无效')
+}).superRefine((value, ctx) => {
+  if (props.volumes.some(volume => volume.title === value.title && volume.id !== editingId.value)) {
+    ctx.addIssue({ code: 'custom', message: `卷名重复：${value.title}`, path: ['title'] })
+  }
+})
+
+const migrateSchema = z.object({
+  targetVolumeId: z.string().min(1, '请选择目标卷')
 })
 
 const statusItems = computed(() => (Object.entries(VOLUME_STATUS_META) as [VolumeStatus, { label: string }][])
@@ -100,22 +116,46 @@ function nextVolumeId() {
   }
 }
 
-async function persistVolumes(volumes: Volume[], success: string) {
-  saving.value = true
-  try {
-    const updated = await $fetch<Project>(`/api/novels/${props.projectId}`, {
-      method: 'PATCH',
-      body: { volumes }
-    })
+const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutation({
+  mutation: (volumes: Volume[]) => $fetch<Project>(`/api/novels/${props.projectId}`, {
+    method: 'PATCH',
+    body: { volumes }
+  }),
+  async onSuccess(updated) {
     novelStore.upsert(updated)
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.novels() }),
       queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
       queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
     ])
-    await clearChapterPageCache(props.projectId)
+  }
+})
+
+const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
+  mutation: (input: { volumeId: string, targetVolumeId: string }) => $fetch<{ migrated: number }>(
+    `/api/volumes/${input.volumeId}/migrate`,
+    {
+      method: 'POST',
+      body: { targetVolumeId: input.targetVolumeId }
+    }
+  ),
+  async onSuccess() {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
+    ])
+  }
+})
+
+const saving = computed(() => savingVolumes.value || migrating.value)
+
+async function persistVolumes(volumes: Volume[], success: string) {
+  try {
+    await patchVolumesMutation(volumes)
     toast.add({ title: success, color: 'success' })
     return true
   } catch (error) {
@@ -125,8 +165,6 @@ async function persistVolumes(volumes: Volume[], success: string) {
       color: 'error'
     })
     return false
-  } finally {
-    saving.value = false
   }
 }
 
@@ -155,33 +193,19 @@ function openMigrate(volume: Volume) {
     return
   }
   migratingVolume.value = volume
-  migrateTargetId.value = ''
+  migrateForm.targetVolumeId = ''
   migrateOpen.value = true
 }
 
 async function migrateChapters() {
-  if (!migratingVolume.value || !migrateTargetId.value) {
-    toast.add({ title: '请选择目标卷', color: 'warning' })
-    return
-  }
-
   const source = migratingVolume.value
-  const target = props.volumes.find(volume => volume.id === migrateTargetId.value)
-  if (!target) {
+  const target = props.volumes.find(volume => volume.id === migrateForm.targetVolumeId)
+  if (!source || !target) {
     return
   }
 
-  saving.value = true
   try {
-    const result = await $fetch<{ migrated: number }>(`/api/volumes/${source.id}/migrate`, {
-      method: 'POST',
-      body: { targetVolumeId: target.id }
-    })
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) })
-    ])
-    await clearChapterPageCache(props.projectId)
+    const result = await migrateMutation({ volumeId: source.id, targetVolumeId: target.id })
     toast.add({
       title: `已将 ${result.migrated} 章从「${volumeDisplayTitle(source)}」迁移到「${volumeDisplayTitle(target)}」`,
       color: 'success'
@@ -193,8 +217,6 @@ async function migrateChapters() {
       description: error instanceof Error ? error.message : '请稍后重试',
       color: 'error'
     })
-  } finally {
-    saving.value = false
   }
 }
 
@@ -216,15 +238,6 @@ async function saveEdit() {
   }
 
   const title = editForm.title.trim()
-  if (!title) {
-    toast.add({ title: '请填写卷名', color: 'warning' })
-    return
-  }
-  if (!isNew && props.volumes.some(volume => volume.title === title && volume.id !== editingId.value)) {
-    toast.add({ title: `卷名重复：${title}`, color: 'warning' })
-    return
-  }
-
   const volume: Volume = {
     id: current?.id ?? nextVolumeId(),
     title,
@@ -346,13 +359,17 @@ async function dropVolume(index: number) {
           {{ formatVolumeNumber(index) }}
         </span>
 
-        <div
+        <UForm
           v-if="editingId === volume.id"
+          :schema="volumeSchema"
+          :state="editForm"
           class="min-w-0 flex-1 space-y-3"
+          @submit="saveEdit"
         >
           <div class="flex flex-wrap items-center gap-2">
             <UFormField
               label="标题"
+              name="title"
               class="min-w-64 flex-1"
             >
               <div class="flex min-w-0 items-center gap-2">
@@ -363,12 +380,14 @@ async function dropVolume(index: number) {
                   placeholder="卷名"
                   class="min-w-0 flex-1"
                   autofocus
-                  @keydown.enter.prevent="saveEdit"
                   @keydown.esc.prevent="cancelEdit"
                 />
               </div>
             </UFormField>
-            <UFormField label="状态">
+            <UFormField
+              label="状态"
+              name="status"
+            >
               <USelect
                 v-model="editForm.status"
                 :items="statusItems"
@@ -385,6 +404,7 @@ async function dropVolume(index: number) {
               {{ volumeChapterCount(volume) }} 章
             </UBadge>
             <UButton
+              type="submit"
               icon="i-lucide-check"
               color="neutral"
               variant="ghost"
@@ -392,7 +412,6 @@ async function dropVolume(index: number) {
               :disabled="saving"
               :aria-label="editingId === NEW_VOLUME_ID ? '保存新卷' : `保存卷 ${volume.title}`"
               title="保存"
-              @click="saveEdit"
             />
             <UButton
               icon="i-lucide-x"
@@ -405,7 +424,10 @@ async function dropVolume(index: number) {
               @click="cancelEdit"
             />
           </div>
-          <UFormField label="卷说明">
+          <UFormField
+            label="卷说明"
+            name="description"
+          >
             <UTextarea
               v-model="editForm.description"
               :rows="2"
@@ -413,7 +435,7 @@ async function dropVolume(index: number) {
               class="w-full"
             />
           </UFormField>
-        </div>
+        </UForm>
 
         <template v-else>
           <div class="min-w-0 flex-1">
@@ -491,22 +513,29 @@ async function dropVolume(index: number) {
       title="迁移章节"
     >
       <template #body>
-        <div
+        <UForm
           v-if="migratingVolume"
+          id="volume-migrate-form"
+          :schema="migrateSchema"
+          :state="migrateForm"
           class="space-y-4"
+          @submit="migrateChapters"
         >
           <p class="text-sm leading-6 text-muted">
             将「{{ volumeDisplayTitle(migratingVolume) }}」下的 {{ migratingChapterCount }} 章迁移到其他卷。迁移后该卷才能删除。
           </p>
-          <UFormField label="目标卷">
+          <UFormField
+            label="目标卷"
+            name="targetVolumeId"
+          >
             <USelect
-              v-model="migrateTargetId"
+              v-model="migrateForm.targetVolumeId"
               :items="migrateTargetItems"
               placeholder="选择目标卷"
               class="w-full"
             />
           </UFormField>
-        </div>
+        </UForm>
       </template>
 
       <template #footer>
@@ -519,11 +548,12 @@ async function dropVolume(index: number) {
             @click="migrateOpen = false"
           />
           <UButton
+            type="submit"
+            form="volume-migrate-form"
             icon="i-lucide-route"
             label="迁移"
-            :disabled="!migrateTargetId"
-            :loading="saving"
-            @click="migrateChapters"
+            :loading="migrating"
+            :disabled="saving"
           />
         </div>
       </template>

@@ -4,7 +4,11 @@ export const queryKeys = {
   dashboard: () => ['dashboard'],
   chapters: (id: string) => ['novel', id, 'chapters'],
   chapterStats: (id: string) => ['novel', id, 'chapter-stats'],
+  chapterPages: (id: string, volumeId?: string) => volumeId
+    ? ['novel', id, 'chapter-pages', volumeId]
+    : ['novel', id, 'chapter-pages'],
   continueChapter: (id: string) => ['novel', id, 'chapter-continue'],
+  validationRules: (id: string) => ['novel', id, 'validation-rules'],
   chapter: (id: string) => ['chapter', id],
   chapterRelations: (id: string) => ['chapter', id, 'relations'],
   chapterPreviousCandidates: (id: string) => ['chapter', id, 'previous-candidates'],

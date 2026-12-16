@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { TaskStatus } from '~/types/studio'
+import type { ApprovalDecision, TaskStatus } from '~/types/studio'
 import {
   useCallLogsQuery,
   useNovelApprovalsQuery,
@@ -97,15 +97,21 @@ watch(() => route.query.tab, (tab) => {
   }
 })
 
-async function decide(id: string, decision: 'approved' | 'rejected') {
-  await $fetch(`/api/approvals/${id}`, {
+const { mutateAsync: decideMutation } = useMutation({
+  mutation: (input: { id: string, decision: ApprovalDecision }) => $fetch(`/api/approvals/${input.id}`, {
     method: 'PATCH',
-    body: { decision }
-  })
-  await Promise.all([
-    queryCache.invalidateQueries({ key: queryKeys.approvals(projectId.value) }),
-    queryCache.invalidateQueries({ key: queryKeys.dashboard() })
-  ])
+    body: { decision: input.decision }
+  }),
+  async onSuccess() {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.approvals(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
+})
+
+async function decide(id: string, decision: ApprovalDecision) {
+  await decideMutation({ id, decision })
   toast.add({
     title: decision === 'approved' ? '已批准入正典' : '已驳回提议',
     color: decision === 'approved' ? 'success' : 'neutral'

@@ -4,12 +4,14 @@ import type {
   ChapterStatus,
   CoverKey,
   NodeFieldType,
+  NodeTypeIcon,
   ProjectStatus,
   ProviderStatus,
   SemanticColor,
   TaskStatus,
   VolumeStatus
 } from '~/types/studio'
+import { NODE_FIELD_TYPES, NODE_TYPE_ICONS, SEMANTIC_COLORS } from '../types/enums'
 
 export const CHAPTER_STATUS_META: Record<ChapterStatus, { label: string, color: SemanticColor }> = {
   canon: { label: '正典', color: 'success' },
@@ -90,41 +92,56 @@ export const PROVIDER_STATUS_META: Record<ProviderStatus, { label: string, color
   unconfigured: { label: '未配置', color: 'neutral' }
 }
 
-export const NODE_TYPE_COLOR_OPTIONS: { label: string, value: SemanticColor }[] = [
-  { label: '主色', value: 'primary' },
-  { label: '次色', value: 'secondary' },
-  { label: '信息', value: 'info' },
-  { label: '成功', value: 'success' },
-  { label: '警告', value: 'warning' },
-  { label: '错误', value: 'error' },
-  { label: '中性', value: 'neutral' }
-]
+const NODE_TYPE_COLOR_LABELS: Record<SemanticColor, string> = {
+  primary: '主色',
+  secondary: '次色',
+  info: '信息',
+  success: '成功',
+  warning: '警告',
+  error: '错误',
+  neutral: '中性'
+}
 
-export const NODE_TYPE_ICON_OPTIONS: { label: string, value: string }[] = [
-  { label: '人物', value: 'i-lucide-user-round' },
-  { label: '世界观', value: 'i-lucide-globe-2' },
-  { label: '场景', value: 'i-lucide-layers' },
-  { label: '事件', value: 'i-lucide-zap' },
-  { label: '背景故事', value: 'i-lucide-book-open' },
-  { label: '地图', value: 'i-lucide-map' },
-  { label: '任务', value: 'i-lucide-target' },
-  { label: '技能', value: 'i-lucide-sparkles' },
-  { label: '地点', value: 'i-lucide-map-pin' },
-  { label: '路线', value: 'i-lucide-route' },
-  { label: '组织', value: 'i-lucide-building-2' },
-  { label: '物品', value: 'i-lucide-package' },
-  { label: '其他', value: 'i-lucide-shapes' }
-]
+export const NODE_TYPE_COLOR_OPTIONS: { label: string, value: SemanticColor }[] = SEMANTIC_COLORS.map(value => ({
+  label: NODE_TYPE_COLOR_LABELS[value],
+  value
+}))
 
-export const NODE_FIELD_TYPE_OPTIONS: { label: string, value: NodeFieldType }[] = [
-  { label: '单行文本', value: 'string' },
-  { label: '长文本', value: 'text' },
-  { label: '数字', value: 'number' },
-  { label: '布尔', value: 'boolean' },
-  { label: '日期时间', value: 'date' },
-  { label: '枚举', value: 'enum' },
-  { label: 'JSON', value: 'json' }
-]
+const NODE_TYPE_ICON_LABELS: Record<NodeTypeIcon, string> = {
+  'i-lucide-user-round': '人物',
+  'i-lucide-globe-2': '世界观',
+  'i-lucide-layers': '场景',
+  'i-lucide-zap': '事件',
+  'i-lucide-book-open': '背景故事',
+  'i-lucide-map': '地图',
+  'i-lucide-target': '任务',
+  'i-lucide-sparkles': '技能',
+  'i-lucide-map-pin': '地点',
+  'i-lucide-route': '路线',
+  'i-lucide-building-2': '组织',
+  'i-lucide-package': '物品',
+  'i-lucide-shapes': '其他'
+}
+
+export const NODE_TYPE_ICON_OPTIONS: { label: string, value: NodeTypeIcon }[] = NODE_TYPE_ICONS.map(value => ({
+  label: NODE_TYPE_ICON_LABELS[value],
+  value
+}))
+
+const NODE_FIELD_TYPE_LABELS: Record<NodeFieldType, string> = {
+  string: '单行文本',
+  text: '长文本',
+  number: '数字',
+  boolean: '布尔',
+  date: '日期时间',
+  enum: '枚举',
+  json: 'JSON'
+}
+
+export const NODE_FIELD_TYPE_OPTIONS: { label: string, value: NodeFieldType }[] = NODE_FIELD_TYPES.map(value => ({
+  label: NODE_FIELD_TYPE_LABELS[value],
+  value
+}))
 
 export function countWords(text: string): number {
   return text.replace(/\s+/g, '').length

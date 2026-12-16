@@ -17,7 +17,8 @@ import type {
   Project,
   Provider,
   RoleBinding,
-  Task
+  Task,
+  ValidationRule
 } from '~/types/studio'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
@@ -123,6 +124,14 @@ export function useNovelContinueChapterQuery(projectId: MaybeRefOrGetter<string>
   })
 }
 
+export function useNovelValidationRulesQuery(projectId: MaybeRefOrGetter<string>) {
+  return useProjectListQuery<ValidationRule>(
+    projectId,
+    queryKeys.validationRules,
+    id => `/api/novels/${id}/rules`
+  )
+}
+
 export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
@@ -141,7 +150,8 @@ export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
     initialData: () => ({
       chapterId: id.value,
       nodeRelations: [],
-      previousChapterIds: []
+      previousChapterIds: [],
+      ruleRelations: []
     }),
     initialDataUpdatedAt: 0
   })

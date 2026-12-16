@@ -1,10 +1,17 @@
 import { z } from 'zod'
+import {
+  NODE_FIELD_TYPES,
+  NODE_TYPE_ICONS,
+  PROJECT_GENRES,
+  PROJECT_STATUSES,
+  SEMANTIC_COLORS
+} from '../../app/types/enums'
 
 const intColumn = z.number().int().nonnegative().max(2147483647)
 const signedIntColumn = z.number().int().min(-2147483648).max(2147483647)
 const tagList = z.array(z.string())
 const metadata = z.record(z.string(), z.unknown())
-const status = z.string().min(1).max(20)
+const status = z.enum(PROJECT_STATUSES)
 const title = z.string().max(200).refine(value => value.trim().length > 0, 'title 不能为空')
 const levelName = z.string().max(100).refine(value => value.trim().length > 0, 'name 不能为空')
 
@@ -13,7 +20,7 @@ export const novelSchema = z.object({
   title,
   coverUrl: z.string().nullable(),
   summary: z.string().nullable(),
-  genre: z.string().max(50).nullable(),
+  genre: z.enum(PROJECT_GENRES).nullable(),
   tags: tagList,
   meta: metadata,
   status,
@@ -28,7 +35,7 @@ export const novelCreateSchema = z.object({
   title,
   coverUrl: z.string().nullish(),
   summary: z.string().nullish(),
-  genre: z.string().max(50).nullish(),
+  genre: z.enum(PROJECT_GENRES).nullish(),
   tags: tagList.default([]),
   meta: metadata.default({}),
   status: status.default('draft'),
@@ -41,7 +48,7 @@ export const novelUpdateSchema = z.object({
   title,
   coverUrl: z.string().nullish(),
   summary: z.string().nullish(),
-  genre: z.string().max(50).nullish(),
+  genre: z.enum(PROJECT_GENRES).nullish(),
   tags: tagList,
   meta: metadata,
   status,
@@ -81,9 +88,7 @@ export type LevelOutput = z.infer<typeof levelSchema>
 export type LevelCreateInput = z.input<typeof levelCreateSchema>
 export type LevelUpdateInput = z.input<typeof levelUpdateSchema>
 
-const nodeFieldTypes = ['string', 'text', 'number', 'boolean', 'date', 'enum', 'json'] as const
-
-export const nodeFieldTypeSchema = z.enum(nodeFieldTypes)
+export const nodeFieldTypeSchema = z.enum(NODE_FIELD_TYPES)
 export type NodeFieldType = z.infer<typeof nodeFieldTypeSchema>
 
 function nodeFieldValueSchema(type: NodeFieldType, options?: string[]): z.ZodType {
@@ -156,8 +161,8 @@ export const nodeTypeSchema = z.object({
   type: nodeTypeKey,
   name: nodeTypeName,
   description: z.string().nullable(),
-  icon: z.string().max(100).nullable(),
-  color: z.string().max(20).nullable(),
+  icon: z.enum(NODE_TYPE_ICONS).nullable(),
+  color: z.enum(SEMANTIC_COLORS).nullable(),
   fields: nodeTypeFieldsSchema,
   sortOrder: signedIntColumn,
   meta: metadata,
@@ -170,8 +175,8 @@ export const nodeTypeCreateSchema = z.object({
   type: nodeTypeKey,
   name: nodeTypeName,
   description: z.string().nullish(),
-  icon: z.string().max(100).nullish(),
-  color: z.string().max(20).nullish(),
+  icon: z.enum(NODE_TYPE_ICONS).nullish(),
+  color: z.enum(SEMANTIC_COLORS).nullish(),
   fields: nodeTypeFieldsSchema.default([]),
   sortOrder: signedIntColumn.default(0),
   meta: metadata.default({})
@@ -181,8 +186,8 @@ export const nodeTypeUpdateSchema = z.object({
   type: nodeTypeKey,
   name: nodeTypeName,
   description: z.string().nullish(),
-  icon: z.string().max(100).nullish(),
-  color: z.string().max(20).nullish(),
+  icon: z.enum(NODE_TYPE_ICONS).nullish(),
+  color: z.enum(SEMANTIC_COLORS).nullish(),
   fields: nodeTypeFieldsSchema,
   sortOrder: signedIntColumn,
   meta: metadata

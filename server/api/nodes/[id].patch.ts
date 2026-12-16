@@ -1,14 +1,10 @@
 import { updateNode } from '../../mock/state'
+import { nodeUpdateSchema, readIdParam } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const nodeId = getRouterParam(event, 'id')
-
-  if (!nodeId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少节点 id' })
-  }
-
-  const body = await readBody<Parameters<typeof updateNode>[1]>(event)
-  const node = updateNode(nodeId, body ?? {})
+  const nodeId = await readIdParam(event, '节点')
+  const body = await readValidatedBody(event, data => nodeUpdateSchema.parse(data ?? {}))
+  const node = updateNode(nodeId, body)
 
   if (!node) {
     throw createError({ statusCode: 404, statusMessage: '节点不存在' })

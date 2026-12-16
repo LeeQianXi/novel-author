@@ -1,16 +1,9 @@
-import type { CoverKey, ProjectStatus, Volume, VolumeStatus } from '../../../../app/types/studio'
+import type { Volume } from '../../../../app/types/studio'
 import { getStudioState, syncProjectVolumes, updateProject } from '../../../mock/state'
-
-const projectStatuses: ProjectStatus[] = ['draft', 'serializing', 'completed']
-const coverKeys: CoverKey[] = ['amber', 'jade', 'indigo', 'rose']
-const volumeStatuses: VolumeStatus[] = ['planned', 'writing', 'completed']
+import { projectUpdateSchema, readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const projectId = getRouterParam(event, 'id')
-
-  if (!projectId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少小说 id' })
-  }
+  const projectId = await readIdParam(event, '小说')
 
   const state = getStudioState()
   const currentProject = state.projects.find(project => project.id === projectId)
@@ -18,96 +11,54 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: '小说不存在' })
   }
 
-  const body = await readBody<{
-    title?: string
-    genre?: string
-    premise?: string
-    status?: ProjectStatus
-    cover?: CoverKey
-    targetWords?: number
-    volumes?: Array<{ id?: unknown, title?: unknown, description?: unknown, status?: unknown }>
-  }>(event)
+  const body = await readValidatedBody(event, data => projectUpdateSchema.parse(data ?? {}))
   const patch: Parameters<typeof updateProject>[1] = {}
   let volumeInputs: Volume[] | undefined
 
-  if (body?.title !== undefined) {
-    if (!body.title.trim()) {
-      throw createError({ statusCode: 400, statusMessage: '作品名称不能为空' })
-    }
-    patch.title = body.title.trim()
+  if (body.title !== undefined) {
+    patch.title = body.title
   }
 
-  if (body?.genre !== undefined) {
-    if (!body.genre.trim()) {
-      throw createError({ statusCode: 400, statusMessage: '作品类型不能为空' })
-    }
-    patch.genre = body.genre.trim()
+  if (body.genre !== undefined) {
+    patch.genre = body.genre
   }
 
-  if (body?.premise !== undefined) {
-    patch.premise = body.premise.trim()
+  if (body.premise !== undefined) {
+    patch.premise = body.premise
   }
 
-  if (body?.status !== undefined) {
-    if (!projectStatuses.includes(body.status)) {
-      throw createError({ statusCode: 400, statusMessage: '作品状态无效' })
-    }
+  if (body.status !== undefined) {
     patch.status = body.status
   }
 
-  if (body?.cover !== undefined) {
-    if (!coverKeys.includes(body.cover)) {
-      throw createError({ statusCode: 400, statusMessage: '封面色无效' })
-    }
+  if (body.cover !== undefined) {
     patch.cover = body.cover
   }
 
-  if (body?.targetWords !== undefined) {
-    if (!Number.isFinite(body.targetWords) || body.targetWords <= 0) {
-      throw createError({ statusCode: 400, statusMessage: '目标字数必须大于 0' })
-    }
+  if (body.targetWords !== undefined) {
     patch.targetWords = body.targetWords
   }
 
-  if (body?.volumes !== undefined) {
-    if (!Array.isArray(body.volumes) || body.volumes.length === 0) {
-      throw createError({ statusCode: 400, statusMessage: '至少保留一个卷' })
-    }
-
+  if (body.volumes !== undefined) {
     const ids = new Set<string>()
     const titles = new Set<string>()
     volumeInputs = []
 
     for (const volume of body.volumes) {
-      if (typeof volume?.id !== 'string' || !volume.id.trim()) {
-        throw createError({ statusCode: 400, statusMessage: '卷 id 不能为空' })
-      }
-      if (typeof volume.title !== 'string' || !volume.title.trim()) {
-        throw createError({ statusCode: 400, statusMessage: '卷名称不能为空' })
-      }
-      if (typeof volume.status !== 'string' || !volumeStatuses.includes(volume.status as VolumeStatus)) {
-        throw createError({ statusCode: 400, statusMessage: '卷状态无效' })
-      }
-      if (volume.description !== undefined && volume.description !== null && typeof volume.description !== 'string') {
-        throw createError({ statusCode: 400, statusMessage: '卷说明格式无效' })
-      }
-
-      const id = volume.id.trim()
-      const title = volume.title.trim()
-      if (ids.has(id)) {
+      if (ids.has(volume.id)) {
         throw createError({ statusCode: 400, statusMessage: '卷 id 重复' })
       }
-      if (titles.has(title)) {
-        throw createError({ statusCode: 409, statusMessage: `卷名称「${title}」已存在` })
+      if (titles.has(volume.title)) {
+        throw createError({ statusCode: 409, statusMessage: `卷名称「${volume.title}」已存在` })
       }
 
-      ids.add(id)
-      titles.add(title)
+      ids.add(volume.id)
+      titles.add(volume.title)
       volumeInputs.push({
-        id,
-        title,
+        id: volume.id,
+        title: volume.title,
         description: typeof volume.description === 'string' ? volume.description.trim() || null : null,
-        status: volume.status as VolumeStatus
+        status: volume.status
       })
     }
 

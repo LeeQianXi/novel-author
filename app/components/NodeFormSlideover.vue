@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
+import { z } from 'zod'
 import type { CanonNode, Level, NodeFieldType, NodeType, NodeTypeField } from '~/types/studio'
 import { queryKeys } from '~/utils/queryKeys'
 
@@ -50,6 +51,50 @@ function nodeTypeById(typeId: string) {
 
 const formType = computed(() => nodeTypeById(nodeForm.nodeTypeId))
 const formFields = computed(() => formType.value?.fields ?? [])
+
+const nodeSchema = computed(() => {
+  const dataShape: Record<string, z.ZodType> = {}
+  for (const field of formFields.value) {
+    dataShape[field.key] = z.unknown().superRefine((value, ctx) => {
+      const empty = value === undefined || value === null || value === ''
+      if (empty) {
+        if (field.required) {
+          ctx.addIssue({ code: 'custom', message: '请填写必填字段' })
+        }
+        return
+      }
+      if (field.type === 'number') {
+        const number = typeof value === 'number' ? value : Number(value)
+        if (!Number.isFinite(number)) {
+          ctx.addIssue({ code: 'custom', message: '需要数字' })
+        }
+        return
+      }
+      if (field.type === 'date' && (typeof value !== 'string' || Number.isNaN(Date.parse(value)))) {
+        ctx.addIssue({ code: 'custom', message: '需要合法的日期时间' })
+        return
+      }
+      if (field.type === 'json' && typeof value === 'string') {
+        try {
+          JSON.parse(value)
+        } catch {
+          ctx.addIssue({ code: 'custom', message: '不是合法 JSON' })
+        }
+        return
+      }
+      if (field.type === 'enum' && !field.options?.includes(String(value))) {
+        ctx.addIssue({ code: 'custom', message: '请选择有效选项' })
+      }
+    })
+  }
+  return z.object({
+    nodeTypeId: z.string().min(1, '请先选择节点类型'),
+    levelId: z.string().min(1, '请先选择层级'),
+    name: z.string().trim().min(1, '请填写节点名称'),
+    description: z.string(),
+    data: z.object(dataShape)
+  })
+})
 
 function cloneData(data: Record<string, unknown>) {
   return JSON.parse(JSON.stringify(data ?? {})) as Record<string, unknown>
@@ -168,97 +213,56 @@ function prepareNodeData() {
       continue
     }
     if (field.type === 'json') {
-      if (typeof value !== 'string') {
-        data[field.key] = value
-        continue
-      }
-      try {
-        data[field.key] = JSON.parse(value)
-      } catch {
-        toast.add({ title: `字段「${field.label}」不是合法 JSON`, color: 'warning' })
-        return null
-      }
+      data[field.key] = typeof value === 'string' ? JSON.parse(value) : value
       continue
     }
     if (field.type === 'number') {
-      const number = typeof value === 'number' ? value : Number(value)
-      if (!Number.isFinite(number)) {
-        toast.add({ title: `字段「${field.label}」需要数字`, color: 'warning' })
-        return null
-      }
-      data[field.key] = number
+      data[field.key] = typeof value === 'number' ? value : Number(value)
       continue
-    }
-    if (field.type === 'date' && (typeof value !== 'string' || Number.isNaN(Date.parse(value)))) {
-      toast.add({ title: `字段「${field.label}」需要合法的日期时间`, color: 'warning' })
-      return null
     }
     data[field.key] = value
-  }
-  for (const field of formFields.value) {
-    const value = data[field.key]
-    if (!field.required) {
-      continue
-    }
-    if (value === undefined || value === null || value === '') {
-      toast.add({ title: `请填写必填字段「${field.label}」`, color: 'warning' })
-      return null
-    }
   }
   return data
 }
 
-async function saveNode() {
-  if (!nodeForm.nodeTypeId) {
-    toast.add({ title: '请先选择节点类型', color: 'warning' })
-    return
-  }
-  if (!nodeForm.levelId) {
-    toast.add({ title: '请先选择层级', color: 'warning' })
-    return
-  }
-  if (!nodeForm.name.trim()) {
-    toast.add({ title: '请填写节点名称', color: 'warning' })
-    return
-  }
-  const data = prepareNodeData()
-  if (!data) {
-    return
-  }
+interface NodePayload {
+  nodeTypeId: string
+  levelId: string
+  name: string
+  description: string
+  data: Record<string, unknown>
+}
 
-  try {
-    let saved: CanonNode
-    if (props.node) {
-      saved = await $fetch<CanonNode>(`/api/nodes/${props.node.id}`, {
-        method: 'PATCH',
-        body: {
-          nodeTypeId: nodeForm.nodeTypeId,
-          levelId: nodeForm.levelId,
-          name: nodeForm.name,
-          description: nodeForm.description,
-          data
-        }
-      })
-      await queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) })
-      toast.add({ title: '节点已更新', color: 'success' })
-    } else {
-      saved = await $fetch<CanonNode>('/api/nodes', {
+const { mutateAsync: saveNodeMutation, isLoading: saving } = useMutation({
+  mutation: (input: { id?: string, body: NodePayload }) => input.id
+    ? $fetch<CanonNode>(`/api/nodes/${input.id}`, { method: 'PATCH', body: input.body })
+    : $fetch<CanonNode>('/api/nodes', {
         method: 'POST',
-        body: {
-          projectId: props.projectId,
-          nodeTypeId: nodeForm.nodeTypeId,
-          levelId: nodeForm.levelId,
-          name: nodeForm.name,
-          description: nodeForm.description,
-          data
-        }
-      })
-      await Promise.all([
-        queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard() })
-      ])
-      toast.add({ title: '节点已创建', color: 'success' })
+        body: { projectId: props.projectId, ...input.body }
+      }),
+  async onSuccess(_saved, input) {
+    if (input.id) {
+      await queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) })
+      return
     }
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
+})
+
+async function saveNode() {
+  const payload: NodePayload = {
+    nodeTypeId: nodeForm.nodeTypeId,
+    levelId: nodeForm.levelId,
+    name: nodeForm.name.trim(),
+    description: nodeForm.description,
+    data: prepareNodeData()
+  }
+  try {
+    const saved = await saveNodeMutation({ id: props.node?.id, body: payload })
+    toast.add({ title: props.node ? '节点已更新' : '节点已创建', color: 'success' })
     open.value = false
     emit('saved', saved)
   } catch (error) {
@@ -278,10 +282,17 @@ async function saveNode() {
     :ui="{ content: 'sm:max-w-xl' }"
   >
     <template #body>
-      <div class="space-y-4">
+      <UForm
+        id="node-form"
+        :schema="nodeSchema"
+        :state="nodeForm"
+        class="space-y-4"
+        @submit="saveNode"
+      >
         <div class="grid gap-4 sm:grid-cols-2">
           <UFormField
             label="类型"
+            name="nodeTypeId"
             required
           >
             <USelect
@@ -295,6 +306,7 @@ async function saveNode() {
           </UFormField>
           <UFormField
             label="层级"
+            name="levelId"
             required
           >
             <USelect
@@ -308,6 +320,7 @@ async function saveNode() {
 
         <UFormField
           label="名称"
+          name="name"
           required
         >
           <UInput
@@ -317,7 +330,10 @@ async function saveNode() {
           />
         </UFormField>
 
-        <UFormField label="说明">
+        <UFormField
+          label="说明"
+          name="description"
+        >
           <UTextarea
             v-model="nodeForm.description"
             :rows="2"
@@ -337,6 +353,7 @@ async function saveNode() {
           <UFormField
             v-for="field in formFields"
             :key="field.key"
+            :name="`data.${field.key}`"
             :label="field.label"
             :required="field.required"
           >
@@ -378,7 +395,7 @@ async function saveNode() {
             />
           </UFormField>
         </div>
-      </div>
+      </UForm>
     </template>
 
     <template #footer>
@@ -399,9 +416,12 @@ async function saveNode() {
             @click="open = false"
           />
           <UButton
+            type="submit"
+            form="node-form"
             icon="i-lucide-check"
             :label="node ? '保存' : '创建节点'"
-            @click="saveNode"
+            :loading="saving"
+            :disabled="saving"
           />
         </div>
       </div>

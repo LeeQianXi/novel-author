@@ -1,16 +1,9 @@
 import { getStudioState, migrateVolumeChapters } from '../../../mock/state'
+import { readIdParam, volumeMigrateSchema } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const volumeId = getRouterParam(event, 'id')
-
-  if (!volumeId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少卷 id' })
-  }
-
-  const body = await readBody<{ targetVolumeId?: string }>(event)
-  if (!body?.targetVolumeId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少目标卷' })
-  }
+  const volumeId = await readIdParam(event, '卷')
+  const body = await readValidatedBody(event, data => volumeMigrateSchema.parse(data))
   if (body.targetVolumeId === volumeId) {
     throw createError({ statusCode: 400, statusMessage: '目标卷不能与当前卷相同' })
   }

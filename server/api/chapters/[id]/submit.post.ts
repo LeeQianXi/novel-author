@@ -1,11 +1,8 @@
 import { submitChapter } from '../../../mock/state'
+import { readIdParam } from '../../../utils/validation'
 
-export default defineEventHandler((event) => {
-  const chapterId = getRouterParam(event, 'id')
-
-  if (!chapterId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少章节 id' })
-  }
+export default defineEventHandler(async (event) => {
+  const chapterId = await readIdParam(event, '章节')
 
   if (!submitChapter(chapterId)) {
     throw createError({ statusCode: 404, statusMessage: '章节不存在' })

@@ -1,0 +1,192 @@
+import type { H3Event } from 'h3'
+import { getValidatedRouterParams } from 'h3'
+import { z } from 'zod'
+import {
+  APPROVAL_DECISIONS,
+  CHAPTER_ORDER_POSITIONS,
+  COVER_KEYS,
+  NODE_FIELD_TYPES,
+  NODE_TYPE_ICONS,
+  PROJECT_GENRES,
+  PROJECT_STATUSES,
+  SEMANTIC_COLORS,
+  VALIDATION_RULE_SEVERITIES,
+  VOLUME_STATUSES
+} from '../../app/types/enums'
+
+/**
+ * Mock API 的请求校验 schema（字符串 ID）。
+ * 数据库行结构（数字自增 ID）的校验 schema 见 server/database/validation.ts。
+ */
+
+const requiredText = (message: string) => z.string().trim().min(1, message)
+
+const semanticColorSchema = z.enum(SEMANTIC_COLORS, '颜色不合法')
+
+const nodeFieldTypeSchema = z.enum(NODE_FIELD_TYPES, '字段类型不合法')
+
+const nodeTypeFieldSchema = z.object({
+  key: z.string().min(1, '字段 key 不能为空'),
+  label: requiredText('字段名称不能为空'),
+  type: nodeFieldTypeSchema,
+  required: z.boolean().default(false),
+  default: z.unknown().optional(),
+  options: z.array(z.string()).optional(),
+  description: z.string().optional()
+})
+
+export async function readIdParam(event: H3Event, label: string) {
+  const schema = z.object({ id: requiredText(`缺少${label} id`) })
+  const params = await getValidatedRouterParams(event, data => schema.parse(data))
+  return params.id
+}
+
+export const approvalDecisionSchema = z.object({
+  decision: z.enum(APPROVAL_DECISIONS, 'decision 只能是 approved 或 rejected')
+})
+
+export const chapterCreateSchema = z.object({
+  volumeId: z.string().trim().min(1, '目标卷不存在').optional(),
+  title: z.string().optional()
+})
+
+export const chapterUpdateSchema = z.object({
+  title: z.string().optional(),
+  summary: z.string().optional(),
+  content: z.string().optional()
+})
+
+export const chapterMoveSchema = z.object({
+  targetVolumeId: requiredText('缺少目标卷')
+})
+
+export const chapterOrderSchema = z.object({
+  targetChapterId: requiredText('章节排序参数无效'),
+  position: z.enum(CHAPTER_ORDER_POSITIONS, '章节排序参数无效')
+})
+
+export const chapterPageQuerySchema = z.object({
+  volumeId: requiredText('缺少卷 id'),
+  page: z.coerce.number().int('页码无效').min(1, '页码无效').default(1),
+  pageSize: z.coerce.number().int('分页大小无效').min(1, '分页大小无效').max(100, '分页大小无效').default(20)
+})
+
+export const chapterRelationsSchema = z.object({
+  nodeRelations: z.array(z.object({
+    nodeId: requiredText('节点 id 不能为空'),
+    relation: z.string().default(''),
+    note: z.string().default('')
+  })).optional(),
+  previousChapterIds: z.array(z.string().min(1, '章节 id 不能为空')).optional(),
+  ruleRelations: z.array(z.object({
+    ruleId: requiredText('规则 id 不能为空'),
+    enabled: z.boolean().optional()
+  })).optional()
+})
+
+export const levelCreateSchema = z.object({
+  projectId: requiredText('projectId、name 不能为空'),
+  name: requiredText('projectId、name 不能为空'),
+  level: z.number('层级必须是非负整数').int('层级必须是非负整数').min(0, '层级必须是非负整数'),
+  description: z.string().nullish()
+})
+
+export const levelUpdateSchema = z.object({
+  name: requiredText('层级名称不能为空').optional(),
+  level: z.number('层级必须是非负整数').int('层级必须是非负整数').min(0, '层级必须是非负整数').optional(),
+  description: z.string().nullish()
+})
+
+export const levelMigrateSchema = z.object({
+  targetLevelId: requiredText('缺少目标层级')
+})
+
+export const nodeCreateSchema = z.object({
+  projectId: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
+  nodeTypeId: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
+  levelId: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
+  name: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
+  description: z.string().nullish(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  meta: z.record(z.string(), z.unknown()).optional()
+})
+
+export const nodeUpdateSchema = z.object({
+  nodeTypeId: requiredText('节点类型不能为空').optional(),
+  levelId: requiredText('层级不能为空').optional(),
+  name: requiredText('节点名称不能为空').optional(),
+  description: z.string().nullish(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  meta: z.record(z.string(), z.unknown()).optional()
+})
+
+export const nodeTypeCreateSchema = z.object({
+  projectId: requiredText('projectId、type、name 不能为空'),
+  type: requiredText('projectId、type、name 不能为空'),
+  name: requiredText('projectId、type、name 不能为空'),
+  description: z.string().nullish(),
+  icon: z.enum(NODE_TYPE_ICONS, '图标不合法').optional(),
+  color: semanticColorSchema,
+  fields: z.array(nodeTypeFieldSchema).optional(),
+  sortOrder: z.number().int().optional()
+})
+
+export const nodeTypeUpdateSchema = z.object({
+  type: requiredText('节点类型 type 不能为空').optional(),
+  name: requiredText('节点类型名称不能为空').optional(),
+  description: z.string().nullish(),
+  icon: z.enum(NODE_TYPE_ICONS, '图标不合法').optional(),
+  color: semanticColorSchema.optional(),
+  fields: z.array(nodeTypeFieldSchema).optional(),
+  sortOrder: z.number().int().optional(),
+  meta: z.record(z.string(), z.unknown()).optional()
+})
+
+export const novelCreateSchema = z.object({
+  title: requiredText('title 不能为空'),
+  genre: z.enum(PROJECT_GENRES, '作品类型无效').default(PROJECT_GENRES[0]),
+  premise: z.string().default(''),
+  targetWords: z.coerce.number().default(0)
+})
+
+export const projectUpdateSchema = z.object({
+  title: requiredText('作品名称不能为空').optional(),
+  genre: z.enum(PROJECT_GENRES, '作品类型无效').optional(),
+  premise: z.string().trim().optional(),
+  status: z.enum(PROJECT_STATUSES, '作品状态无效').optional(),
+  cover: z.enum(COVER_KEYS, '封面色无效').optional(),
+  targetWords: z.number().finite('目标字数必须大于 0').positive('目标字数必须大于 0').optional(),
+  volumes: z.array(z.object({
+    id: requiredText('卷 id 不能为空'),
+    title: requiredText('卷名称不能为空'),
+    description: z.string().nullish(),
+    status: z.enum(VOLUME_STATUSES, '卷状态无效')
+  })).min(1, '至少保留一个卷').optional()
+})
+
+const validationSeveritySchema = z.enum(VALIDATION_RULE_SEVERITIES, '严重度不合法')
+
+export const validationRuleCreateSchema = z.object({
+  name: requiredText('规则名称和判定指令不能为空'),
+  description: z.string().optional(),
+  instruction: requiredText('规则名称和判定指令不能为空'),
+  severity: validationSeveritySchema.default('warning'),
+  enabled: z.boolean().optional()
+})
+
+export const validationRuleUpdateSchema = z.object({
+  name: requiredText('规则名称不能为空').optional(),
+  description: z.string().optional(),
+  instruction: requiredText('判定指令不能为空').optional(),
+  severity: validationSeveritySchema.optional(),
+  enabled: z.boolean().optional()
+})
+
+export const roleBindingUpdateSchema = z.object({
+  primary: z.string().optional(),
+  backup: z.string().optional()
+})
+
+export const volumeMigrateSchema = z.object({
+  targetVolumeId: requiredText('缺少目标卷')
+})

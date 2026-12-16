@@ -1,10 +1,68 @@
-export type CoverKey = 'amber' | 'jade' | 'indigo' | 'rose'
+import type {
+  APPROVAL_DECISIONS,
+  APPROVAL_KINDS,
+  APPROVAL_RISKS,
+  APPROVAL_STATUSES,
+  ASSERTION_STATES,
+  CHAPTER_CONTEXT_LEVELS,
+  CHAPTER_ORDER_POSITIONS,
+  CHAPTER_SAVE_STATUSES,
+  CHAPTER_STATUSES,
+  COVER_KEYS,
+  ISSUE_SEVERITIES,
+  NODE_FIELD_TYPES,
+  NODE_TYPE_ICONS,
+  PROJECT_GENRES,
+  PROJECT_STATUSES,
+  PROVIDER_STATUSES,
+  ROLE_NAMES,
+  SEMANTIC_COLORS,
+  TASK_STATUSES,
+  VALIDATION_RULE_SEVERITIES,
+  VOLUME_STATUSES
+} from './enums'
 
-export type SemanticColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
+export type CoverKey = typeof COVER_KEYS[number]
 
-export type ProjectStatus = 'draft' | 'serializing' | 'completed'
+export type SemanticColor = typeof SEMANTIC_COLORS[number]
 
-export type VolumeStatus = 'planned' | 'writing' | 'completed'
+export type ProjectStatus = typeof PROJECT_STATUSES[number]
+
+export type ProjectGenre = typeof PROJECT_GENRES[number]
+
+export type VolumeStatus = typeof VOLUME_STATUSES[number]
+
+export type ChapterStatus = typeof CHAPTER_STATUSES[number]
+
+export type ValidationRuleSeverity = typeof VALIDATION_RULE_SEVERITIES[number]
+
+export type NodeFieldType = typeof NODE_FIELD_TYPES[number]
+
+export type NodeTypeIcon = typeof NODE_TYPE_ICONS[number]
+
+export type ApprovalKind = typeof APPROVAL_KINDS[number]
+
+export type ApprovalRisk = typeof APPROVAL_RISKS[number]
+
+export type ApprovalDecision = typeof APPROVAL_DECISIONS[number]
+
+export type ApprovalStatus = typeof APPROVAL_STATUSES[number]
+
+export type TaskStatus = typeof TASK_STATUSES[number]
+
+export type ProviderStatus = typeof PROVIDER_STATUSES[number]
+
+export type RoleName = typeof ROLE_NAMES[number]
+
+export type ChapterOrderPosition = typeof CHAPTER_ORDER_POSITIONS[number]
+
+export type ChapterSaveStatus = typeof CHAPTER_SAVE_STATUSES[number]
+
+export type ChapterContextLevel = typeof CHAPTER_CONTEXT_LEVELS[number]
+
+export type ChapterAssertionState = typeof ASSERTION_STATES[number]
+
+export type ChapterIssueSeverity = typeof ISSUE_SEVERITIES[number]
 
 export interface Volume {
   id: string
@@ -16,7 +74,7 @@ export interface Volume {
 export interface Project {
   id: string
   title: string
-  genre: string
+  genre: ProjectGenre
   premise: string
   status: ProjectStatus
   cover: CoverKey
@@ -26,8 +84,6 @@ export interface Project {
   updatedAt: string
   volumes: Volume[]
 }
-
-export type ChapterStatus = 'canon' | 'draft' | 'review' | 'planned'
 
 export interface Chapter {
   id: string
@@ -69,7 +125,14 @@ export interface ChapterNodeRelation {
 export interface ChapterRelations {
   chapterId: string
   nodeRelations: ChapterNodeRelation[]
+  /** 手动选择的前文章节；紧邻上一章按章节顺序派生，不写入此字段。 */
   previousChapterIds: string[]
+  ruleRelations: ChapterRuleRelation[]
+}
+
+export interface ChapterRuleRelation {
+  ruleId: string
+  enabled: boolean
 }
 
 export interface ChapterPreviousCandidate {
@@ -79,7 +142,17 @@ export interface ChapterPreviousCandidate {
   summary: string
 }
 
-export type NodeFieldType = 'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum' | 'json'
+export interface ValidationRule {
+  id: string
+  projectId: string
+  name: string
+  description: string
+  instruction: string
+  severity: ValidationRuleSeverity
+  /** 新关联到章节时的默认启用状态，章节可单独覆盖。 */
+  enabled: boolean
+  updatedAt: string
+}
 
 export interface NodeTypeField {
   key: string
@@ -97,7 +170,7 @@ export interface NodeType {
   type: string
   name: string
   description: string | null
-  icon: string
+  icon: NodeTypeIcon
   color: SemanticColor
   fields: NodeTypeField[]
   sortOrder: number
@@ -128,10 +201,6 @@ export interface NodeField {
   value: string
 }
 
-export type ApprovalKind = 'setting_change' | 'chapter_submit' | 'new_node' | 'state_extraction'
-
-export type ApprovalRisk = 'low' | 'medium' | 'high'
-
 export interface Approval {
   id: string
   projectId: string
@@ -142,25 +211,21 @@ export interface Approval {
   risk: ApprovalRisk
   evidence: string
   diff: NodeField[]
-  status: 'pending' | 'approved' | 'rejected'
+  status: ApprovalStatus
   createdAt: string
 }
-
-export type TaskStatus = 'queued' | 'running' | 'blocked' | 'done' | 'failed'
 
 export interface Task {
   id: string
   projectId: string
   title: string
-  role: string
+  role: RoleName
   model: string
   status: TaskStatus
   progress?: number
   updatedAt: string
   summary: string
 }
-
-export type ProviderStatus = 'connected' | 'configured' | 'unconfigured'
 
 export interface Provider {
   id: string
@@ -185,7 +250,7 @@ export interface ModelInfo {
 export interface RoleBinding {
   id: string
   projectId: string
-  role: string
+  role: RoleName
   primary: string
   backup: string
   output: string
@@ -197,7 +262,7 @@ export interface CallLog {
   projectId: string
   time: string
   task: string
-  role: string
+  role: RoleName
   model: string
   tokens: string
   latency: string
@@ -205,7 +270,7 @@ export interface CallLog {
 }
 
 export interface ChapterContextItem {
-  level: string
+  level: ChapterContextLevel
   title: string
   detail: string
   reason: string
@@ -213,13 +278,13 @@ export interface ChapterContextItem {
 
 export interface ChapterAssertion {
   text: string
-  state: string
+  state: ChapterAssertionState
   color: SemanticColor
   evidence: string
 }
 
 export interface ChapterIssue {
-  severity: string
+  severity: ChapterIssueSeverity
   color: SemanticColor
   title: string
   detail: string
@@ -236,6 +301,7 @@ export interface StudioState {
   projects: Project[]
   chapters: Chapter[]
   chapterRelations: ChapterRelations[]
+  validationRules: ValidationRule[]
   nodes: CanonNode[]
   nodeTypes: NodeType[]
   levels: Level[]

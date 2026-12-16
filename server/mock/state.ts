@@ -1,5 +1,4 @@
 import type {
-  Approval,
   CanonNode,
   Chapter,
   ChapterNodeRelation,
@@ -8,15 +7,21 @@ import type {
   ChapterRelations,
   ChapterStats,
   ChapterSummary,
-  CoverKey,
+  ApprovalDecision,
+  ChapterOrderPosition,
   Level,
   NodeType,
   NodeTypeField,
+  NodeTypeIcon,
   Project,
+  ProjectGenre,
   RoleBinding,
   SemanticColor,
+  ValidationRule,
+  ValidationRuleSeverity,
   Volume
 } from '../../app/types/studio'
+import { COVER_KEYS } from '../../app/types/enums'
 import { countWords } from '../../app/utils/studio'
 import { createStudioSeed, DEFAULT_NODE_TYPE_SLUGS, makeLevels, makeNodeTypes, makeVolumes, roleSeed } from './seed'
 
@@ -51,15 +56,14 @@ function nodeTypesOf(projectId: string) {
     .sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
-export function createProject(input: { title: string, genre: string, premise: string, targetWords: number }): Project {
-  const covers: CoverKey[] = ['amber', 'jade', 'indigo', 'rose']
+export function createProject(input: { title: string, genre: ProjectGenre, premise: string, targetWords: number }): Project {
   const project: Project = {
     id: `p-${Date.now()}`,
     title: input.title.trim(),
     genre: input.genre,
     premise: input.premise.trim(),
     status: 'draft',
-    cover: covers[state.projects.length % covers.length] ?? 'amber',
+    cover: COVER_KEYS[state.projects.length % COVER_KEYS.length] ?? 'amber',
     targetWords: input.targetWords,
     wordCount: 0,
     chapterCount: 0,
@@ -269,7 +273,7 @@ export function moveChapter(chapterId: string, targetVolumeId: string): Chapter 
 export function moveChapterOrder(
   chapterId: string,
   targetChapterId: string,
-  position: 'before' | 'after'
+  position: ChapterOrderPosition
 ): boolean {
   const fromIndex = state.chapters.findIndex(item => item.id === chapterId)
   if (fromIndex === -1 || chapterId === targetChapterId) {
@@ -345,10 +349,19 @@ export function getChapterRelations(chapterId: string): ChapterRelations | null 
   if (!chapter) {
     return null
   }
-  return state.chapterRelations.find(item => item.chapterId === chapterId) ?? {
+  const existing = state.chapterRelations.find(item => item.chapterId === chapterId)
+  if (existing) {
+    return {
+      ...existing,
+      previousChapterIds: normalizePreviousChapterIds(chapterId, existing.previousChapterIds),
+      ruleRelations: existing.ruleRelations ?? []
+    }
+  }
+  return {
     chapterId,
     nodeRelations: [],
-    previousChapterIds: []
+    previousChapterIds: [],
+    ruleRelations: []
   }
 }
 
@@ -372,11 +385,24 @@ export function getPreviousChapterCandidates(chapterId: string): ChapterPrevious
     }))
 }
 
+function normalizePreviousChapterIds(chapterId: string, ids: string[]) {
+  const candidates = getPreviousChapterCandidates(chapterId) ?? []
+  const immediatePreviousId = candidates.at(-1)?.id
+  const candidateOrder = new Map(candidates.map((item, index) => [item.id, index]))
+  return [...new Set(ids)]
+    .filter(id => candidateOrder.has(id) && id !== immediatePreviousId)
+    .sort((left, right) => (candidateOrder.get(left) ?? 0) - (candidateOrder.get(right) ?? 0))
+}
+
 export function updateChapterRelations(
   chapterId: string,
   patch: {
     nodeRelations?: ChapterNodeRelation[]
     previousChapterIds?: string[]
+    ruleRelations?: Array<{
+      ruleId: string
+      enabled?: boolean
+    }>
   }
 ): ChapterRelations | null {
   const chapter = state.chapters.find(item => item.id === chapterId)
@@ -388,10 +414,12 @@ export function updateChapterRelations(
     relations = {
       chapterId,
       nodeRelations: [],
-      previousChapterIds: []
+      previousChapterIds: [],
+      ruleRelations: []
     }
     state.chapterRelations.push(relations)
   }
+  relations.ruleRelations ??= []
 
   if (patch.nodeRelations) {
     const seen = new Set<string>()
@@ -411,15 +439,90 @@ export function updateChapterRelations(
     })
   }
 
-  if (patch.previousChapterIds) {
-    const candidates = getPreviousChapterCandidates(chapterId) ?? []
-    const candidateOrder = new Map(candidates.map((item, index) => [item.id, index]))
-    relations.previousChapterIds = [...new Set(patch.previousChapterIds)]
-      .filter(id => candidateOrder.has(id))
-      .sort((left, right) => (candidateOrder.get(left) ?? 0) - (candidateOrder.get(right) ?? 0))
+  relations.previousChapterIds = normalizePreviousChapterIds(
+    chapterId,
+    patch.previousChapterIds ?? relations.previousChapterIds
+  )
+
+  if (patch.ruleRelations) {
+    const seen = new Set<string>()
+    relations.ruleRelations = patch.ruleRelations.flatMap((item) => {
+      const rule = state.validationRules.find(candidate =>
+        candidate.id === item.ruleId && candidate.projectId === chapter.projectId
+      )
+      if (!rule || seen.has(rule.id)) {
+        return []
+      }
+      seen.add(rule.id)
+      return [{ ruleId: rule.id, enabled: item.enabled ?? rule.enabled }]
+    })
   }
 
   return relations
+}
+
+export function addValidationRule(input: {
+  projectId: string
+  name: string
+  description?: string
+  instruction: string
+  severity: ValidationRuleSeverity
+  enabled?: boolean
+}): ValidationRule | null {
+  if (!getProject(input.projectId)) {
+    return null
+  }
+  const rule: ValidationRule = {
+    id: `vr-${Date.now()}-${state.validationRules.length + 1}`,
+    projectId: input.projectId,
+    name: input.name.trim(),
+    description: input.description?.trim() ?? '',
+    instruction: input.instruction.trim(),
+    severity: input.severity,
+    enabled: input.enabled ?? true,
+    updatedAt: '刚刚'
+  }
+  state.validationRules.push(rule)
+  return rule
+}
+
+export function updateValidationRule(
+  ruleId: string,
+  patch: Partial<Pick<ValidationRule, 'name' | 'description' | 'instruction' | 'severity' | 'enabled'>>
+): ValidationRule | null {
+  const rule = state.validationRules.find(item => item.id === ruleId)
+  if (!rule) {
+    return null
+  }
+  if (patch.name !== undefined) {
+    rule.name = patch.name.trim()
+  }
+  if (patch.description !== undefined) {
+    rule.description = patch.description.trim()
+  }
+  if (patch.instruction !== undefined) {
+    rule.instruction = patch.instruction.trim()
+  }
+  if (patch.severity !== undefined) {
+    rule.severity = patch.severity
+  }
+  if (patch.enabled !== undefined) {
+    rule.enabled = patch.enabled
+  }
+  rule.updatedAt = '刚刚'
+  return rule
+}
+
+export function removeValidationRule(ruleId: string): boolean {
+  const index = state.validationRules.findIndex(item => item.id === ruleId)
+  if (index === -1) {
+    return false
+  }
+  state.validationRules.splice(index, 1)
+  for (const relations of state.chapterRelations) {
+    relations.ruleRelations = (relations.ruleRelations ?? []).filter(item => item.ruleId !== ruleId)
+  }
+  return true
 }
 
 export function updateChapter(chapterId: string, patch: { title?: string, summary?: string, content?: string }): Chapter | null {
@@ -451,7 +554,7 @@ export function submitChapter(chapterId: string) {
   return true
 }
 
-export function decideApproval(id: string, decision: Approval['status']): boolean {
+export function decideApproval(id: string, decision: ApprovalDecision): boolean {
   const approval = state.approvals.find(item => item.id === id)
   if (!approval || approval.status !== 'pending') {
     return false
@@ -475,7 +578,7 @@ export function addNodeType(input: {
   name: string
   description?: string | null
   color: SemanticColor
-  icon?: string
+  icon?: NodeTypeIcon
   fields?: NodeTypeField[]
   sortOrder?: number
 }): NodeType {

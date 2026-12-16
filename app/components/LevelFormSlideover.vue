@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
+import { z } from 'zod'
 import type { Level } from '~/types/studio'
 import { queryKeys } from '~/utils/queryKeys'
 
@@ -16,8 +16,18 @@ const queryCache = useQueryCache()
 
 const levelForm = reactive({
   name: '',
-  level: '0',
+  level: 0,
   description: ''
+})
+
+const levelSchema = z.object({
+  name: z.string().trim().min(1, '请填写层级名称'),
+  level: z.number('层级值必须是非负整数').int('层级值必须是非负整数').min(0, '层级值必须是非负整数'),
+  description: z.string()
+}).superRefine((value, ctx) => {
+  if (props.levels.some(level => level.level === value.level && level.id !== props.level?.id)) {
+    ctx.addIssue({ code: 'custom', message: '同一部小说下层级已存在', path: ['level'] })
+  }
 })
 
 function nextLevel() {
@@ -26,13 +36,13 @@ function nextLevel() {
 
 function resetForm() {
   levelForm.name = ''
-  levelForm.level = String(nextLevel())
+  levelForm.level = nextLevel()
   levelForm.description = ''
 }
 
 function loadForm(level: Level) {
   levelForm.name = level.name
-  levelForm.level = String(level.level)
+  levelForm.level = level.level
   levelForm.description = level.description ?? ''
 }
 
@@ -47,44 +57,32 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
+interface LevelPayload {
+  name: string
+  level: number
+  description: string | null
+}
+
+const { mutateAsync: saveLevelMutation, isLoading: saving } = useMutation({
+  mutation: (payload: LevelPayload) => props.level
+    ? $fetch<Level>(`/api/levels/${props.level.id}`, { method: 'PATCH', body: payload })
+    : $fetch<Level>('/api/levels', { method: 'POST', body: { projectId: props.projectId, ...payload } }),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.levels(props.projectId) })
+})
+
 async function saveLevel() {
-  const name = levelForm.name.trim()
-  const numericLevel = Number(levelForm.level)
-
-  if (!name) {
-    toast.add({ title: '请填写层级名称', color: 'warning' })
-    return
-  }
-  if (!Number.isInteger(numericLevel) || numericLevel < 0) {
-    toast.add({ title: '层级值必须是非负整数', color: 'warning' })
-    return
-  }
-  if (props.levels.some(level => level.level === numericLevel && level.id !== props.level?.id)) {
-    toast.add({ title: '同一部小说下层级已存在', color: 'warning' })
-    return
-  }
-
   const payload = {
-    name,
-    level: numericLevel,
+    name: levelForm.name.trim(),
+    level: levelForm.level,
     description: levelForm.description.trim() || null
   }
 
   try {
-    if (props.level) {
-      await $fetch(`/api/levels/${props.level.id}`, {
-        method: 'PATCH',
-        body: payload
-      })
-      toast.add({ title: `已更新层级「${name}」`, color: 'success' })
-    } else {
-      await $fetch('/api/levels', {
-        method: 'POST',
-        body: { projectId: props.projectId, ...payload }
-      })
-      toast.add({ title: `已添加层级「${name}」`, color: 'success' })
-    }
-    await queryCache.invalidateQueries({ key: queryKeys.levels(props.projectId) })
+    await saveLevelMutation(payload)
+    toast.add({
+      title: props.level ? `已更新层级「${payload.name}」` : `已添加层级「${payload.name}」`,
+      color: 'success'
+    })
     open.value = false
   } catch (error) {
     toast.add({
@@ -102,9 +100,16 @@ async function saveLevel() {
     :title="level ? '编辑层级' : '新建层级'"
   >
     <template #body>
-      <div class="space-y-4">
+      <UForm
+        id="level-form"
+        :schema="levelSchema"
+        :state="levelForm"
+        class="space-y-4"
+        @submit="saveLevel"
+      >
         <UFormField
           label="名称"
+          name="name"
           required
         >
           <UInput
@@ -116,6 +121,7 @@ async function saveLevel() {
 
         <UFormField
           label="层级值"
+          name="level"
           required
         >
           <UInput
@@ -126,7 +132,10 @@ async function saveLevel() {
           />
         </UFormField>
 
-        <UFormField label="说明">
+        <UFormField
+          label="说明"
+          name="description"
+        >
           <UTextarea
             v-model="levelForm.description"
             :rows="2"
@@ -134,7 +143,7 @@ async function saveLevel() {
             class="w-full"
           />
         </UFormField>
-      </div>
+      </UForm>
     </template>
 
     <template #footer>
@@ -146,9 +155,12 @@ async function saveLevel() {
           @click="open = false"
         />
         <UButton
+          type="submit"
+          form="level-form"
           icon="i-lucide-check"
           :label="level ? '保存' : '创建层级'"
-          @click="saveLevel"
+          :loading="saving"
+          :disabled="saving"
         />
       </div>
     </template>

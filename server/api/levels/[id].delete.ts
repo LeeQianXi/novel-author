@@ -1,11 +1,8 @@
 import { removeLevel } from '../../mock/state'
+import { readIdParam } from '../../utils/validation'
 
-export default defineEventHandler((event) => {
-  const levelId = getRouterParam(event, 'id')
-
-  if (!levelId) {
-    throw createError({ statusCode: 400, statusMessage: '缺少层级 id' })
-  }
+export default defineEventHandler(async (event) => {
+  const levelId = await readIdParam(event, '层级')
 
   const result = removeLevel(levelId)
   if (!result) {

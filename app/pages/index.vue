@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { Project } from '~/types/studio'
+import { z } from 'zod'
+import type { Project, ProjectGenre } from '~/types/studio'
+import { PROJECT_GENRES } from '~/types/enums'
 import { useDashboardQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
@@ -14,14 +16,26 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const newOpen = ref(false)
-const form = reactive({
+const form = reactive<{
+  title: string
+  genre: ProjectGenre
+  premise: string
+  targetWords: number
+}>({
   title: '',
-  genre: '东方悬疑',
+  genre: PROJECT_GENRES[0],
   premise: '',
   targetWords: 200000
 })
 
-const genreItems = ['东方悬疑', '东方奇幻', '悬疑推理', '公路奇幻', '都市', '科幻', '历史'].map(genre => ({
+const projectSchema = z.object({
+  title: z.string().trim().min(1, '请先填写作品名称'),
+  genre: z.enum(PROJECT_GENRES, '请选择作品类型'),
+  premise: z.string(),
+  targetWords: z.number().positive('目标字数必须大于 0')
+})
+
+const genreItems = PROJECT_GENRES.map(genre => ({
   label: genre,
   value: genre
 }))
@@ -77,22 +91,23 @@ const stats = computed(() => [
   }
 ])
 
-async function createProject() {
-  if (!form.title.trim()) {
-    toast.add({ title: '请先填写作品名称', color: 'warning' })
-    return
-  }
-
-  try {
-    const project = await $fetch<Project>('/api/novels', {
-      method: 'POST',
-      body: { ...form }
-    })
+const { mutateAsync: createProjectMutation, isLoading: creating } = useMutation({
+  mutation: (body: z.infer<typeof projectSchema>) => $fetch<Project>('/api/novels', {
+    method: 'POST',
+    body
+  }),
+  async onSuccess(project) {
     novelStore.upsert(project)
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.novels() }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
+  }
+})
+
+async function createProject() {
+  try {
+    const project = await createProjectMutation({ ...form })
     newOpen.value = false
     form.title = ''
     form.premise = ''
@@ -303,9 +318,16 @@ async function createProject() {
           title="新建作品"
         >
           <template #body>
-            <div class="space-y-4">
+            <UForm
+              id="new-project-form"
+              :schema="projectSchema"
+              :state="form"
+              class="space-y-4"
+              @submit="createProject"
+            >
               <UFormField
                 label="作品名称"
+                name="title"
                 required
               >
                 <UInput
@@ -316,14 +338,20 @@ async function createProject() {
               </UFormField>
 
               <div class="grid gap-4 sm:grid-cols-2">
-                <UFormField label="类型">
+                <UFormField
+                  label="类型"
+                  name="genre"
+                >
                   <USelect
                     v-model="form.genre"
                     :items="genreItems"
                     class="w-full"
                   />
                 </UFormField>
-                <UFormField label="目标字数">
+                <UFormField
+                  label="目标字数"
+                  name="targetWords"
+                >
                   <USelect
                     v-model="form.targetWords"
                     :items="targetItems"
@@ -332,7 +360,10 @@ async function createProject() {
                 </UFormField>
               </div>
 
-              <UFormField label="一句话简介">
+              <UFormField
+                label="一句话简介"
+                name="premise"
+              >
                 <UTextarea
                   v-model="form.premise"
                   :rows="3"
@@ -340,7 +371,7 @@ async function createProject() {
                   class="w-full"
                 />
               </UFormField>
-            </div>
+            </UForm>
           </template>
 
           <template #footer>
@@ -352,9 +383,12 @@ async function createProject() {
                 @click="newOpen = false"
               />
               <UButton
+                type="submit"
+                form="new-project-form"
                 icon="i-lucide-plus"
                 label="创建作品"
-                @click="createProject"
+                :loading="creating"
+                :disabled="creating"
               />
             </div>
           </template>
