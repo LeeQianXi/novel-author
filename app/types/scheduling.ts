@@ -21,6 +21,15 @@ export type SchedulingMemberStatus = typeof SCHEDULING_MEMBER_STATUSES[number]
 
 export type SchedulingMemberKind = 'leader' | 'agent'
 
+export const SCHEDULING_MEMBER_ROLES = [
+  'lead_editor',
+  'author',
+  'continuity_reviewer',
+  'state_extractor',
+  'style_editor',
+  'worldbuilding_manager'
+] as const satisfies readonly RoleName[]
+
 export type SchedulingInterventionAction = typeof SCHEDULING_INTERVENTION_ACTIONS[number]
 
 export interface SchedulingMember {
@@ -59,9 +68,21 @@ export interface SchedulingIntervention {
   createdAt: string
 }
 
+export type SchedulingNoticeKind = 'soft-interrupt' | 'leader-report'
+
+export interface SchedulingContextNotice {
+  id: string
+  kind: SchedulingNoticeKind
+  taskId: string
+  taskTitle: string
+  note: string
+  fromName?: string
+}
+
 export interface SchedulingMemberDetail extends SchedulingMember {
   messages: UIMessage[]
   interventions: SchedulingIntervention[]
+  notices: SchedulingContextNotice[]
 }
 
 export interface SchedulingSharedData {

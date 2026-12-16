@@ -67,9 +67,18 @@ const initialChatMessages = computed<UIMessage[]>(() => {
 type ChatPart = UIMessage['parts'][number]
 
 const TOOL_LABELS: Record<string, string> = {
-  list_scheduling_members: '读取调度成员',
+  get_novel_overview: '作品概览',
+  list_novel_volumes: '卷列表',
+  list_volume_chapters: '卷内章节列表',
+  get_chapter_detail: '章节详情',
+  get_chapter_relations: '章节前文与关联节点',
+  get_novel_node: '节点详情',
+  list_novel_validation_rules: '校验规则',
+  search_novel: '作品语义检索',
+  list_scheduling_members: '调度成员角色',
   dispatch_member: '派发任务',
-  interrupt_member: '中断成员任务',
+  report_to_leader: '向 Leader 汇报',
+  interrupt_member: '软中断成员任务',
   call_agent: '调度成员',
   read_chapter_context: '读取章节上下文',
   check_continuity: '检查连续性',
@@ -275,6 +284,7 @@ async function submitPrompt() {
           :messages="messages"
           :status="status"
           class="member-chat"
+          should-scroll-to-bottom
         >
           <template #part="{ part, streaming }">
             <div

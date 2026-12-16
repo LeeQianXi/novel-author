@@ -2,33 +2,38 @@ import type { ZodType } from 'zod'
 import type { RoleName } from '../../app/types/studio'
 
 export interface ActionContext {
-  projectId: string
+  /** 服务端按当前会话注入，模型输入只包含动作参数。 */
+  novelId: string
   memberId: string
   role: RoleName
 }
 
 export interface ActionDefinition<Input = unknown> {
   name: string
+  title: string
   description: string
   inputSchema: ZodType<Input>
-  roles?: readonly RoleName[]
+  allowedRoles: readonly RoleName[]
   execute: (input: Input, context: ActionContext) => Promise<unknown> | unknown
 }
 
 export type ActionExecutionResult = { ok: true, data: unknown } | { ok: false, error: string }
 
+const RESERVED_INPUT_KEYS = ['novelId', 'projectId', 'role']
+
 export class ActionService {
   private actions = new Map<string, ActionDefinition<unknown>>()
 
   register<Input>(definition: ActionDefinition<Input>) {
+    if (!definition.allowedRoles.length) {
+      throw new Error(`action 必须声明 allowedRoles：${definition.name}`)
+    }
     this.actions.set(definition.name, definition as ActionDefinition<unknown>)
     return this
   }
 
-  list(context: Pick<ActionContext, 'role'>) {
-    return [...this.actions.values()].filter(action => (
-      !action.roles || action.roles.includes(context.role)
-    ))
+  availableTo(role: RoleName) {
+    return [...this.actions.values()].filter(action => action.allowedRoles.includes(role))
   }
 
   async execute(
@@ -37,11 +42,17 @@ export class ActionService {
     context: ActionContext
   ): Promise<ActionExecutionResult> {
     const action = this.actions.get(name)
-    if (!action) {
-      return { ok: false, error: `未知 action：${name}` }
+    // 未注册与当前 role 无权限时返回完全相同的结果。
+    if (!action || !action.allowedRoles.includes(context.role)) {
+      return { ok: false, error: '未找到 action' }
     }
-    if (action.roles && !action.roles.includes(context.role)) {
-      return { ok: false, error: `当前成员无权调用 action：${name}` }
+    if (
+      input
+      && typeof input === 'object'
+      && !Array.isArray(input)
+      && RESERVED_INPUT_KEYS.some(key => key in input)
+    ) {
+      return { ok: false, error: 'action 参数无效' }
     }
     const parsed = action.inputSchema.safeParse(input)
     if (!parsed.success) {

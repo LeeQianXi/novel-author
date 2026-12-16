@@ -1,9 +1,14 @@
 import { tool } from 'ai'
-import { actionService, type ActionContext } from './actionService'
+import type { ActionContext, ActionDefinition } from './actionService'
+import { getActionService } from './actionRegistry'
 
-export function buildActionTools(context: ActionContext) {
+export function buildActionTools(
+  actions: readonly ActionDefinition<unknown>[],
+  context: ActionContext
+) {
+  const actionService = getActionService()
   return Object.fromEntries(
-    actionService.list(context).map(action => [
+    actions.map(action => [
       action.name,
       tool({
         description: action.description,

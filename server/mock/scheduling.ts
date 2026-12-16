@@ -8,7 +8,9 @@ import type {
   SchedulingMember,
   SchedulingMemberDetail,
   SchedulingMemberKind,
-  SchedulingMemberStatus
+  SchedulingMemberStatus,
+  SchedulingContextNotice,
+  SchedulingNoticeKind
 } from '../../app/types/scheduling'
 import { listModels } from '../utils/modelCatalog'
 import { listRoleBindings } from '../utils/roleBindingRepository'
@@ -233,6 +235,7 @@ interface InternalMember extends SchedulingMember {
   messages: UIMessage[]
   interventions: SchedulingIntervention[]
   pausedFromStatus?: SchedulingMemberStatus
+  notices: SchedulingContextNotice[]
 }
 
 interface InternalState {
@@ -245,6 +248,7 @@ interface InternalState {
 
 const states = new Map<string, InternalState>()
 let interventionSequence = 0
+let noticeSequence = 0
 
 function formatTime(date = new Date()) {
   return new Intl.DateTimeFormat('zh-CN', {
@@ -276,7 +280,8 @@ function toDetail(member: InternalMember): SchedulingMemberDetail {
   return {
     ...toPublicMember(member),
     messages: member.messages.map(message => structuredClone(message)),
-    interventions: member.interventions.map(intervention => ({ ...intervention }))
+    interventions: member.interventions.map(intervention => ({ ...intervention })),
+    notices: member.notices.map(notice => ({ ...notice }))
   }
 }
 
@@ -308,7 +313,8 @@ async function ensureState(projectId: string) {
       currentTask: definition.currentTask,
       progress: definition.progress,
       messages: (INITIAL_MESSAGES[definition.role] ?? []).map(message => structuredClone(message)),
-      interventions: []
+      interventions: [],
+      notices: []
     }
   })
   const leader = members.find(member => member.kind === 'leader')
@@ -387,6 +393,60 @@ export async function updateSchedulingMemberModel(
   member.model = model
   state.updatedAt = formatTime()
   return toDetail(member)
+}
+
+export interface SchedulingNoticeInput {
+  kind: SchedulingNoticeKind
+  taskId: string
+  taskTitle: string
+  note: string
+  fromName?: string
+}
+
+export async function pushSchedulingNotice(
+  projectId: string,
+  memberId: string,
+  input: SchedulingNoticeInput
+): Promise<SchedulingMemberDetail | null> {
+  const state = await ensureState(projectId)
+  const member = findMember(state, memberId)
+  if (!member) {
+    return null
+  }
+  noticeSequence += 1
+  member.notices.push({
+    id: `sn-${Date.now()}-${noticeSequence}`,
+    ...input
+  })
+  state.updatedAt = formatTime()
+  return toDetail(member)
+}
+
+export async function softInterruptSchedulingMember(
+  projectId: string,
+  memberId: string,
+  taskId: string,
+  taskTitle: string,
+  note: string
+): Promise<SchedulingMemberDetail | null> {
+  return pushSchedulingNotice(projectId, memberId, {
+    kind: 'soft-interrupt',
+    taskId,
+    taskTitle,
+    note
+  })
+}
+
+export async function clearSchedulingNotices(
+  projectId: string,
+  memberId: string
+): Promise<void> {
+  const state = await ensureState(projectId)
+  const member = findMember(state, memberId)
+  if (member?.notices.length) {
+    member.notices = []
+    state.updatedAt = formatTime()
+  }
 }
 
 export async function dispatchSchedulingMember(
