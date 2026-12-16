@@ -1,5 +1,13 @@
 import type { Provider } from '../../app/types/studio'
-import type { ProviderModelSync } from '../mock/state'
+
+export interface ProviderModelSync {
+  id: string
+  name: string
+  contextWindow: string
+  maxOutput: string
+  caps: string[]
+  price: string
+}
 
 export interface ProviderProbeResult {
   models: ProviderModelSync[]

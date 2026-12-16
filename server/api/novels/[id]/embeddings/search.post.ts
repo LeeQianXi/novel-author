@@ -1,11 +1,11 @@
 import type { SemanticSearchResponse } from '../../../../../app/types/studio'
-import { getStudioState } from '../../../../mock/state'
 import { searchProjectEmbeddings } from '../../../../utils/embeddingService'
+import { projectExists } from '../../../../utils/worksRepository'
 import { readIdParam, semanticSearchSchema } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')
-  if (!getStudioState().projects.some(project => project.id === projectId)) {
+  if (!(await projectExists(projectId))) {
     throw createError({ statusCode: 404, statusMessage: '小说不存在' })
   }
   const body = await readValidatedBody(event, data => semanticSearchSchema.parse(data))

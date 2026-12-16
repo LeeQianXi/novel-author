@@ -1,0 +1,2 @@
+ALTER TABLE "novel" DROP CONSTRAINT "novel_genre_valid";--> statement-breakpoint
+ALTER TABLE "novel" ADD CONSTRAINT "novel_genre_valid" CHECK ("novel"."genre" is null or "novel"."genre" in ('eastern_mystery', 'eastern_fantasy', 'mystery', 'road_fantasy', 'urban', 'science_fiction', 'historical'));

@@ -1,10 +1,10 @@
-import { getChapterRelations } from '../../../mock/state'
 import { readIdParam } from '../../../utils/validation'
+import { getChapterRelations } from '../../../utils/worksRepository'
 
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')
 
-  const relations = getChapterRelations(chapterId)
+  const relations = await getChapterRelations(chapterId)
   if (!relations) {
     throw createError({ statusCode: 404, statusMessage: '章节不存在' })
   }

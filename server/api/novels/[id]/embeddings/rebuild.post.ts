@@ -6,7 +6,7 @@ import { readIdParam } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')
-  const status = getEmbeddingIndexStatus(projectId)
+  const status = await getEmbeddingIndexStatus(projectId)
   if (!status) {
     throw createError({ statusCode: 404, statusMessage: '小说不存在' })
   }

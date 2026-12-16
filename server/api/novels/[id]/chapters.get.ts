@@ -1,4 +1,4 @@
-import { getProjectChapters } from '../../../mock/state'
+import { getProjectChapters } from '../../../utils/worksRepository'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

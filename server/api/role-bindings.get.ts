@@ -1,3 +1,3 @@
-import { getStudioState } from '../mock/state'
+import { listRoleBindings } from '../utils/roleBindingRepository'
 
-export default defineEventHandler(() => getStudioState().roleBindings)
+export default defineEventHandler(() => listRoleBindings())

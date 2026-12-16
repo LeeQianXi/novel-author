@@ -1,4 +1,4 @@
-import { getContinueChapter } from '../../../../mock/state'
+import { getContinueChapter } from '../../../../utils/worksRepository'
 import { readIdParam } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

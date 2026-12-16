@@ -1,9 +1,9 @@
-import { removeValidationRule } from '../../mock/state'
 import { readIdParam } from '../../utils/validation'
+import { deleteValidationRule } from '../../utils/worksRepository'
 
 export default defineEventHandler(async (event) => {
   const ruleId = await readIdParam(event, '规则')
-  if (!removeValidationRule(ruleId)) {
+  if (!(await deleteValidationRule(ruleId))) {
     throw createError({ statusCode: 404, statusMessage: '规则不存在' })
   }
   return { ok: true }

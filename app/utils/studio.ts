@@ -1,13 +1,18 @@
 import type {
   ApprovalKind,
   ApprovalRisk,
+  ChapterAssertionState,
+  ChapterContextLevel,
+  ChapterIssueSeverity,
   ChapterStatus,
   CoverKey,
   NodeFieldType,
   NodeTypeIcon,
+  ProjectGenre,
   ProjectStatus,
   ProviderProtocol,
   ProviderStatus,
+  RoleName,
   SemanticColor,
   TaskStatus,
   VolumeStatus
@@ -49,6 +54,16 @@ export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string, color: 
   completed: { label: '已完结', color: 'neutral' }
 }
 
+export const PROJECT_GENRE_LABELS: Record<ProjectGenre, string> = {
+  eastern_mystery: '东方悬疑',
+  eastern_fantasy: '东方奇幻',
+  mystery: '悬疑推理',
+  road_fantasy: '公路奇幻',
+  urban: '都市',
+  science_fiction: '科幻',
+  historical: '历史'
+}
+
 export const VOLUME_STATUS_META: Record<VolumeStatus, { label: string, color: SemanticColor }> = {
   planned: { label: '规划中', color: 'neutral' },
   writing: { label: '写作中', color: 'info' },
@@ -85,6 +100,37 @@ export const APPROVAL_RISK_META: Record<ApprovalRisk, { label: string, color: Se
   low: { label: '低', color: 'neutral' },
   medium: { label: '中', color: 'warning' },
   high: { label: '高', color: 'error' }
+}
+
+export const ROLE_LABELS: Record<RoleName, string> = {
+  lead_editor: '规划 / 主编',
+  author: '作者',
+  continuity_reviewer: '连续性审校',
+  state_extractor: '状态抽取',
+  style_editor: '风格编辑',
+  worldbuilding_manager: '设定 / 节点管理',
+  embedding: '向量化'
+}
+
+export const CHAPTER_CONTEXT_LEVEL_META: Record<ChapterContextLevel, { label: string, color: SemanticColor }> = {
+  L0: { label: 'L0', color: 'primary' },
+  L1: { label: 'L1', color: 'info' },
+  L2: { label: 'L2', color: 'info' },
+  L3: { label: 'L3', color: 'neutral' },
+  L4: { label: 'L4', color: 'warning' },
+  summary: { label: '摘要', color: 'neutral' }
+}
+
+export const CHAPTER_ASSERTION_STATE_LABELS: Record<ChapterAssertionState, string> = {
+  asserted: '强制断言',
+  optional: '可选细节',
+  proposed: '提议 · 待确认'
+}
+
+export const CHAPTER_ISSUE_SEVERITY_LABELS: Record<ChapterIssueSeverity, string> = {
+  warning: '警告',
+  suggestion: '建议',
+  pass: '通过'
 }
 
 export const PROVIDER_STATUS_META: Record<ProviderStatus, { label: string, color: SemanticColor }> = {

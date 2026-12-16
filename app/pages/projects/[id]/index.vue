@@ -12,7 +12,7 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, formatVolumeTitle, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
+import { APPROVAL_KIND_META, PROJECT_GENRE_LABELS, formatVolumeTitle, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -161,7 +161,7 @@ function handleLayoutChange() {
             >
               {{ PROJECT_STATUS_META[project.status].label }}
             </UBadge>
-            <span>{{ project.genre }}</span>
+            <span>{{ PROJECT_GENRE_LABELS[project.genre] }}</span>
             <span>· {{ project.volumes.length }} 卷</span>
           </div>
           <p class="overview__premise">

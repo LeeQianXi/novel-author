@@ -1,4 +1,4 @@
-import { createProject } from '../mock/state'
+import { createProject } from '../utils/worksRepository'
 import { novelCreateSchema } from '../utils/validation'
 
 export default defineEventHandler(async (event) => {

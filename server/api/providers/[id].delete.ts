@@ -1,9 +1,9 @@
-import { removeProvider } from '../../mock/state'
+import { removeProvider } from '../../utils/modelCatalog'
 import { readIdParam } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const providerId = await readIdParam(event, 'Provider')
-  const result = removeProvider(providerId)
+  const result = await removeProvider(providerId)
   if (!result.removed && !result.inUse) {
     throw createError({ statusCode: 404, statusMessage: 'Provider 不存在' })
   }

@@ -28,6 +28,7 @@ import type {
 import { COVER_KEYS } from '../../app/types/enums'
 import { nextSortOrder, SORT_ORDER_STEP, sortOrderForInsertion } from '../../app/utils/sortOrder'
 import { countWords } from '../../app/utils/studio'
+import type { ProviderModelSync } from '../utils/providerClient'
 import { createStudioSeed, DEFAULT_NODE_TYPE_SLUGS, makeLevels, makeNodeTypes, makeVolumes, roleSeed } from './seed'
 
 let state = createStudioSeed()
@@ -592,15 +593,6 @@ export function removeValidationRule(ruleId: string): boolean {
     relations.ruleRelations = (relations.ruleRelations ?? []).filter(item => item.ruleId !== ruleId)
   }
   return true
-}
-
-export interface ProviderModelSync {
-  id: string
-  name: string
-  contextWindow: string
-  maxOutput: string
-  caps: string[]
-  price: string
 }
 
 function keyHintFor(protocol: ProviderProtocol, apiKey: string) {

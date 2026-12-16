@@ -9,7 +9,7 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { TASK_STATUS_META } from '~/utils/studio'
+import { ROLE_LABELS, TASK_STATUS_META } from '~/utils/studio'
 
 const route = useRoute()
 const router = useRouter()
@@ -287,7 +287,7 @@ function newTaskPlaceholder() {
                           {{ log.task }}
                         </td>
                         <td class="log-table__meta">
-                          {{ log.role }} · {{ log.model }}
+                          {{ ROLE_LABELS[log.role] }} · {{ log.model }}
                         </td>
                         <td class="log-table__mono">
                           {{ log.tokens }}

@@ -8,6 +8,7 @@ import {
   COVER_CLASS,
   COVER_LABEL,
   formatWordCount,
+  PROJECT_GENRE_LABELS,
   PROJECT_STATUS_META
 } from '~/utils/studio'
 
@@ -89,7 +90,7 @@ useHead({
                   类型
                 </dt>
                 <dd class="detail-value">
-                  {{ project.genre }}
+                  {{ PROJECT_GENRE_LABELS[project.genre] }}
                 </dd>
               </div>
               <div class="detail-item">

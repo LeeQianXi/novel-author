@@ -1,11 +1,20 @@
 // 领域枚举的单一数据源：类型从这些常量派生，Zod 校验与页面选项复用同一份取值。
+// 枚举值使用稳定的英文机器标识；中文仅作为展示层 label，放在 app/utils/studio.ts。
 export const COVER_KEYS = ['amber', 'jade', 'indigo', 'rose'] as const
 
 export const SEMANTIC_COLORS = ['primary', 'secondary', 'info', 'success', 'warning', 'error', 'neutral'] as const
 
 export const PROJECT_STATUSES = ['draft', 'serializing', 'completed'] as const
 
-export const PROJECT_GENRES = ['东方悬疑', '东方奇幻', '悬疑推理', '公路奇幻', '都市', '科幻', '历史'] as const
+export const PROJECT_GENRES = [
+  'eastern_mystery',
+  'eastern_fantasy',
+  'mystery',
+  'road_fantasy',
+  'urban',
+  'science_fiction',
+  'historical'
+] as const
 
 export const VOLUME_STATUSES = ['planned', 'writing', 'completed'] as const
 
@@ -45,9 +54,17 @@ export const PROVIDER_PROTOCOLS = ['openai', 'anthropic', 'ollama', 'openrouter'
 
 export const VALIDATION_RULE_SEVERITIES = ['blocker', 'warning', 'suggestion'] as const
 
-export const EMBEDDING_ROLE = '向量化' as const
+export const EMBEDDING_ROLE = 'embedding' as const
 
-export const ROLE_NAMES = ['规划 / 主编', '作者', '连续性审校', '状态抽取', '风格编辑', '设定 / 节点管理', EMBEDDING_ROLE] as const
+export const ROLE_NAMES = [
+  'lead_editor',
+  'author',
+  'continuity_reviewer',
+  'state_extractor',
+  'style_editor',
+  'worldbuilding_manager',
+  EMBEDDING_ROLE
+] as const
 
 export const EMBEDDING_DIMENSIONS = 1024
 
@@ -57,8 +74,8 @@ export const CHAPTER_ORDER_POSITIONS = ['before', 'after'] as const
 
 export const CHAPTER_SAVE_STATUSES = ['saved', 'pending', 'saving', 'error'] as const
 
-export const CHAPTER_CONTEXT_LEVELS = ['L0', 'L1', 'L2', 'L3', 'L4', '摘要'] as const
+export const CHAPTER_CONTEXT_LEVELS = ['L0', 'L1', 'L2', 'L3', 'L4', 'summary'] as const
 
-export const ASSERTION_STATES = ['强制断言', '可选细节', '提议 · 待确认'] as const
+export const ASSERTION_STATES = ['asserted', 'optional', 'proposed'] as const
 
-export const ISSUE_SEVERITIES = ['警告', '建议', '通过'] as const
+export const ISSUE_SEVERITIES = ['warning', 'suggestion', 'pass'] as const

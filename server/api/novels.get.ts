@@ -1,3 +1,3 @@
-import { getStudioState } from '../mock/state'
+import { listProjects } from '../utils/worksRepository'
 
-export default defineEventHandler(() => getStudioState().projects)
+export default defineEventHandler(() => listProjects())

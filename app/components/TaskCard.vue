@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Task } from '~/types/studio'
+import { ROLE_LABELS } from '~/utils/studio'
 
 defineProps<{ task: Task }>()
 </script>
@@ -17,7 +18,7 @@ defineProps<{ task: Task }>()
           variant="subtle"
           size="xs"
         >
-          {{ task.role }}
+          {{ ROLE_LABELS[task.role] }}
         </UBadge>
         <span class="task-card__time">{{ task.updatedAt }}</span>
       </div>

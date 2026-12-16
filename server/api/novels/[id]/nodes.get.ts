@@ -1,7 +1,7 @@
-import { getStudioState } from '../../../mock/state'
+import { listNodes } from '../../../utils/worksRepository'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')
-  return getStudioState().nodes.filter(node => node.projectId === projectId)
+  return listNodes(projectId)
 })

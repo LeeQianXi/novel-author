@@ -1,11 +1,11 @@
-import { updateNodeType } from '../../mock/state'
 import { nodeTypeUpdateSchema, readIdParam } from '../../utils/validation'
+import { updateNodeType } from '../../utils/worksRepository'
 
 export default defineEventHandler(async (event) => {
   const typeId = await readIdParam(event, '节点类型')
   const body = await readValidatedBody(event, data => nodeTypeUpdateSchema.parse(data ?? {}))
 
-  if (!updateNodeType(typeId, body)) {
+  if (!(await updateNodeType(typeId, body))) {
     throw createError({ statusCode: 404, statusMessage: '节点类型不存在' })
   }
 

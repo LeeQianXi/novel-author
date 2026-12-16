@@ -1,26 +1,21 @@
-import { getStudioState, updateLevel } from '../../mock/state'
 import { levelUpdateSchema, readIdParam } from '../../utils/validation'
+import { getLevel, updateLevel } from '../../utils/worksRepository'
 
 export default defineEventHandler(async (event) => {
   const levelId = await readIdParam(event, '层级')
-
-  const state = getStudioState()
-  const level = state.levels.find(item => item.id === levelId)
-  if (!level) {
+  const existing = await getLevel(levelId)
+  if (!existing) {
     throw createError({ statusCode: 404, statusMessage: '层级不存在' })
   }
 
   const body = await readValidatedBody(event, data => levelUpdateSchema.parse(data ?? {}))
-  const patch: Parameters<typeof updateLevel>[1] = {}
+  const patch: { name?: string, description?: string | null, level?: number } = {}
 
   if (body.name !== undefined) {
     patch.name = body.name
   }
 
   if (body.level !== undefined) {
-    if (state.levels.some(item => item.projectId === level.projectId && item.id !== levelId && item.level === body.level)) {
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下层级已存在' })
-    }
     patch.level = body.level
   }
 
@@ -28,5 +23,9 @@ export default defineEventHandler(async (event) => {
     patch.description = body.description?.trim() || null
   }
 
-  return updateLevel(levelId, patch)
+  const level = await updateLevel(levelId, patch)
+  if (!level) {
+    throw createError({ statusCode: 404, statusMessage: '层级不存在' })
+  }
+  return level
 })

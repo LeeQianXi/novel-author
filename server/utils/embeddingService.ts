@@ -7,18 +7,22 @@ import type {
   EmbeddingSourceType,
   ModelInfo,
   Provider,
-  RoleBinding,
   SemanticSearchResponse,
   SemanticSearchResult
 } from '../../app/types/studio'
 import { EMBEDDING_DIMENSIONS, EMBEDDING_ROLE } from '../../app/types/enums'
-import {
-  getProjectChapters,
-  getProvider,
-  getProviderCredential,
-  getStudioState
-} from '../mock/state'
+import { getStudioState } from '../mock/state'
+import { getModel, getProvider, getProviderCredential } from './modelCatalog'
 import { providerNeedsApiKey } from './providerClient'
+import { getRoleBindingByProjectRole } from './roleBindingRepository'
+import {
+  getChapterDetail,
+  getNode,
+  getProjectChapters,
+  listNodes,
+  listNodeTypes,
+  projectExists
+} from './worksRepository'
 
 const CHUNK_SIZE = 1000
 const CHUNK_OVERLAP = 100
@@ -30,7 +34,6 @@ interface EmbeddingConfig {
   provider: Provider
   model: ModelInfo
   apiKey: string | null
-  binding: RoleBinding
 }
 
 interface PlannedChunk {
@@ -160,10 +163,9 @@ function sourcePlanFromText(
   }
 }
 
-function buildSourcePlan(ref: SourceRef): SourcePlan | null {
-  const state = getStudioState()
+async function buildSourcePlan(ref: SourceRef): Promise<SourcePlan | null> {
   if (ref.sourceType === 'chapter') {
-    const chapter = state.chapters.find(item => item.id === ref.sourceId)
+    const chapter = await getChapterDetail(ref.sourceId)
     if (!chapter) {
       return null
     }
@@ -175,7 +177,7 @@ function buildSourcePlan(ref: SourceRef): SourcePlan | null {
       chapterEmbeddingText(chapter)
     )
   }
-  const node = state.nodes.find(item => item.id === ref.sourceId)
+  const node = await getNode(ref.sourceId)
   if (!node) {
     return null
   }
@@ -188,9 +190,9 @@ function buildSourcePlan(ref: SourceRef): SourcePlan | null {
   )
 }
 
-function tryResolveEmbeddingConfig(projectId: string): EmbeddingConfigResult {
+async function tryResolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfigResult> {
   try {
-    return { config: resolveEmbeddingConfig(projectId), reason: null }
+    return { config: await resolveEmbeddingConfig(projectId), reason: null }
   } catch (error) {
     return {
       config: null,
@@ -199,22 +201,19 @@ function tryResolveEmbeddingConfig(projectId: string): EmbeddingConfigResult {
   }
 }
 
-function resolveEmbeddingConfig(projectId: string): EmbeddingConfig {
-  const state = getStudioState()
-  const binding = state.roleBindings.find(item =>
-    item.projectId === projectId && item.role === EMBEDDING_ROLE
-  )
+async function resolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfig> {
+  const binding = await getRoleBindingByProjectRole(projectId, EMBEDDING_ROLE)
   if (!binding) {
     throw new Error('未配置向量化角色，请先在「模型与角色」中设置 Embedding 模型')
   }
-  const model = state.models.find(item => item.id === binding.primary)
+  const model = await getModel(`${binding.primaryProviderId}:${binding.primaryModelId}`)
   if (!model) {
     throw new Error('向量化角色绑定的模型不存在，请重新选择模型')
   }
   if (!model.caps.includes('Embedding')) {
     throw new Error('向量化角色绑定的模型不支持 Embedding')
   }
-  const provider = getProvider(model.providerId)
+  const provider = await getProvider(model.providerId)
   if (!provider) {
     throw new Error('向量化模型所属的 Provider 不存在')
   }
@@ -224,11 +223,11 @@ function resolveEmbeddingConfig(projectId: string): EmbeddingConfig {
   if (!provider.baseUrl.trim()) {
     throw new Error('向量化 Provider 未配置 Base URL')
   }
-  const apiKey = getProviderCredential(provider.id)
+  const apiKey = await getProviderCredential(provider.id)
   if (!apiKey && providerNeedsApiKey(provider)) {
     throw new Error('向量化 Provider 未配置 API Key')
   }
-  return { provider, model, apiKey, binding }
+  return { provider, model, apiKey }
 }
 
 function embeddingEndpoint(provider: Provider) {
@@ -391,8 +390,7 @@ async function refreshSources(
   replaceProject: boolean
 ) {
   const state = getStudioState()
-  const plans = refs
-    .map(ref => buildSourcePlan(ref))
+  const plans = (await Promise.all(refs.map(ref => buildSourcePlan(ref))))
     .filter((plan): plan is SourcePlan => Boolean(plan))
   const existing = state.embeddings.filter(record =>
     record.projectId === projectId && record.modelId === config.model.id
@@ -483,25 +481,25 @@ function snippet(text: string) {
   return normalized.length > 240 ? `${normalized.slice(0, 240)}…` : normalized
 }
 
-function resultHref(projectId: string, sourceType: EmbeddingSourceType, sourceId: string) {
+async function resultHref(projectId: string, sourceType: EmbeddingSourceType, sourceId: string) {
   if (sourceType === 'chapter') {
     return `/projects/${projectId}/chapters/${sourceId}`
   }
-  const state = getStudioState()
-  const node = state.nodes.find(item => item.id === sourceId)
-  const nodeType = state.nodeTypes.find(item => item.id === node?.nodeTypeId)
+  const node = await getNode(sourceId)
+  const nodeTypes = await listNodeTypes(projectId)
+  const nodeType = nodeTypes.find(item => item.id === node?.nodeTypeId)
   return nodeType
     ? `/projects/${projectId}/${nodeType.type}`
     : `/projects/${projectId}/nodes`
 }
 
-function searchVectorRecords(
+async function searchVectorRecords(
   projectId: string,
   config: EmbeddingConfig,
   queryVector: number[],
   limit: number,
   allow: (record: EmbeddingRecord) => boolean
-) {
+): Promise<SemanticSearchResult[]> {
   const state = getStudioState()
   const bestBySource = new Map<string, { record: EmbeddingRecord, score: number }>()
   for (const record of state.embeddings) {
@@ -521,26 +519,26 @@ function searchVectorRecords(
     }
   }
 
-  return [...bestBySource.values()]
+  return Promise.all([...bestBySource.values()]
     .sort((left, right) => right.score - left.score)
     .slice(0, limit)
-    .map<SemanticSearchResult>(({ record, score }) => ({
+    .map(async ({ record, score }) => ({
       sourceType: record.sourceType,
       sourceId: record.sourceId,
       title: record.title,
       snippet: snippet(record.text),
       score: Math.round(score * 10_000) / 10_000,
-      href: resultHref(projectId, record.sourceType, record.sourceId),
+      href: await resultHref(projectId, record.sourceType, record.sourceId),
       chunkIndex: record.chunkIndex
-    }))
+    })))
 }
 
-export function getEmbeddingIndexStatus(projectId: string): EmbeddingIndexStatus | null {
+export async function getEmbeddingIndexStatus(projectId: string): Promise<EmbeddingIndexStatus | null> {
   const state = getStudioState()
-  if (!state.projects.some(project => project.id === projectId)) {
+  if (!(await projectExists(projectId))) {
     return null
   }
-  const { config, reason } = tryResolveEmbeddingConfig(projectId)
+  const { config, reason } = await tryResolveEmbeddingConfig(projectId)
   const base: EmbeddingIndexStatus = {
     configured: Boolean(config),
     reason,
@@ -582,23 +580,22 @@ export async function refreshEmbeddingSource(
   sourceId: string
 ) {
   const ref = { sourceType, sourceId }
-  const plan = buildSourcePlan(ref)
+  const plan = await buildSourcePlan(ref)
   if (!plan) {
     return null
   }
-  const config = resolveEmbeddingConfig(plan.projectId)
+  const config = await resolveEmbeddingConfig(plan.projectId)
   const records = await refreshSources(plan.projectId, [ref], config, false)
   return { chunks: records.length }
 }
 
 export async function rebuildProjectEmbeddings(projectId: string) {
-  const state = getStudioState()
-  if (!state.projects.some(project => project.id === projectId)) {
+  if (!(await projectExists(projectId))) {
     return null
   }
-  const config = resolveEmbeddingConfig(projectId)
-  const chapters = getProjectChapters(projectId)
-  const nodes = state.nodes.filter(node => node.projectId === projectId)
+  const config = await resolveEmbeddingConfig(projectId)
+  const chapters = await getProjectChapters(projectId)
+  const nodes = await listNodes(projectId)
   const refs: SourceRef[] = [
     ...chapters.map(chapter => ({ sourceType: 'chapter' as const, sourceId: chapter.id })),
     ...nodes.map(node => ({ sourceType: 'node' as const, sourceId: node.id }))
@@ -612,7 +609,7 @@ export async function searchProjectEmbeddings(
   query: string,
   limit = 8
 ): Promise<SemanticSearchResponse> {
-  const { config, reason } = tryResolveEmbeddingConfig(projectId)
+  const { config, reason } = await tryResolveEmbeddingConfig(projectId)
   if (!config) {
     return { available: false, reason, modelId: null, results: [] }
   }
@@ -633,7 +630,7 @@ export async function searchProjectEmbeddings(
     available: true,
     reason: null,
     modelId: config.model.id,
-    results: searchVectorRecords(
+    results: await searchVectorRecords(
       projectId,
       config,
       queryVector,
@@ -647,12 +644,11 @@ export async function recallChapterContext(
   chapterId: string,
   limit = 8
 ): Promise<SemanticSearchResponse | null> {
-  const state = getStudioState()
-  const chapter = state.chapters.find(item => item.id === chapterId)
+  const chapter = await getChapterDetail(chapterId)
   if (!chapter) {
     return null
   }
-  const { config, reason } = tryResolveEmbeddingConfig(chapter.projectId)
+  const { config, reason } = await tryResolveEmbeddingConfig(chapter.projectId)
   if (!config) {
     return { available: false, reason, modelId: null, results: [] }
   }
@@ -660,7 +656,7 @@ export async function recallChapterContext(
   if (!text) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
-  const orderedChapters = getProjectChapters(chapter.projectId)
+  const orderedChapters = await getProjectChapters(chapter.projectId)
   const currentIndex = orderedChapters.findIndex(item => item.id === chapterId)
   const previousChapterIds = new Set(
     orderedChapters.slice(0, Math.max(0, currentIndex)).map(item => item.id)
@@ -674,7 +670,7 @@ export async function recallChapterContext(
   if (!queryVector) {
     return { available: false, reason: '未能生成查询向量', modelId: config.model.id, results: [] }
   }
-  const results = searchVectorRecords(
+  const results = await searchVectorRecords(
     chapter.projectId,
     config,
     queryVector,
@@ -692,17 +688,6 @@ export function scheduleSourceEmbeddingRefresh(
   sourceType: EmbeddingSourceType,
   sourceId: string
 ) {
-  const state = getStudioState()
-  const projectId = sourceType === 'chapter'
-    ? state.chapters.find(chapter => chapter.id === sourceId)?.projectId
-    : state.nodes.find(node => node.id === sourceId)?.projectId
-  if (!projectId) {
-    return
-  }
-  const { config } = tryResolveEmbeddingConfig(projectId)
-  if (!config) {
-    return
-  }
   const key = sourceKey(sourceType, sourceId)
   const existing = pendingRefreshes.get(key)
   if (existing) {

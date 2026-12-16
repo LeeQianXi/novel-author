@@ -5,8 +5,10 @@ import type { NodeTypeField } from './validation'
 
 export const novel = pgTable('novel', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  externalId: varchar('external_id', { length: 64 }).notNull(),
   title: varchar('title', { length: 200 }).notNull(),
   coverUrl: text('cover_url'),
+  cover: varchar('cover', { length: 20 }).notNull().default('amber'),
   summary: text('summary'),
   genre: varchar('genre', { length: 50 }),
   tags: jsonb('tags').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
@@ -19,9 +21,11 @@ export const novel = pgTable('novel', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
+  uniqueIndex('novel_external_id_unique').on(table.externalId),
   check('novel_title_not_blank', sql`btrim(${table.title}) <> ''`),
+  check('novel_cover_valid', sql`${table.cover} in ('amber', 'jade', 'indigo', 'rose')`),
   check('novel_status_valid', sql`${table.status} in ('draft', 'serializing', 'completed')`),
-  check('novel_genre_valid', sql`${table.genre} is null or ${table.genre} in ('东方悬疑', '东方奇幻', '悬疑推理', '公路奇幻', '都市', '科幻', '历史')`),
+  check('novel_genre_valid', sql`${table.genre} is null or ${table.genre} in ('eastern_mystery', 'eastern_fantasy', 'mystery', 'road_fantasy', 'urban', 'science_fiction', 'historical')`),
   check('novel_target_words_nonnegative', sql`${table.targetWords} >= 0`),
   check('novel_word_count_nonnegative', sql`${table.wordCount} >= 0`),
   check('novel_chapter_count_nonnegative', sql`${table.chapterCount} >= 0`)
@@ -83,6 +87,40 @@ export const providerModel = pgTable('provider_model', {
 
 export type ProviderModel = typeof providerModel.$inferSelect
 export type NewProviderModel = typeof providerModel.$inferInsert
+
+export const roleBinding = pgTable('role_binding', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  role: varchar('role', { length: 40 }).notNull(),
+  primaryProviderId: varchar('primary_provider_id', { length: 64 }).notNull(),
+  primaryModelId: varchar('primary_model_id', { length: 200 }).notNull(),
+  backupProviderId: varchar('backup_provider_id', { length: 64 }),
+  backupModelId: varchar('backup_model_id', { length: 200 }),
+  output: text('output').notNull().default(''),
+  permission: text('permission').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex('role_binding_novel_id_role_unique').on(table.novelId, table.role),
+  index('role_binding_novel_id_idx').on(table.novelId),
+  foreignKey({
+    name: 'role_binding_primary_model_fk',
+    columns: [table.primaryProviderId, table.primaryModelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('restrict'),
+  foreignKey({
+    name: 'role_binding_backup_model_fk',
+    columns: [table.backupProviderId, table.backupModelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('restrict'),
+  check(
+    'role_binding_role_valid',
+    sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`
+  )
+])
+
+export type RoleBinding = typeof roleBinding.$inferSelect
+export type NewRoleBinding = typeof roleBinding.$inferInsert
 
 export const volume = pgTable('volume', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

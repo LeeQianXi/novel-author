@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Project } from '~/types/studio'
-import { COVER_CLASS, PROJECT_STATUS_META, formatWordCount } from '~/utils/studio'
+import { COVER_CLASS, PROJECT_GENRE_LABELS, PROJECT_STATUS_META, formatWordCount } from '~/utils/studio'
 
 const props = defineProps<{ project: Project }>()
 
@@ -20,7 +20,7 @@ const progress = computed(() => Math.min(100, Math.round(props.project.wordCount
 
     <div class="project-card__face">
       <div class="project-card__top">
-        <span class="project-card__genre">{{ project.genre }}</span>
+        <span class="project-card__genre">{{ PROJECT_GENRE_LABELS[project.genre] }}</span>
         <span class="project-card__status">
           {{ PROJECT_STATUS_META[project.status].label }}
         </span>

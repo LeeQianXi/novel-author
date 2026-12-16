@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Project } from '~/types/studio'
-import { PROJECT_STATUS_META } from '~/utils/studio'
+import { PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
   project: Project
@@ -40,7 +40,7 @@ const projectMenuItems = computed<DropdownMenuItem[]>(() => [
       </template>
       <span class="min-w-0 flex-1">
         <span class="block truncate text-sm font-medium text-highlighted">{{ project.title }}</span>
-        <span class="block truncate text-[11px] text-dimmed">{{ project.genre }} · {{ PROJECT_STATUS_META[project.status].label }}</span>
+        <span class="block truncate text-[11px] text-dimmed">{{ PROJECT_GENRE_LABELS[project.genre] }} · {{ PROJECT_STATUS_META[project.status].label }}</span>
       </span>
       <template #trailing>
         <UIcon

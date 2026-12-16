@@ -1,7 +1,7 @@
-import { getStudioState } from '../../../mock/state'
+import { listValidationRules } from '../../../utils/worksRepository'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')
-  return getStudioState().validationRules.filter(rule => rule.projectId === projectId)
+  return listValidationRules(projectId)
 })

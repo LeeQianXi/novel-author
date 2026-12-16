@@ -1,17 +1,17 @@
-import { getProvider, getProviderCredential, setProviderConnectionStatus } from '../../../mock/state'
+import { getProvider, getProviderCredential, setProviderConnectionStatus } from '../../../utils/modelCatalog'
 import { fetchProviderModels, providerNeedsApiKey } from '../../../utils/providerClient'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const providerId = await readIdParam(event, 'Provider')
-  const provider = getProvider(providerId)
+  const provider = await getProvider(providerId)
   if (!provider) {
     throw createError({ statusCode: 404, statusMessage: 'Provider 不存在' })
   }
 
-  const apiKey = getProviderCredential(providerId)
+  const apiKey = await getProviderCredential(providerId)
   if (!apiKey && providerNeedsApiKey(provider)) {
-    setProviderConnectionStatus(providerId, false)
+    await setProviderConnectionStatus(providerId, false)
     return {
       ok: false,
       message: '未配置 API Key'
@@ -20,14 +20,14 @@ export default defineEventHandler(async (event) => {
 
   try {
     const result = await fetchProviderModels(provider, apiKey)
-    setProviderConnectionStatus(providerId, true)
+    await setProviderConnectionStatus(providerId, true)
     return {
       ok: true,
       latencyMs: result.latencyMs,
       modelCount: result.models.length
     }
   } catch (error) {
-    setProviderConnectionStatus(providerId, false)
+    await setProviderConnectionStatus(providerId, false)
     return {
       ok: false,
       message: error instanceof Error ? error.message : '连接测试失败'

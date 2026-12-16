@@ -1,18 +1,18 @@
 # 墨案数据模型 ER 图
 
-本文基于 [`server/database/schema.ts`](../server/database/schema.ts) 梳理当前 Drizzle schema，包含全部 **16 张表**。
+本文基于 [`server/database/schema.ts`](../server/database/schema.ts) 梳理当前 Drizzle schema，包含全部 **17 张表**。
 图中使用中文注释说明字段用途；`PK` 为主键，`FK` 为外键。关系使用 Mermaid ER 语法表达，`||` 表示唯一一方，`o{` 表示零到多方，`o|` 表示零或一方。
 
 > 渲染版图可直接打开 [`database-er.svg`](./database-er.svg) 并缩放查看。
 
-> **当前数据库状态**：运行库目前只应用了 `0000`、`0001` 两条迁移，实际只有 `novel`、`level`、`node`、`node_type` 四张表；`0002_add_volume.sql` 和 `0003_complete_schema.sql` 已生成但尚未应用。`0003` 覆盖卷、章节、章节关联、校验规则、Provider/模型表以及向量索引表。本图描述的是 schema 设计，不代表这些表已经落库。
+> **当前数据库状态**：运行库已应用 `0000` 到 `0005` 六条迁移，包含 17 张表，并已通过 `pnpm db:seed` 导入作品、Provider、模型和角色绑定种子数据。作品域、Provider、模型目录和角色绑定 API 已切换到数据库；审批、任务、调用日志和向量记录仍是 mock/内存数据。
 
 ## 领域分组
 
 - **小说与写作**：`novel`、`volume`、`chapter`、`chapter_volume`、`chapter_previous`
 - **世界观设定**：`level`、`node_type`、`node`、`chapter_node_relation`
 - **校验规则**：`validation_rule`、`chapter_rule_relation`
-- **模型接入**：`provider`、`provider_credential`、`provider_model`
+- **模型接入**：`provider`、`provider_credential`、`provider_model`、`role_binding`
 - **向量索引**：`chapter_embedding`、`node_embedding`
 
 ## ER 图
@@ -27,10 +27,12 @@ erDiagram
     %% 小说是项目聚合根；Project 在运行时由 novel 映射。
     NOVEL {
         int id PK "自增主键"
+        varchar external_id "接口使用的稳定业务 ID，唯一"
         varchar title "小说标题，非空"
         text cover_url "封面地址，可空"
+        varchar cover "封面色机器码，默认 amber"
         text summary "作品梗概，可空"
-        varchar genre "题材，可空"
+        varchar genre "题材机器码，可空"
         jsonb tags "标签数组，默认 []"
         jsonb meta "扩展元数据，默认 {}"
         varchar status "项目状态，默认 draft"
@@ -204,6 +206,21 @@ erDiagram
         timestamp updated_at "更新时间"
     }
 
+    %% 项目级角色模型绑定；主/备用模型使用 provider_id + model_id 复合外键。
+    ROLE_BINDING {
+        varchar id PK "业务 ID"
+        int novel_id FK "所属小说，删除小说时级联删除"
+        varchar role "角色机器码；同一小说内唯一"
+        varchar primary_provider_id FK "主模型 Provider"
+        varchar primary_model_id FK "主模型 ID"
+        varchar backup_provider_id FK "备用模型 Provider，可空"
+        varchar backup_model_id FK "备用模型 ID，可空"
+        text output "输出形态展示文案"
+        text permission "权限说明"
+        timestamp created_at "创建时间"
+        timestamp updated_at "更新时间"
+    }
+
     %% 章节向量索引；通过 chapter_id + novel_id 复合外键关联章节。
     CHAPTER_EMBEDDING {
         int id PK "自增主键"
@@ -267,6 +284,9 @@ erDiagram
 
     PROVIDER ||--o| PROVIDER_CREDENTIAL : "保存密钥"
     PROVIDER ||--o{ PROVIDER_MODEL : "同步模型"
+    NOVEL ||--o{ ROLE_BINDING : "配置角色"
+    PROVIDER_MODEL ||--o{ ROLE_BINDING : "主模型"
+    PROVIDER_MODEL ||--o{ ROLE_BINDING : "备用模型"
     NOVEL ||--o{ CHAPTER_EMBEDDING : "拥有章节向量索引"
     NOVEL ||--o{ NODE_EMBEDDING : "拥有节点向量索引"
     CHAPTER ||--o{ CHAPTER_EMBEDDING : "章节分块"
@@ -293,6 +313,8 @@ erDiagram
 | `chapter` ↔ `validation_rule` | `chapter_rule_relation.novel_id` + `chapter_id` / `rule_id` | N:M | 两边均级联 | 记录章节级启用覆盖；未记录则继承规则默认开关；复合外键保证同小说 |
 | `provider` → `provider_credential` | `provider_credential.provider_id` | 1:0..1 | 级联 | 密钥以 AES-256-GCM 密文单独存放；主密钥来自 `PROVIDER_ENCRYPTION_KEY` |
 | `provider` → `provider_model` | `provider_model.provider_id` | 1:N | 级联 | 同步得到的模型目录；模型 ID 以 Provider 内唯一 |
+| `novel` → `role_binding` | `role_binding.novel_id` | 1:N | 级联 | 每个项目按角色保存主模型和备用模型；同一小说内 `role` 唯一 |
+| `provider_model` → `role_binding` | 主/备用 `(provider_id, model_id)` 复合外键 | 1:N | 限制 | 角色绑定的模型必须存在于模型目录；被绑定的模型不能被 Provider 同步移除 |
 | `novel` → `chapter_embedding` | `chapter_embedding.novel_id` | 1:N | 级联 | 小说下的章节向量分块 |
 | `novel` → `node_embedding` | `node_embedding.novel_id` | 1:N | 级联 | 小说下的节点向量分块 |
 | `chapter` → `chapter_embedding` | `(novel_id, chapter_id)` 复合外键 | 1:N | 章节删除级联 | 章节分块；保证向量来源与小说一致 |
@@ -309,47 +331,45 @@ erDiagram
 - **层级删除**：`node` 到层级的复合外键使用 `RESTRICT`；删除层级时由服务层在事务中先删除该层级节点，再删除层级，保留当前界面的“删除层级同时删除节点”语义，同时防止直接误删。
 - **节点字段**：`node_type.fields` 和 `node.data` 都使用 JSONB。字段结构由应用层校验，数据库只保证 JSON 形态和默认值。
 - **校验规则**：`validation_rule.enabled` 是规则默认启用状态；`chapter_rule_relation.enabled` 是章节级覆盖。规则 `severity` 只允许 `blocker`、`warning`、`suggestion`。
-- **Provider 与密钥**：Provider 与密钥一对零或一；`provider_credential` 保存 AES-256-GCM 密文、IV、认证标签和密钥版本，主密钥来自环境变量 `PROVIDER_ENCRYPTION_KEY`，接口只返回 `keyHint`。`provider_model` 主键为 `(provider_id, model_id)`，模型 ID 不在全局唯一。
-- **向量索引**：`chapter_embedding.embedding` 和 `node_embedding.embedding` 使用 pgvector `vector(1024)`；需要 PostgreSQL `vector` 扩展，`0003` 迁移已在开头创建该扩展。两张表分别通过 `(novel_id, chapter_id)` 和 `(novel_id, node_id)` 复合外键级联到章节/节点，通过 `(provider_id, model_id)` 复合外键关联 `provider_model`（模型删除时级联清理向量），唯一约束包含 `provider_id + model_id`，并各自建立基于 `vector_cosine_ops` 的 HNSW 索引；迁移已生成，尚未执行。
+- **Provider 与密钥**：Provider 与密钥一对零或一；`provider_credential` 保存 AES-256-GCM 密文、IV、认证标签和密钥版本，主密钥来自环境变量 `PROVIDER_ENCRYPTION_KEY`，接口只返回 `keyHint`。Provider 管理 API 已走数据库。
+- **模型与角色绑定**：`provider_model` 主键为 `(provider_id, model_id)`，模型 API 对外使用 `provider_id:model_id` 作为全局模型标识；`role_binding` 显式保存主/备用 Provider 和模型 ID，通过复合外键保证模型身份。`task`、`call_log` 仍保存模型展示字符串。
+- **向量索引**：`chapter_embedding.embedding` 和 `node_embedding.embedding` 使用 pgvector `vector(1024)`；需要 PostgreSQL `vector` 扩展，`0003` 迁移已在开头创建该扩展。两张表分别通过 `(novel_id, chapter_id)` 和 `(novel_id, node_id)` 复合外键级联到章节/节点，通过 `(provider_id, model_id)` 复合外键关联 `provider_model`（模型删除时级联清理向量），唯一约束包含 `provider_id + model_id`，并各自建立基于 `vector_cosine_ops` 的 HNSW 索引；`0003` 已执行。
 - **入参检查**：`provider.protocol` 限定为 `openai`、`anthropic`、`ollama`、`openrouter`；`provider.status` 限定为 `connected`、`configured`、`unconfigured`。
-- **枚举与非负约束**：`novel.status`、`novel.genre`、`node_type.color` 已加枚举 check；`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order` 已加非负 check。
-- **尚未入库的运行时实体**：`Task`、`Approval`、`RoleBinding`、`CallLog` 目前仍只有 TypeScript/mock 数据，没有对应的数据库表；Provider 管理代码也仍运行在 mock state。
+- **枚举与非负约束**：`novel.status`、`novel.genre`、`node_type.color` 已加枚举 check；`novel.genre` 的持久化值是英文机器码，中文仅用于展示层。`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order` 已加非负 check。
+- **尚未入库的运行时实体**：`Task`、`Approval`、`CallLog` 以及向量索引记录仍在 mock/内存中；作品域、Provider、模型目录和角色绑定已使用数据库。
 
 ## sort_order 策略
 
-卷、卷内章节和节点类型统一采用**间隔插入 + 惰性重排**：
+卷、卷内章节和节点类型统一采用以下排序策略：
 
 - 排序值使用步长 `1024`，初始或末尾追加取 `当前最大值 + 1024`。
-- 插入到指定目标前后时，取相邻两个排序值的中点；插入到最前时下界按 `0` 处理。
-- 相邻两个排序值已经没有可用整数间隙（差值 `<= 1`）时，先把该组记录按当前顺序重排为 `1024、2048、3072…`，再重新计算插入位置。
-- 不依赖定时任务；只有间隙耗尽时才触发重排。
-- 数据库 schema 已增加同组唯一约束；后续 DB 写入需按组加事务锁串行化，重排使用“临时偏移 → 最终值”的两阶段更新，避免唯一约束冲突。
-- 运行时暂由 mock state 承载：`Volume.sortOrder` 对应 `volume.sort_order`，`Chapter.sortOrder` 是 `chapter_volume.sort_order` 的运行态映射，`NodeType.sortOrder` 对应 `node_type.sort_order`。
+- 显式上移/下移时，在事务内按组加 advisory lock，把该组按新顺序重排为 `1024、2048、3072…`。
+- 同组唯一约束存在，因此重排使用“临时偏移 → 最终值”的两阶段更新，避免唯一约束冲突。
+- 作品域 API 已直接读写数据库：`Volume.sortOrder` 对应 `volume.sort_order`，`Chapter.sortOrder` 是 `chapter_volume.sort_order` 的映射，`NodeType.sortOrder` 对应 `node_type.sort_order`。
 
 ## 向量化与检索
 
 - 模型管理新增「向量化」角色绑定，只能选择带 `Embedding` 能力的模型；当前预置独立 Provider「BGE-M3 API」，协议为 OpenAI 兼容，模型为 `BAAI/bge-m3`，固定输出 1024 维向量。
 - 索引对象为章节与节点。章节按标题、摘要、正文分块；节点按名称、说明和 `data` 分块；分块使用内容 hash 复用已有向量，保存后自动增量刷新，并支持手动全量重建。
 - 语义检索按作品检索章节与节点；章节编辑页的「召回」标签使用当前章节标题、摘要和正文，只召回此前章节与该项目节点，排除当前章节。
-- 当前运行时向量记录保存在 mock state；pgvector 表已随 `0003` 生成迁移，但尚未执行。切换向量化模型会清理该作品的旧索引，需要重新重建。
-- 运行时仍以 `sourceType/sourceId` 多态字段承载向量记录；未来落库时分别映射到 `chapter_embedding` / `node_embedding`。Provider 密钥的应用层加解密工具已提供，当前 mock state 仍只在内存中保存明文，接入数据库时使用密文字段。
+- 当前运行时向量记录仍保存在 mock state；pgvector 表已由 `0003` 应用。索引来源章节/节点通过作品域数据库读取，Provider 模型与密钥从数据库解析。切换向量化模型会清理该作品的旧索引，需要重新重建。
+- 运行时向量记录仍以 `sourceType/sourceId` 多态字段承载；未来落库时分别映射到 `chapter_embedding` / `node_embedding`。Provider 密钥已在数据库保存密文。
 
 ## 尚未建模的持久化实体
 
-当前 schema 还缺少 4 张运行时实体表；`Project` 已由 `novel` 映射，`DashboardData`、`ChapterInsights` 和章节召回结果属于派生数据，不需要单独建表。
+当前 schema 还缺少 3 张运行时实体表；`Project` 已由 `novel` 映射，`DashboardData`、`ChapterInsights` 和章节召回结果属于派生数据，不需要单独建表。
 
 | 缺失表 | 当前承载位置 | 建议关系 | 说明 / 建议字段 |
 | --- | --- | --- | --- |
-| `role_binding` | mock state 的 `roleBindings` | `novel_id` → `novel.id`；同一小说下 `role` 唯一 | 角色、主模型、备用模型、输出形态、权限；向量化配置也依赖此表 |
 | `task` | mock state 的 `tasks` | `novel_id` → `novel.id` | 标题、角色、模型、状态、进度、摘要；如果任务要定位到具体章节，应补 `chapter_id` |
 | `approval` | mock state 的 `approvals` | `novel_id` → `novel.id` | 类型、标题、来源、风险、证据、`diff` JSONB、状态、创建/处理时间；建议补目标对象的明确关联 |
 | `call_log` | `server/api/call-logs.get.ts` 的硬编码数组 | `novel_id` → `novel.id`；`task_id` → `task.id`（可空） | 当前只有格式化后的 tokens/latency 字符串；落库时建议拆成 `input_tokens`、`output_tokens`、`latency_ms`、`success` 等数值字段 |
 
-还需要补一处模型引用约束：`provider_model` 的主键是 `(provider_id, model_id)`，但 `role_binding`、`task`、`call_log` 目前只保存模型 ID 字符串，无法用外键保证模型属于哪个 Provider。后续落库时可以在这些表中补 `provider_id`，或引入一个全局可引用的模型表。
+`role_binding` 已经通过主/备用 `(provider_id, model_id)` 复合外键解决模型引用；`task`、`call_log` 仍只保存模型 ID 字符串，后续落库时需要补 `provider_id`，或引入全局可引用的模型表。
 
 ## 已定义表的主要逻辑缺口
 
-当前已定义表的逻辑/功能缺口已逐项确认并处理；尚未建模的 `role_binding`、`task`、`approval`、`call_log` 仍留待后续。
+当前已定义表的逻辑/功能缺口已逐项确认并处理；尚未建模的 `task`、`approval`、`call_log` 仍留待后续。
 
 ## 3NF 策略
 

@@ -1,3 +1,3 @@
-import { getStudioState } from '../mock/state'
+import { listProviders } from '../utils/modelCatalog'
 
-export default defineEventHandler(() => getStudioState().providers)
+export default defineEventHandler(() => listProviders())

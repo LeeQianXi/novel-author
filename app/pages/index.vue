@@ -6,7 +6,7 @@ import { PROJECT_GENRES } from '~/types/enums'
 import { useDashboardQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, formatWordCount, TASK_STATUS_META } from '~/utils/studio'
+import { APPROVAL_KIND_META, PROJECT_GENRE_LABELS, ROLE_LABELS, formatWordCount, TASK_STATUS_META } from '~/utils/studio'
 
 useHead({ title: '工作台' })
 
@@ -36,7 +36,7 @@ const projectSchema = z.object({
 })
 
 const genreItems = PROJECT_GENRES.map(genre => ({
-  label: genre,
+  label: PROJECT_GENRE_LABELS[genre],
   value: genre
 }))
 const targetItems = [100000, 200000, 300000, 500000].map(words => ({
@@ -281,7 +281,7 @@ async function createProject() {
                     >
                       {{ TASK_STATUS_META[task.status].label }}
                     </UBadge>
-                    <span class="ml-auto text-[11px] text-dimmed">{{ task.role }}</span>
+                    <span class="ml-auto text-[11px] text-dimmed">{{ ROLE_LABELS[task.role] }}</span>
                   </div>
                   <p class="mt-1.5 text-sm font-medium text-highlighted">
                     {{ task.title }}

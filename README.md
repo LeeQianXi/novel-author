@@ -13,7 +13,7 @@
 - **校验规则**：管理规则名称、说明、AI 判定指令、严重度和默认启用状态；章节可以按规则单独启用或停用，未覆盖时继承规则默认值。
 - **模型接入**：管理 OpenAI 兼容、Anthropic、Ollama、OpenRouter 四类 Provider，支持连接测试和模型目录同步；支持项目级的角色模型绑定。
 - **向量化与语义检索**：在模型管理中通过「向量化」角色选择 Embedding 模型；预置独立的 BGE-M3 API Provider（OpenAI 兼容，默认预置 SiliconFlow 地址，可修改 Base URL 和 Key），基于章节和节点建立 1024 维向量索引，支持全局语义检索、章节上下文召回、保存后自动增量索引和手动重建。
-- **排序策略**：卷、卷内章节和节点类型采用 `1024` 间隔插入，间隙耗尽时按同组记录重排，避免每次排序都重写整组数据。
+- **排序策略**：卷、卷内章节和节点类型使用 `1024` 步长；显式上移/下移在事务内按组加锁并以两阶段更新重排，避免唯一约束冲突。
 
 ## 界面
 
@@ -69,10 +69,14 @@
 nvm use
 pnpm install
 cp .env.example .env
+pnpm db:migrate
+pnpm db:seed
 pnpm dev
 ```
 
-如果需要保存 Provider API Key，请在 `.env` 中配置 `PROVIDER_ENCRYPTION_KEY`（32 字节密钥的 Base64 编码，可用 `openssl rand -base64 32` 生成）。
+`pnpm db:seed` 只在数据库没有作品和 Provider 数据时执行，用于首次导入演示数据。
+
+如果需要保存 Provider API Key，请在 `.env` 中配置 `PROVIDER_ENCRYPTION_KEY`（32 字节密钥的 Base64 编码，可用 `openssl rand -base64 32` 生成；也接受 32 字符原始密钥）。
 
 开发服务器默认运行在 `http://localhost:3000`。
 
@@ -88,6 +92,7 @@ pnpm lint
 ```bash
 pnpm db:generate
 pnpm db:migrate
+pnpm db:seed
 ```
 
 ## 启用向量化
@@ -100,11 +105,12 @@ pnpm db:migrate
 
 ## 当前开发状态
 
-- 页面当前的主要运行时数据来自 `server/mock/state.ts`，模型 Provider 的增删改、连接测试和模型同步也运行在 mock state 上。
-- Drizzle schema 已包含作品、卷章、章节关联、世界观、校验规则、模型接入和向量索引等 16 张表；`0003_complete_schema.sql` 已生成但尚未执行，Server 端也还没有全部切换到数据库实现。
+- 作品域（项目/卷/章节/世界观/校验规则）、Provider、密钥、模型目录和角色绑定已切换到 PostgreSQL；审批、任务、调用日志和向量记录仍使用 mock/内存数据。
+- Drizzle schema 已包含作品、卷章、章节关联、世界观、校验规则、模型接入、角色绑定和向量索引等 17 张表；运行库已应用 `0000` 到 `0005` 六条迁移，并通过 `pnpm db:seed` 导入了演示数据。
 - 校验规则用于后续 AI 审批，目前已完成规则配置和章节级开关覆盖；真实生成任务、任务创建和 AI 审批调用尚未接通。
-- `Provider` 的数据库表、密钥表和模型目录表目前以 schema 定义为主；接口不会返回密钥明文。数据库中的密钥字段设计为 AES-256-GCM 密文，主密钥来自 `PROVIDER_ENCRYPTION_KEY`。
-- 向量索引当前保存在 mock state；pgvector `chapter_embedding` / `node_embedding` 已随 `0003_complete_schema.sql` 生成迁移，但尚未执行。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
+- Provider、密钥和模型目录接口直接读写数据库；接口不会返回密钥明文。数据库中的密钥字段保存 AES-256-GCM 密文，主密钥来自 `PROVIDER_ENCRYPTION_KEY`。模型 API 使用 `provider_id:model_id` 作为全局模型标识。
+- 向量索引当前保存在 mock state；pgvector `chapter_embedding` / `node_embedding` 已由 `0003` 创建。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
+- 领域枚举的持久化值和 TypeScript 类型使用英文机器标识，中文只作为 `app/utils/studio.ts` 中的展示层 label 映射。
 
 数据库表和关系的当前状态、字段注释及迁移差异见 [docs/database-er.md](docs/database-er.md)。
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Project } from '~/types/studio'
-import { COVER_CLASS, PROJECT_STATUS_META } from '~/utils/studio'
+import { COVER_CLASS, PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = withDefaults(defineProps<{
   project: Pick<Project, 'title' | 'genre' | 'cover' | 'status'>
@@ -38,7 +38,7 @@ const initial = computed(() => props.project.title.trim().slice(0, 1) || '书')
 
       <template v-else>
         <div class="book-cover__top">
-          <span class="book-cover__genre">{{ project.genre }}</span>
+          <span class="book-cover__genre">{{ PROJECT_GENRE_LABELS[project.genre] }}</span>
           <span
             v-if="statusLabel"
             class="book-cover__status"

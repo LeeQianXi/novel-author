@@ -1,11 +1,11 @@
-import { getChapterPage } from '../../../../mock/state'
+import { getChapterPage } from '../../../../utils/worksRepository'
 import { chapterPageQuerySchema, readIdParam } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')
   const query = await getValidatedQuery(event, data => chapterPageQuerySchema.parse(data))
 
-  const result = getChapterPage(projectId, query.volumeId, query.page, query.pageSize)
+  const result = await getChapterPage(projectId, query.volumeId, query.page, query.pageSize)
   if (!result) {
     throw createError({ statusCode: 404, statusMessage: '小说或卷不存在' })
   }

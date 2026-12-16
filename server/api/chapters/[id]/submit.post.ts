@@ -1,10 +1,10 @@
-import { submitChapter } from '../../../mock/state'
 import { readIdParam } from '../../../utils/validation'
+import { submitChapter } from '../../../utils/worksRepository'
 
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')
 
-  if (!submitChapter(chapterId)) {
+  if (!(await submitChapter(chapterId))) {
     throw createError({ statusCode: 404, statusMessage: '章节不存在' })
   }
 

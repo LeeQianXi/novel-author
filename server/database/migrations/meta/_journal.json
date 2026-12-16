@@ -29,6 +29,20 @@
       "when": 1797391072320,
       "tag": "0003_complete_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797392439673,
+      "tag": "0004_english_genre_codes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797393362708,
+      "tag": "0005_provider_works_migration",
+      "breakpoints": true
     }
   ]
 }

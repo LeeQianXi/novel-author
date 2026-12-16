@@ -1,11 +1,8 @@
-import { addProvider } from '../mock/state'
+import { createProvider } from '../utils/modelCatalog'
 import { providerCreateSchema } from '../utils/validation'
 
 export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, data => providerCreateSchema.parse(data))
-  const provider = addProvider(body)
-  if (!provider) {
-    throw createError({ statusCode: 400, statusMessage: 'Provider 创建失败' })
-  }
+  const provider = await createProvider(body)
   return provider
 })

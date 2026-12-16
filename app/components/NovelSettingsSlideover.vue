@@ -5,7 +5,7 @@ import type { CoverKey, Project, ProjectGenre, ProjectStatus } from '~/types/stu
 import { COVER_KEYS, PROJECT_GENRES, PROJECT_STATUSES } from '~/types/enums'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { COVER_LABEL, PROJECT_STATUS_META } from '~/utils/studio'
+import { COVER_LABEL, PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
   projectId: string
@@ -43,7 +43,7 @@ const settingsSchema = z.object({
   targetWords: z.number('目标字数必须大于 0').positive('目标字数必须大于 0')
 })
 
-const genreItems = computed(() => PROJECT_GENRES.map(genre => ({ label: genre, value: genre })))
+const genreItems = computed(() => PROJECT_GENRES.map(genre => ({ label: PROJECT_GENRE_LABELS[genre], value: genre })))
 
 const statusItems = computed(() => (Object.entries(PROJECT_STATUS_META) as [ProjectStatus, { label: string }][])
   .map(([value, meta]) => ({ label: meta.label, value })))

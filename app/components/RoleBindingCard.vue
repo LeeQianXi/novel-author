@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { RoleBinding } from '~/types/studio'
 import { EMBEDDING_DIMENSIONS, EMBEDDING_ROLE } from '~/types/enums'
+import { ROLE_LABELS } from '~/utils/studio'
 
 const props = defineProps<{
   binding: RoleBinding
@@ -15,7 +16,7 @@ const isEmbedding = computed(() => props.binding.role === EMBEDDING_ROLE)
 
 <template>
   <UPageCard
-    :title="binding.role"
+    :title="ROLE_LABELS[binding.role]"
     :description="binding.output"
     :ui="{ header: 'w-full' }"
   >

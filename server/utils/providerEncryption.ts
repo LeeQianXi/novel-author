@@ -17,11 +17,15 @@ function encryptionKey() {
   if (!raw) {
     throw new Error(`${ENV_KEY} 未配置`)
   }
-  const key = Buffer.from(raw, 'base64')
-  if (key.length !== 32) {
-    throw new Error(`${ENV_KEY} 必须是 32 字节密钥的 Base64 编码`)
+  const base64Key = Buffer.from(raw, 'base64')
+  if (base64Key.length === 32) {
+    return base64Key
   }
-  return key
+  const rawKey = Buffer.from(raw, 'utf8')
+  if (rawKey.length === 32) {
+    return rawKey
+  }
+  throw new Error(`${ENV_KEY} 必须是 32 字节密钥（Base64 编码或 32 字符原始密钥）`)
 }
 
 export function encryptProviderApiKey(apiKey: string): EncryptedProviderCredential {

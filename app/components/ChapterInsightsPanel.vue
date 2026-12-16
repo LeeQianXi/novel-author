@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import type { ChapterContextLevel, SemanticColor } from '~/types/studio'
 import { useChapterInsightsQuery } from '~/composables/useStudioQueries'
+import {
+  CHAPTER_ASSERTION_STATE_LABELS,
+  CHAPTER_CONTEXT_LEVEL_META,
+  CHAPTER_ISSUE_SEVERITY_LABELS
+} from '~/utils/studio'
 
 const INSIGHT_TABS = ['context', 'assertions', 'issues'] as const
 type InsightTab = typeof INSIGHT_TABS[number]
@@ -27,15 +31,6 @@ const { data: insights } = insightsQuery
 const contextItems = computed(() => insights.value.contextItems)
 const assertions = computed(() => insights.value.assertions)
 const issues = computed(() => insights.value.issues)
-
-const levelColor: Record<ChapterContextLevel, SemanticColor> = {
-  L0: 'primary',
-  L1: 'info',
-  L2: 'info',
-  L3: 'neutral',
-  L4: 'warning',
-  摘要: 'neutral'
-}
 </script>
 
 <template>
@@ -55,11 +50,11 @@ const levelColor: Record<ChapterContextLevel, SemanticColor> = {
         >
           <div class="flex items-center gap-2">
             <UBadge
-              :color="levelColor[item.level]"
+              :color="CHAPTER_CONTEXT_LEVEL_META[item.level].color"
               variant="subtle"
               size="sm"
             >
-              {{ item.level }}
+              {{ CHAPTER_CONTEXT_LEVEL_META[item.level].label }}
             </UBadge>
             <span class="truncate text-sm font-medium text-highlighted">{{ item.title }}</span>
           </div>
@@ -89,7 +84,7 @@ const levelColor: Record<ChapterContextLevel, SemanticColor> = {
               variant="subtle"
               size="sm"
             >
-              {{ item.state }}
+              {{ CHAPTER_ASSERTION_STATE_LABELS[item.state] }}
             </UBadge>
             <span class="text-xs text-dimmed">{{ item.evidence }}</span>
           </div>
@@ -110,7 +105,7 @@ const levelColor: Record<ChapterContextLevel, SemanticColor> = {
               variant="subtle"
               size="sm"
             >
-              {{ item.severity }}
+              {{ CHAPTER_ISSUE_SEVERITY_LABELS[item.severity] }}
             </UBadge>
             <span class="text-sm font-medium text-highlighted">{{ item.title }}</span>
           </div>
