@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Project } from '~/types/studio'
-import { COVER_CLASS, PROJECT_STATUS_META } from '~/utils/studio'
+import { PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
   project: Project
@@ -32,11 +32,11 @@ const projectMenuItems = computed<DropdownMenuItem[]>(() => [
       :ui="{ base: 'h-auto items-center gap-2.5 px-2.5 py-2 text-left' }"
     >
       <template #leading>
-        <span
-          :class="['grid size-8 shrink-0 place-items-center rounded-md font-serif text-sm font-semibold text-highlighted', COVER_CLASS[project.cover]]"
-        >
-          {{ project.title.slice(0, 1) }}
-        </span>
+        <BookCover
+          :project="project"
+          size="sm"
+          compact
+        />
       </template>
       <span class="min-w-0 flex-1">
         <span class="block truncate text-sm font-medium text-highlighted">{{ project.title }}</span>

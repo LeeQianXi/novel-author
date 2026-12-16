@@ -60,6 +60,25 @@ export interface ChapterStats {
   volumes: ChapterVolumeCount[]
 }
 
+export interface ChapterNodeRelation {
+  nodeId: string
+  relation: string
+  note: string
+}
+
+export interface ChapterRelations {
+  chapterId: string
+  nodeRelations: ChapterNodeRelation[]
+  previousChapterIds: string[]
+}
+
+export interface ChapterPreviousCandidate {
+  id: string
+  title: string
+  volume: string
+  summary: string
+}
+
 export type NodeFieldType = 'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum' | 'json'
 
 export interface NodeTypeField {
@@ -216,6 +235,7 @@ export interface ChapterInsights {
 export interface StudioState {
   projects: Project[]
   chapters: Chapter[]
+  chapterRelations: ChapterRelations[]
   nodes: CanonNode[]
   nodeTypes: NodeType[]
   levels: Level[]

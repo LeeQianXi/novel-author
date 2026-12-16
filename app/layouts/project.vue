@@ -36,14 +36,14 @@ const novelList = computed(() => novelStore.list)
       </template>
 
       <template #footer>
-        <div class="w-full">
+        <div class="sidebar-footer">
           <NuxtLink
             to="/"
-            class="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-muted transition hover:bg-elevated hover:text-highlighted"
+            class="back-link"
           >
             <UIcon
               name="i-lucide-arrow-left"
-              class="size-3.5"
+              class="back-link__icon"
             />
             返回工作台
           </NuxtLink>
@@ -56,7 +56,7 @@ const novelList = computed(() => novelStore.list)
 
   <div
     v-else
-    class="grid min-h-dvh place-items-center bg-default px-6"
+    class="project-missing"
   >
     <UEmpty
       icon="i-lucide-book-x"
@@ -67,3 +67,40 @@ const novelList = computed(() => novelStore.list)
     />
   </div>
 </template>
+
+<style scoped>
+.sidebar-footer {
+  width: 100%;
+}
+
+.back-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.back-link:hover {
+  color: var(--ui-text-highlighted);
+  background-color: var(--ui-bg-elevated);
+}
+
+.back-link__icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.project-missing {
+  display: grid;
+  min-height: 100dvh;
+  padding: 0 1.5rem;
+  place-items: center;
+  background-color: var(--ui-bg);
+}
+</style>

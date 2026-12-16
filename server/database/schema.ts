@@ -134,3 +134,32 @@ export const node = pgTable('node', {
 
 export type Node = typeof node.$inferSelect
 export type NewNode = typeof node.$inferInsert
+
+export const chapterNodeRelation = pgTable('chapter_node_relation', {
+  chapterId: integer('chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
+  nodeId: integer('node_id').notNull().references(() => node.id, { onDelete: 'cascade' }),
+  relation: varchar('relation', { length: 100 }).notNull().default('关联'),
+  note: text('note').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  primaryKey({ columns: [table.chapterId, table.nodeId] }),
+  index('chapter_node_relation_node_id_idx').on(table.nodeId)
+])
+
+export type ChapterNodeRelation = typeof chapterNodeRelation.$inferSelect
+export type NewChapterNodeRelation = typeof chapterNodeRelation.$inferInsert
+
+export const chapterPrevious = pgTable('chapter_previous', {
+  chapterId: integer('chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
+  previousChapterId: integer('previous_chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  primaryKey({ columns: [table.chapterId, table.previousChapterId] }),
+  index('chapter_previous_previous_chapter_id_idx').on(table.previousChapterId),
+  check('chapter_previous_not_self', sql`${table.chapterId} <> ${table.previousChapterId}`)
+])
+
+export type ChapterPrevious = typeof chapterPrevious.$inferSelect
+export type NewChapterPrevious = typeof chapterPrevious.$inferInsert
+
+// 校验规则尚未实现，后续在这里补充 chapter_rule_relation。

@@ -235,37 +235,37 @@ useHead({
     </template>
 
     <template #body>
-      <div class="space-y-6">
-        <section class="border-b border-default pb-6">
-          <div class="max-w-4xl space-y-3">
-            <h2 class="font-serif text-2xl font-semibold text-highlighted">
+      <div class="page-stack">
+        <section class="page-intro">
+          <div class="page-intro__body">
+            <h2 class="page-intro__title">
               章节说明
             </h2>
-            <div class="space-y-3">
-              <p class="text-base leading-7 text-default">
-                章节按卷组织并按卷折叠。展开某卷后按页加载章节摘要，滚动到底部会自动加载下一页。
-              </p>
-              <p class="text-sm leading-6 text-muted">
-                章节列表不加载正文；点击章节标题进入写作页，页面会自动保存标题与正文。新建、移动、删除章节和同一卷内的顺序调整都保留在此页。
-              </p>
-            </div>
+            <p class="page-intro__lead">
+              章节按卷组织并按卷折叠。展开某卷后按页加载章节摘要，滚动到底部会自动加载下一页。
+            </p>
+            <p class="page-intro__hint">
+              章节列表不加载正文；点击章节标题进入写作页，页面会自动保存标题与正文。新建、移动、删除章节和同一卷内的顺序调整都保留在此页。
+            </p>
           </div>
         </section>
 
-        <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(240px,1fr)] lg:items-start">
+        <div class="page-columns">
           <section>
-            <h2 class="mb-3 font-serif text-lg font-semibold text-highlighted">
-              章节列表
-            </h2>
+            <div class="section-head">
+              <h2 class="section-title">
+                章节列表
+              </h2>
+            </div>
 
             <div
               v-if="volumeSummaries.length"
-              class="space-y-6"
+              class="volume-list"
             >
               <div
-                v-for="(item, index) in volumeSummaries"
+                v-for="item in volumeSummaries"
                 :key="item.volume.id"
-                :class="index > 0 ? 'border-t border-default pt-6' : ''"
+                class="volume-item"
               >
                 <ChapterVolumeSection
                   :project-id="projectId"
@@ -298,32 +298,35 @@ useHead({
             </UEmpty>
           </section>
 
-          <section class="space-y-3">
-            <h2 class="font-serif text-base font-semibold text-highlighted">
-              卷分布
-            </h2>
+          <section>
+            <div class="section-head">
+              <h2 class="section-title section-title--small">
+                卷分布
+              </h2>
+            </div>
             <div
               v-if="volumeSummaries.length"
-              class="space-y-3"
+              class="distribution-list"
             >
               <div
                 v-for="item in volumeSummaries"
                 :key="`distribution-${item.volume.id}`"
+                class="distribution-row"
               >
-                <div class="flex items-center justify-between gap-2 text-sm">
-                  <span class="text-default">{{ item.label }}</span>
-                  <span class="text-dimmed">{{ item.count }} 章 · {{ chapterPercent(item.count) }}%</span>
+                <div class="distribution-head">
+                  <span class="distribution-name">{{ item.label }}</span>
+                  <span class="distribution-meta">{{ item.count }} 章 · {{ chapterPercent(item.count) }}%</span>
                 </div>
                 <UProgress
                   :model-value="chapterPercent(item.count)"
                   size="xs"
-                  class="mt-1.5"
+                  class="distribution-progress"
                 />
               </div>
             </div>
             <p
               v-else
-              class="text-sm text-muted"
+              class="page-intro__hint"
             >
               暂无卷
             </p>
@@ -336,7 +339,7 @@ useHead({
         title="新建章节"
       >
         <template #body>
-          <div class="space-y-4">
+          <div class="modal-body">
             <UFormField
               label="所属卷"
               required
@@ -361,7 +364,7 @@ useHead({
           </div>
         </template>
         <template #footer>
-          <div class="flex w-full items-center justify-end gap-2">
+          <div class="modal-actions">
             <UButton
               color="neutral"
               variant="ghost"
@@ -386,9 +389,9 @@ useHead({
         <template #body>
           <div
             v-if="movingChapter"
-            class="space-y-4"
+            class="modal-body"
           >
-            <p class="text-sm leading-6 text-muted">
+            <p>
               将「{{ movingChapter.title }}」移动到：
             </p>
             <UFormField label="目标卷">
@@ -402,7 +405,7 @@ useHead({
           </div>
         </template>
         <template #footer>
-          <div class="flex w-full items-center justify-end gap-2">
+          <div class="modal-actions">
             <UButton
               color="neutral"
               variant="ghost"
@@ -426,15 +429,17 @@ useHead({
         title="删除章节"
       >
         <template #body>
-          <p
+          <div
             v-if="deletingChapter"
-            class="text-sm leading-6 text-muted"
+            class="modal-body"
           >
-            删除章节「{{ deletingChapter.title }}」后无法恢复。
-          </p>
+            <p>
+              删除章节「{{ deletingChapter.title }}」后无法恢复。
+            </p>
+          </div>
         </template>
         <template #footer>
-          <div class="flex w-full items-center justify-end gap-2">
+          <div class="modal-actions">
             <UButton
               color="neutral"
               variant="ghost"

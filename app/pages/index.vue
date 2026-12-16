@@ -135,7 +135,7 @@ async function createProject() {
     </UContainer>
     <UPageBody>
       <UContainer>
-        <UPageGrid>
+        <div class="metric-grid">
           <MetricCard
             v-for="stat in stats"
             :key="stat.label"
@@ -143,7 +143,7 @@ async function createProject() {
             :value="stat.value"
             :icon="stat.icon"
           />
-        </UPageGrid>
+        </div>
 
         <div class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section>

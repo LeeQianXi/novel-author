@@ -1225,5 +1225,5 @@ export function createStudioSeed(): StudioState {
     }
   }
 
-  return { projects, chapters, nodes, nodeTypes, levels, approvals, tasks, providers, models, roleBindings }
+  return { projects, chapters, chapterRelations: [], nodes, nodeTypes, levels, approvals, tasks, providers, models, roleBindings }
 }

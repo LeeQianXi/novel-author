@@ -18,6 +18,10 @@ export default defineNuxtConfig({
 
   ui: {
     eslint: {
+      // 放行页面与组件内的语义化 BEM 类，原子类仍按 Tailwind 注册表校验。
+      ignore: [
+        '^(?:app-brand|approval-|aside-|back-link|book-cover|card-|detail-|distribution-|editor|empty-state|level-card|log-table|metric|modal-|nav-|node-|overview|page-|project-|section-|settings-|sidebar-|tab-|task-|volume-)'
+      ],
       rules: {
         'no-unknown-classes': 'error',
         'no-conflicting-classes': 'error',

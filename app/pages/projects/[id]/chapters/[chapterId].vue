@@ -40,13 +40,13 @@ const saveStatus = ref<'saved' | 'pending' | 'saving' | 'error'>('saved')
 const saveStatusMeta = computed(() => {
   switch (saveStatus.value) {
     case 'pending':
-      return { label: '待保存', dot: 'bg-info' }
+      return { label: '待保存', tone: 'pending' }
     case 'saving':
-      return { label: '保存中…', dot: 'bg-info' }
+      return { label: '保存中…', tone: 'saving' }
     case 'error':
-      return { label: '保存失败', dot: 'bg-error' }
+      return { label: '保存失败', tone: 'error' }
     default:
-      return { label: '已保存', dot: 'bg-success' }
+      return { label: '已保存', tone: 'saved' }
   }
 })
 
@@ -61,6 +61,7 @@ async function saveChapter(id: string) {
       method: 'PATCH',
       body: {
         title: target.title,
+        summary: target.summary,
         content: target.content
       }
     })
@@ -140,6 +141,17 @@ const content = computed({
   }
 })
 
+const summary = computed({
+  get: () => chapter.value?.summary ?? '',
+  set: (value: string) => {
+    if (!chapter.value) {
+      return
+    }
+    updateChapterInCache(chapter.value.id, { summary: value, updatedAt: '刚刚' })
+    scheduleChapterSave(chapter.value.id)
+  }
+})
+
 function updateChapterInCache(id: string, patch: Partial<Chapter>) {
   queryCache.setQueryData<Chapter | undefined>(queryKeys.chapter(id), (current) => {
     return current ? { ...current, ...patch } : current
@@ -181,7 +193,7 @@ function generate() {
   <UDashboardPanel
     v-if="project"
     id="editor-panel"
-    :ui="{ body: 'p-0 sm:p-0' }"
+    :ui="{ body: 'editor-panel__body' }"
   >
     <template #header>
       <UDashboardNavbar title="章节写作">
@@ -197,32 +209,17 @@ function generate() {
           />
         </template>
         <template #right>
-          <UBadge
+          <UButton
+            icon="i-lucide-layers"
             color="neutral"
-            variant="subtle"
+            variant="ghost"
             size="sm"
-            class="hidden md:inline-flex"
+            aria-label="关联与校验"
+            class="editor__context-button"
+            @click="contextOpen = true"
           >
-            演示数据
-          </UBadge>
-          <UButton
-            icon="i-lucide-layers"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            label="上下文 / 校验"
-            class="hidden sm:inline-flex xl:hidden"
-            @click="contextOpen = true"
-          />
-          <UButton
-            icon="i-lucide-layers"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            aria-label="上下文与校验"
-            class="sm:hidden xl:hidden"
-            @click="contextOpen = true"
-          />
+            <span class="editor__context-label">关联 / 校验</span>
+          </UButton>
           <UButton
             icon="i-lucide-send"
             size="sm"
@@ -235,14 +232,14 @@ function generate() {
     </template>
 
     <template #body>
-      <div class="flex h-[calc(100dvh-3.5rem)] min-h-0 flex-col">
-        <div class="flex min-h-0 flex-1">
-          <section class="relative min-w-0 flex-1 overflow-y-auto">
+      <div class="editor">
+        <div class="editor__main">
+          <section class="editor__canvas">
             <div
               v-if="chapter"
-              class="mx-auto max-w-3xl px-6 pb-16 pt-10 sm:px-10 lg:pt-14"
+              class="editor__sheet"
             >
-              <div class="flex flex-wrap items-center gap-2 text-[11px] tracking-[0.18em] text-dimmed">
+              <div class="editor__meta">
                 <span>{{ volumeLabel(chapter.volume) }}</span>
                 <ChapterStatusBadge :status="chapter.status" />
               </div>
@@ -252,10 +249,22 @@ function generate() {
                 variant="none"
                 size="xl"
                 placeholder="章节标题"
-                :ui="{ base: 'px-0 font-serif text-2xl font-semibold text-highlighted sm:text-3xl' }"
+                class="editor__title"
+                :ui="{ base: 'editor-title-input' }"
               />
 
-              <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-default pb-4 text-xs text-dimmed">
+              <UTextarea
+                v-model="summary"
+                variant="none"
+                :rows="2"
+                autoresize
+                :maxrows="5"
+                placeholder="填写章节摘要……"
+                class="editor__summary"
+                :ui="{ base: 'editor-summary-input' }"
+              />
+
+              <div class="editor__stats">
                 <span>{{ countWords(chapter.content) }} 字</span>
                 <span>最后编辑 {{ chapter.updatedAt }}</span>
               </div>
@@ -267,14 +276,14 @@ function generate() {
                 autoresize
                 :maxrows="200"
                 placeholder="从这里开始写下第一句……"
-                :ui="{ base: 'px-0 py-6 font-serif text-base leading-8 text-default sm:text-[17px]' }"
-                class="w-full"
+                class="editor__content"
+                :ui="{ base: 'editor-textarea' }"
               />
             </div>
 
             <div
               v-else
-              class="grid h-full place-items-center px-6 text-center"
+              class="editor__empty"
             >
               <UEmpty
                 icon="i-lucide-file-x"
@@ -292,41 +301,40 @@ function generate() {
             </div>
           </section>
 
-          <aside class="hidden w-80 shrink-0 overflow-y-auto border-l border-default xl:block">
-            <div class="p-4">
-              <div class="mb-3 flex items-center justify-between">
-                <p class="text-sm font-semibold text-highlighted">
-                  上下文与校验
+          <aside
+            v-if="chapter"
+            class="editor__aside"
+          >
+            <div class="editor__aside-inner">
+              <div class="editor__aside-head">
+                <p class="editor__aside-title">
+                  关联与校验
                 </p>
-                <UBadge
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                >
-                  演示
-                </UBadge>
               </div>
-              <ChapterInsightsPanel />
+              <ChapterRelationsPanel
+                :chapter-id="chapterId"
+                :project-id="projectId"
+              />
             </div>
           </aside>
         </div>
 
-        <div class="flex h-10 shrink-0 items-center justify-between gap-3 border-t border-default px-3 text-[11px] text-dimmed sm:px-4">
-          <div class="flex min-w-0 items-center gap-3">
+        <footer class="editor__statusbar">
+          <div class="editor__context">
             <span
               v-if="project"
-              class="hidden truncate sm:inline"
+              class="editor__project"
             >{{ project.title }}</span>
             <span
               v-if="chapter"
-              class="truncate"
+              class="editor__volume"
             >{{ volumeLabel(chapter.volume) }}</span>
           </div>
-          <div class="flex shrink-0 items-center gap-3">
-            <span class="hidden items-center gap-1.5 sm:flex">
+          <div class="editor__actions">
+            <span class="editor__save">
               <span
-                class="size-1.5 rounded-full"
-                :class="saveStatusMeta.dot"
+                class="editor__save-dot"
+                :class="`editor__save-dot--${saveStatusMeta.tone}`"
               />
               {{ saveStatusMeta.label }}
             </span>
@@ -340,17 +348,291 @@ function generate() {
               @click="generate"
             />
           </div>
-        </div>
+        </footer>
 
         <USlideover
           v-model:open="contextOpen"
-          title="上下文与校验"
+          title="关联与校验"
         >
           <template #body>
-            <ChapterInsightsPanel />
+            <ChapterRelationsPanel
+              v-if="chapter"
+              :chapter-id="chapterId"
+              :project-id="projectId"
+            />
           </template>
         </USlideover>
       </div>
     </template>
   </UDashboardPanel>
 </template>
+
+<style scoped>
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 3.5rem);
+  min-height: 0;
+}
+
+.editor__main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor__canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background-color: var(--editor-paper);
+}
+
+.editor__sheet {
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 3.25rem 2rem 4rem;
+}
+
+@media (min-width: 640px) {
+  .editor__sheet {
+    padding: 3.5rem 3rem 4.5rem;
+  }
+}
+
+.editor__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.16em;
+  color: var(--ui-text-dimmed);
+}
+
+.editor__title {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+:deep(.editor-title-input) {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-family: var(--font-serif);
+  font-size: 1.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ui-text-highlighted);
+}
+
+@media (min-width: 640px) {
+  :deep(.editor-title-input) {
+    font-size: 2.15rem;
+  }
+}
+
+:deep(.editor-title-input::placeholder) {
+  color: var(--ui-text-dimmed);
+}
+
+.editor__summary {
+  width: 100%;
+}
+
+:deep(.editor-summary-input) {
+  width: 100%;
+  padding: 0.75rem 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  font-size: 0.9rem;
+  line-height: 1.75;
+  color: var(--ui-text-muted);
+}
+
+:deep(.editor-summary-input::placeholder) {
+  color: var(--ui-text-dimmed);
+}
+
+.editor__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--ui-border-muted);
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+.editor__content {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+:deep(.editor-textarea) {
+  width: 100%;
+  padding: 1.25rem 0 2rem;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  line-height: 2;
+  letter-spacing: 0.01em;
+  color: var(--ui-text);
+}
+
+:deep(.editor-textarea::placeholder) {
+  color: var(--ui-text-dimmed);
+}
+
+.editor__empty {
+  display: grid;
+  height: 100%;
+  padding: 1.5rem;
+  place-items: center;
+  text-align: center;
+}
+
+.editor__aside {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .editor__aside {
+    display: block;
+    flex-shrink: 0;
+    width: 20rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--ui-border);
+    background-color: var(--ui-bg);
+  }
+}
+
+.editor__aside-inner {
+  padding: 1rem;
+}
+
+.editor__aside-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.editor__aside-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+
+.editor__statusbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  height: 2.5rem;
+  padding: 0 0.75rem;
+  border-top: 1px solid var(--ui-border);
+  background-color: var(--ui-bg-muted);
+  font-size: 0.7rem;
+  color: var(--ui-text-dimmed);
+}
+
+@media (min-width: 640px) {
+  .editor__statusbar {
+    padding: 0 1rem;
+  }
+}
+
+.editor__context {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.editor__project {
+  display: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .editor__project {
+    display: inline;
+  }
+}
+
+.editor__volume {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor__actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.editor__save {
+  display: none;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+@media (min-width: 640px) {
+  .editor__save {
+    display: inline-flex;
+  }
+}
+
+.editor__save-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background-color: var(--ui-success);
+}
+
+.editor__save-dot--pending,
+.editor__save-dot--saving {
+  background-color: var(--ui-info);
+}
+
+.editor__save-dot--error {
+  background-color: var(--ui-error);
+}
+
+.editor__context-button {
+  display: inline-flex;
+}
+
+@media (min-width: 1280px) {
+  .editor__context-button {
+    display: none;
+  }
+}
+
+.editor__context-label {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .editor__context-label {
+    display: inline;
+  }
+}
+</style>

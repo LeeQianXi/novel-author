@@ -144,8 +144,8 @@ function newTaskPlaceholder() {
       </UDashboardNavbar>
     </template>
     <template #body>
-      <div class="space-y-6">
-        <UPageGrid>
+      <div class="page-stack">
+        <div class="metric-grid">
           <MetricCard
             v-for="stat in stats"
             :key="stat.label"
@@ -153,9 +153,9 @@ function newTaskPlaceholder() {
             :value="stat.value"
             :icon="stat.icon"
           />
-        </UPageGrid>
+        </div>
 
-        <div>
+        <div class="task-tabs">
           <UTabs
             v-model="activeTab"
             :items="tabs"
@@ -164,31 +164,30 @@ function newTaskPlaceholder() {
             :ui="{ list: 'w-full' }"
           >
             <template #board>
-              <div class="grid gap-4 pt-2 md:grid-cols-2 xl:grid-cols-4">
+              <div class="task-board">
                 <section
                   v-for="column in columns"
                   :key="column.status"
-                  class="rounded-2xl border border-default bg-elevated/20"
+                  class="task-column"
+                  :class="`task-column--${column.status}`"
                 >
-                  <div class="flex items-center justify-between border-b border-default px-3 py-3">
-                    <div class="flex items-center gap-2">
-                      <UBadge
-                        :color="column.meta.color"
-                        variant="subtle"
-                        size="sm"
-                      >
-                        {{ column.meta.label }}
-                      </UBadge>
-                    </div>
-                    <span class="text-xs text-dimmed">
+                  <header class="task-column__head">
+                    <UBadge
+                      :color="column.meta.color"
+                      variant="subtle"
+                      size="sm"
+                    >
+                      {{ column.meta.label }}
+                    </UBadge>
+                    <span class="task-column__count">
                       {{ tasks.filter(task => task.status === column.status).length }}
                     </span>
-                  </div>
+                  </header>
 
-                  <div class="p-3">
+                  <div class="task-column__body">
                     <div
                       v-if="tasks.some(task => task.status === column.status)"
-                      class="space-y-3"
+                      class="task-column__stack"
                     >
                       <TaskCard
                         v-for="task in tasks.filter(task => task.status === column.status)"
@@ -198,7 +197,7 @@ function newTaskPlaceholder() {
                     </div>
                     <p
                       v-else
-                      class="rounded-lg border border-dashed border-default px-3 py-6 text-center text-xs text-dimmed"
+                      class="task-column__empty"
                     >
                       暂无任务
                     </p>
@@ -208,10 +207,10 @@ function newTaskPlaceholder() {
             </template>
 
             <template #approvals>
-              <div class="pt-2">
+              <div class="tab-panel">
                 <div
                   v-if="orderedApprovals.length"
-                  class="space-y-4"
+                  class="approval-stack"
                 >
                   <ApprovalCard
                     v-for="item in orderedApprovals"
@@ -223,15 +222,15 @@ function newTaskPlaceholder() {
 
                 <div
                   v-if="!orderedApprovals.length"
-                  class="rounded-2xl border border-dashed border-default px-6 py-14 text-center"
+                  class="empty-state"
                 >
-                  <div class="mx-auto grid size-11 place-items-center rounded-full bg-primary/10 text-primary">
+                  <div class="empty-state__icon">
                     <UIcon
                       name="i-lucide-check-check"
-                      class="size-5"
+                      class="task-empty__icon"
                     />
                   </div>
-                  <p class="mt-3 text-sm font-medium text-highlighted">
+                  <p class="empty-state__title">
                     审批队列为空
                   </p>
                 </div>
@@ -239,53 +238,52 @@ function newTaskPlaceholder() {
             </template>
 
             <template #calls>
-              <div class="pt-2">
-                <div class="overflow-x-auto rounded-2xl border border-default">
-                  <table class="w-full min-w-[680px] text-left text-sm">
-                    <thead class="border-b border-default bg-elevated/40 text-xs text-dimmed">
+              <div class="tab-panel">
+                <div class="log-table-wrap">
+                  <table class="log-table">
+                    <thead>
                       <tr>
-                        <th class="px-4 py-3 font-medium">
+                        <th>
                           时间
                         </th>
-                        <th class="px-4 py-3 font-medium">
+                        <th>
                           任务
                         </th>
-                        <th class="px-4 py-3 font-medium">
+                        <th>
                           角色 / 模型
                         </th>
-                        <th class="px-4 py-3 font-medium">
+                        <th>
                           Token（入 / 出）
                         </th>
-                        <th class="px-4 py-3 font-medium">
+                        <th>
                           耗时
                         </th>
-                        <th class="px-4 py-3 font-medium">
+                        <th>
                           状态
                         </th>
                       </tr>
                     </thead>
-                    <tbody class="divide-y divide-default">
+                    <tbody>
                       <tr
                         v-for="log in logs"
                         :key="log.id"
-                        class="transition hover:bg-elevated/40"
                       >
-                        <td class="whitespace-nowrap px-4 py-3 text-xs text-dimmed">
+                        <td class="log-table__time">
                           {{ log.time }}
                         </td>
-                        <td class="px-4 py-3 text-default">
+                        <td class="log-table__task">
                           {{ log.task }}
                         </td>
-                        <td class="whitespace-nowrap px-4 py-3 text-xs text-muted">
+                        <td class="log-table__meta">
                           {{ log.role }} · {{ log.model }}
                         </td>
-                        <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted">
+                        <td class="log-table__mono">
                           {{ log.tokens }}
                         </td>
-                        <td class="whitespace-nowrap px-4 py-3 text-xs text-muted">
+                        <td class="log-table__meta">
                           {{ log.latency }}
                         </td>
-                        <td class="px-4 py-3">
+                        <td>
                           <UBadge
                             :color="log.success ? 'success' : 'error'"
                             variant="subtle"
@@ -298,7 +296,7 @@ function newTaskPlaceholder() {
                       <tr v-if="!logs.length">
                         <td
                           colspan="6"
-                          class="px-4 py-10 text-center text-sm text-dimmed"
+                          class="log-table__empty"
                         >
                           暂无
                         </td>
@@ -314,3 +312,164 @@ function newTaskPlaceholder() {
     </template>
   </UDashboardPanel>
 </template>
+
+<style scoped>
+.task-board {
+  display: grid;
+  gap: 1rem;
+  padding-top: 0.75rem;
+}
+
+@media (min-width: 768px) {
+  .task-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .task-board {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.task-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 14rem;
+  overflow: hidden;
+  border: 1px solid var(--ui-border-muted);
+  border-top: 2px solid var(--ui-border-accented);
+  border-radius: 0.75rem;
+  background-color: var(--ui-bg-muted);
+}
+
+.task-column--running {
+  border-top-color: var(--ui-info);
+}
+
+.task-column--blocked {
+  border-top-color: var(--ui-warning);
+}
+
+.task-column--done {
+  border-top-color: var(--ui-success);
+}
+
+.task-column__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+
+.task-column__count {
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-column__body {
+  padding: 0.75rem;
+}
+
+.task-column__stack {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.task-column__empty {
+  padding: 1.5rem 0.75rem;
+  border: 1px dashed var(--ui-border);
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+  text-align: center;
+}
+
+.tab-panel {
+  padding-top: 0.75rem;
+}
+
+.approval-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.task-empty__icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.log-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.75rem;
+  background-color: var(--ui-bg-elevated);
+}
+
+.log-table {
+  width: 100%;
+  min-width: 42rem;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.85rem;
+}
+
+.log-table thead {
+  border-bottom: 1px solid var(--ui-border);
+  background-color: var(--ui-bg-muted);
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+}
+
+.log-table th {
+  padding: 0.75rem 1rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.log-table td {
+  padding: 0.75rem 1rem;
+  color: var(--ui-text);
+}
+
+.log-table tbody tr + tr {
+  border-top: 1px solid var(--ui-border-muted);
+}
+
+.log-table tbody tr {
+  transition: background-color 0.16s ease;
+}
+
+.log-table tbody tr:hover {
+  background-color: var(--ui-bg-muted);
+}
+
+.log-table__time,
+.log-table__meta,
+.log-table__mono {
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+}
+
+.log-table__meta {
+  color: var(--ui-text-muted);
+}
+
+.log-table__mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-table__empty {
+  padding-top: 2.5rem;
+  padding-bottom: 2.5rem;
+  font-size: 0.85rem;
+  color: var(--ui-text-dimmed);
+  text-align: center;
+}
+</style>

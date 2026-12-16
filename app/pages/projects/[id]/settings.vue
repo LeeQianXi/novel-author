@@ -47,26 +47,24 @@ useHead({
     </template>
 
     <template #body>
-      <div class="space-y-8">
-        <section class="border-b border-default pb-6">
-          <div class="max-w-4xl space-y-3">
-            <h2 class="font-serif text-2xl font-semibold text-highlighted">
+      <div class="page-stack">
+        <section class="page-intro">
+          <div class="page-intro__body">
+            <h2 class="page-intro__title">
               设置说明
             </h2>
-            <div class="space-y-3">
-              <p class="text-base leading-7 text-default">
-                这里展示作品当前的完整设置。点击「编辑设置」可以修改基本信息、写作目标和封面；卷在下方单独管理。
-              </p>
-              <p class="text-sm leading-6 text-muted">
-                修改后会同步到工作台、项目概览和侧边栏；卷序号按顺序自动生成，重命名卷会同步章节，已有章节的卷需先迁移章节才能删除。
-              </p>
-            </div>
+            <p class="page-intro__lead">
+              这里展示作品当前的完整设置。点击「编辑设置」可以修改基本信息、写作目标和封面；卷在下方单独管理。
+            </p>
+            <p class="page-intro__hint">
+              修改后会同步到工作台、项目概览和侧边栏；卷序号按顺序自动生成，重命名卷会同步章节，已有章节的卷需先迁移章节才能删除。
+            </p>
           </div>
         </section>
 
-        <section class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <h2 class="font-serif text-xl font-semibold text-highlighted">
+        <section>
+          <div class="section-head">
+            <h2 class="section-title settings-detail__title">
               作品详情
             </h2>
             <UButton
@@ -76,29 +74,29 @@ useHead({
             />
           </div>
 
-          <div class="grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(260px,1fr)] lg:items-start">
-            <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-              <div>
-                <dt class="text-xs text-dimmed">
+          <div class="settings-detail">
+            <dl class="detail-grid">
+              <div class="detail-item">
+                <dt class="detail-term">
                   作品名称
                 </dt>
-                <dd class="mt-1 wrap-break-word text-sm text-highlighted">
+                <dd class="detail-value detail-value--strong">
                   {{ project.title }}
                 </dd>
               </div>
-              <div>
-                <dt class="text-xs text-dimmed">
+              <div class="detail-item">
+                <dt class="detail-term">
                   类型
                 </dt>
-                <dd class="mt-1 text-sm text-default">
+                <dd class="detail-value">
                   {{ project.genre }}
                 </dd>
               </div>
-              <div>
-                <dt class="text-xs text-dimmed">
+              <div class="detail-item">
+                <dt class="detail-term">
                   状态
                 </dt>
-                <dd class="mt-1">
+                <dd class="detail-badge">
                   <UBadge
                     :color="PROJECT_STATUS_META[project.status].color"
                     variant="subtle"
@@ -108,48 +106,41 @@ useHead({
                   </UBadge>
                 </dd>
               </div>
-              <div>
-                <dt class="text-xs text-dimmed">
+              <div class="detail-item">
+                <dt class="detail-term">
                   目标字数
                 </dt>
-                <dd class="mt-1 text-sm text-default">
+                <dd class="detail-value">
                   {{ formatWordCount(project.targetWords) }}
                 </dd>
               </div>
-              <div>
-                <dt class="text-xs text-dimmed">
+              <div class="detail-item">
+                <dt class="detail-term">
                   封面色
                 </dt>
-                <dd class="mt-1 flex items-center gap-2 text-sm text-default">
-                  <span :class="['size-4 shrink-0 rounded', COVER_CLASS[project.cover]]" />
+                <dd class="detail-cover">
+                  <span
+                    class="detail-swatch"
+                    :class="COVER_CLASS[project.cover]"
+                  />
                   {{ COVER_LABEL[project.cover] }}
                 </dd>
               </div>
-              <div class="sm:col-span-2">
-                <dt class="text-xs text-dimmed">
+              <div class="detail-item detail-item--wide">
+                <dt class="detail-term">
                   一句话简介
                 </dt>
-                <dd class="mt-1 whitespace-pre-line text-sm leading-6 text-default">
+                <dd class="detail-value detail-value--preline">
                   {{ project.premise || '—' }}
                 </dd>
               </div>
             </dl>
 
-            <div :class="['flex h-40 flex-col justify-between rounded-xl p-4', COVER_CLASS[project.cover]]">
-              <div class="flex items-start justify-between gap-2">
-                <UBadge
-                  :color="PROJECT_STATUS_META[project.status].color"
-                  variant="solid"
-                  size="sm"
-                >
-                  {{ PROJECT_STATUS_META[project.status].label }}
-                </UBadge>
-                <span class="text-xs font-medium tracking-wide text-default/70">{{ project.genre }}</span>
-              </div>
-              <p class="break-words font-serif text-xl font-semibold tracking-wide text-highlighted">
-                {{ project.title }}
-              </p>
-            </div>
+            <BookCover
+              :project="project"
+              size="lg"
+              class="settings-cover"
+            />
           </div>
         </section>
 
@@ -168,3 +159,79 @@ useHead({
     </template>
   </UDashboardPanel>
 </template>
+
+<style scoped>
+.settings-detail__title {
+  font-size: 1.25rem;
+}
+
+.settings-detail {
+  display: grid;
+  gap: 2rem;
+}
+
+@media (min-width: 1024px) {
+  .settings-detail {
+    grid-template-columns: minmax(0, 3fr) minmax(16rem, 1fr);
+    align-items: start;
+  }
+}
+
+.detail-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+}
+
+@media (min-width: 640px) {
+  .detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.detail-item--wide {
+  grid-column: 1 / -1;
+}
+
+.detail-term {
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+}
+
+.detail-value,
+.detail-badge,
+.detail-cover {
+  margin-top: 0.3rem;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  color: var(--ui-text);
+}
+
+.detail-value--strong {
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+  overflow-wrap: anywhere;
+}
+
+.detail-value--preline {
+  white-space: pre-line;
+}
+
+.detail-cover {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.detail-swatch {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 0.3rem;
+}
+
+.settings-cover {
+  width: 10.5rem;
+  max-width: 100%;
+  justify-self: start;
+}
+</style>

@@ -43,10 +43,10 @@ useHead({
     <template #header>
       <UDashboardNavbar :title="nodeType.name">
         <template #title>
-          <span class="flex items-center gap-2">
+          <span class="node-type-title">
             <UIcon
               :name="nodeType.icon"
-              class="size-5"
+              class="node-type-title__icon"
             />
             <span>{{ nodeType.name }}</span>
           </span>
@@ -54,25 +54,27 @@ useHead({
       </UDashboardNavbar>
     </template>
     <template #body>
-      <p
-        v-if="nodeType.description"
-        class="max-w-2xl text-sm leading-6 text-muted"
-      >
-        {{ nodeType.description }}
-      </p>
-      <NodeCollection
-        :project-id="projectId"
-        :type-id="nodeType.id"
-        :nodes="nodes"
-        :node-types="nodeTypes"
-        :levels="levels"
-      />
+      <div class="page-stack">
+        <p
+          v-if="nodeType.description"
+          class="page-lead"
+        >
+          {{ nodeType.description }}
+        </p>
+        <NodeCollection
+          :project-id="projectId"
+          :type-id="nodeType.id"
+          :nodes="nodes"
+          :node-types="nodeTypes"
+          :levels="levels"
+        />
+      </div>
     </template>
   </UDashboardPanel>
 
   <UEmpty
     v-else
-    class="min-h-[60vh]"
+    class="node-type-missing"
     icon="i-lucide-shapes"
     title="找不到这个节点类型"
     variant="naked"
@@ -80,3 +82,20 @@ useHead({
     :actions="[{ label: '返回节点', icon: 'i-lucide-arrow-left', to: `/projects/${projectId}/nodes` }]"
   />
 </template>
+
+<style scoped>
+.node-type-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.node-type-title__icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.node-type-missing {
+  min-height: 60vh;
+}
+</style>

@@ -167,28 +167,28 @@ useHead({
     </template>
 
     <template #body>
-      <div class="space-y-6">
-        <section class="border-b border-default pb-6">
-          <div class="max-w-4xl space-y-3">
-            <h2 class="font-serif text-2xl font-semibold text-highlighted">
+      <div class="page-stack">
+        <section class="page-intro">
+          <div class="page-intro__body">
+            <h2 class="page-intro__title">
               层级说明
             </h2>
-            <div class="space-y-3">
-              <p class="text-base leading-7 text-default">
-                层级用于给节点分层。<code>level</code> 是实际层级值，决定排序和显示标签；<code>L0</code> 只是按 level 生成的标签，名称与说明用于识别层级。
-              </p>
-              <p class="text-sm leading-6 text-muted">
-                节点上会显示 L 前缀标签和层级名称；修改 level 会改变排序与显示。迁移节点会把该层级下的全部节点移到目标层级。
-              </p>
-            </div>
+            <p class="page-intro__lead">
+              层级用于给节点分层。<code>level</code> 是实际层级值，决定排序和显示标签；<code>L0</code> 只是按 level 生成的标签，名称与说明用于识别层级。
+            </p>
+            <p class="page-intro__hint">
+              节点上会显示 L 前缀标签和层级名称；修改 level 会改变排序与显示。迁移节点会把该层级下的全部节点移到目标层级。
+            </p>
           </div>
         </section>
 
-        <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(240px,1fr)] lg:items-start">
+        <div class="page-columns">
           <section>
-            <h2 class="mb-3 font-serif text-lg font-semibold text-highlighted">
-              层级列表
-            </h2>
+            <div class="section-head">
+              <h2 class="section-title">
+                层级列表
+              </h2>
+            </div>
             <UPageColumns v-if="levels.length">
               <LevelCard
                 v-for="level in levels"
@@ -218,35 +218,38 @@ useHead({
             </UEmpty>
           </section>
 
-          <section class="space-y-3">
-            <h2 class="font-serif text-base font-semibold text-highlighted">
-              节点分布
-            </h2>
+          <section>
+            <div class="section-head">
+              <h2 class="section-title section-title--small">
+                节点分布
+              </h2>
+            </div>
             <div
               v-if="levels.length"
-              class="space-y-3"
+              class="distribution-list"
             >
               <div
                 v-for="level in levels"
                 :key="level.id"
+                class="distribution-row"
               >
-                <div class="flex items-center justify-between gap-2 text-sm">
-                  <span class="text-default">
+                <div class="distribution-head">
+                  <span class="distribution-name">
                     {{ level.name }}
-                    <span class="text-dimmed">L{{ level.level }}</span>
+                    <span class="distribution-code">L{{ level.level }}</span>
                   </span>
-                  <span class="text-dimmed">{{ levelNodeCount(level.id) }} 个节点 · {{ nodePercent(level.id) }}%</span>
+                  <span class="distribution-meta">{{ levelNodeCount(level.id) }} 个节点 · {{ nodePercent(level.id) }}%</span>
                 </div>
                 <UProgress
                   :model-value="nodePercent(level.id)"
                   size="xs"
-                  class="mt-1.5"
+                  class="distribution-progress"
                 />
               </div>
             </div>
             <p
               v-else
-              class="text-sm text-muted"
+              class="page-intro__hint"
             >
               暂无层级
             </p>
@@ -268,9 +271,9 @@ useHead({
         <template #body>
           <div
             v-if="migratingLevel"
-            class="space-y-4"
+            class="modal-body"
           >
-            <p class="text-sm leading-6 text-muted">
+            <p>
               将「{{ migratingLevel.name }}」下的 {{ levelNodeCount(migratingLevel.id) }} 个节点迁移到：
             </p>
             <UFormField label="目标层级">
@@ -284,7 +287,7 @@ useHead({
           </div>
         </template>
         <template #footer>
-          <div class="flex w-full items-center justify-end gap-2">
+          <div class="modal-actions">
             <UButton
               color="neutral"
               variant="ghost"
@@ -308,9 +311,9 @@ useHead({
         <template #body>
           <div
             v-if="removingLevel"
-            class="space-y-4"
+            class="modal-body"
           >
-            <p class="text-sm leading-6 text-muted">
+            <p>
               删除「{{ removingLevel.name }}」后，该层级下的 {{ removingNodeCount }} 个节点也会一并删除，且不可恢复。
             </p>
             <UFormField :label="`请输入「${removingLevel.name}」以确认`">
@@ -323,7 +326,7 @@ useHead({
           </div>
         </template>
         <template #footer>
-          <div class="flex w-full items-center justify-end gap-2">
+          <div class="modal-actions">
             <UButton
               color="neutral"
               variant="ghost"

@@ -67,28 +67,28 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
       </UDashboardNavbar>
     </template>
     <template #body>
-      <div class="space-y-6">
-        <section class="border-b border-default pb-6">
-          <div class="max-w-4xl space-y-3">
-            <h2 class="font-serif text-2xl font-semibold text-highlighted">
+      <div class="page-stack">
+        <section class="page-intro">
+          <div class="page-intro__body">
+            <h2 class="page-intro__title">
               节点类型说明
             </h2>
-            <div class="space-y-3">
-              <p class="text-base leading-7 text-default">
-                节点类型用于定义节点有哪些字段。<code>type</code> 是类型的稳定标识，名称、图标和颜色用于识别类型；字段定义决定节点在新建与编辑时填写哪些内容。
-              </p>
-              <p class="text-sm leading-6 text-muted">
-                修改字段定义会影响该类型节点的录入与展示；类型下仍有节点时不能移除类型。
-              </p>
-            </div>
+            <p class="page-intro__lead">
+              节点类型用于定义节点有哪些字段。<code>type</code> 是类型的稳定标识，名称、图标和颜色用于识别类型；字段定义决定节点在新建与编辑时填写哪些内容。
+            </p>
+            <p class="page-intro__hint">
+              修改字段定义会影响该类型节点的录入与展示；类型下仍有节点时不能移除类型。
+            </p>
           </div>
         </section>
 
-        <div class="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(240px,1fr)] lg:items-start">
+        <div class="page-columns">
           <section>
-            <h2 class="mb-3 font-serif text-lg font-semibold text-highlighted">
-              类型列表
-            </h2>
+            <div class="section-head">
+              <h2 class="section-title">
+                类型列表
+              </h2>
+            </div>
             <UPageColumns v-if="nodeTypes.length">
               <NodeTypeCard
                 v-for="type in nodeTypes"
@@ -115,35 +115,38 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
             </UEmpty>
           </section>
 
-          <section class="space-y-3">
-            <h2 class="font-serif text-base font-semibold text-highlighted">
-              节点分布
-            </h2>
+          <section>
+            <div class="section-head">
+              <h2 class="section-title section-title--small">
+                节点分布
+              </h2>
+            </div>
             <div
               v-if="nodeTypes.length"
-              class="space-y-3"
+              class="distribution-list"
             >
               <div
                 v-for="type in nodeTypes"
                 :key="type.id"
+                class="distribution-row"
               >
-                <div class="flex items-center justify-between gap-2 text-sm">
-                  <span class="text-default">
+                <div class="distribution-head">
+                  <span class="distribution-name">
                     {{ type.name }}
-                    <span class="text-dimmed">{{ type.type }}</span>
+                    <span class="distribution-code">{{ type.type }}</span>
                   </span>
-                  <span class="text-dimmed">{{ nodeCount(type.id) }} 个节点 · {{ nodePercent(type.id) }}%</span>
+                  <span class="distribution-meta">{{ nodeCount(type.id) }} 个节点 · {{ nodePercent(type.id) }}%</span>
                 </div>
                 <UProgress
                   :model-value="nodePercent(type.id)"
                   size="xs"
-                  class="mt-1.5"
+                  class="distribution-progress"
                 />
               </div>
             </div>
             <p
               v-else
-              class="text-sm text-muted"
+              class="page-intro__hint"
             >
               暂无节点类型
             </p>

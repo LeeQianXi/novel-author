@@ -7,18 +7,52 @@ defineProps<{
 </script>
 
 <template>
-  <UPageCard variant="soft">
-    <div class="flex items-center justify-between gap-3">
-      <span class="text-xs text-muted">{{ label }}</span>
+  <div class="metric">
+    <div class="metric__label">
+      <span>{{ label }}</span>
       <UIcon
         v-if="icon"
         :name="icon"
-        class="size-4 text-dimmed"
+        class="metric__icon"
       />
     </div>
 
-    <p class="mt-1.5 font-serif text-xl font-semibold text-highlighted">
+    <p class="metric__value">
       {{ value }}
     </p>
-  </UPageCard>
+  </div>
 </template>
+
+<style scoped>
+.metric {
+  min-width: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--ui-border);
+}
+
+.metric__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+}
+
+.metric__icon {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ui-text-dimmed);
+}
+
+.metric__value {
+  margin-top: 0.4rem;
+  font-family: var(--font-serif);
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ui-text-highlighted);
+  font-variant-numeric: tabular-nums;
+}
+</style>

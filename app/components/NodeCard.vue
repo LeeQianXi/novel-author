@@ -16,16 +16,15 @@ const fieldRows = computed(() => getNodeFieldRows(props.nodeType, props.node))
 <template>
   <UPageCard
     :description="node.description ?? undefined"
-    :ui="{ header: 'w-full' }"
+    :ui="{ header: 'card-header' }"
   >
     <template #header>
-      <div class="flex w-full items-center justify-between gap-2">
+      <div class="node-card__head">
         <UBadge
           v-if="level"
           color="neutral"
           variant="subtle"
           size="xs"
-          class="shrink-0"
         >
           {{ level.name }} · L{{ level.level }}
         </UBadge>
@@ -34,7 +33,7 @@ const fieldRows = computed(() => getNodeFieldRows(props.nodeType, props.node))
           color="neutral"
           variant="ghost"
           size="xs"
-          class="ml-auto"
+          class="node-card__edit"
           :aria-label="`编辑节点 ${node.name}`"
           @click="emit('edit', node)"
         />
@@ -42,7 +41,7 @@ const fieldRows = computed(() => getNodeFieldRows(props.nodeType, props.node))
     </template>
 
     <template #title>
-      <span class="font-serif text-lg">{{ node.name }}</span>
+      <span class="node-card__title">{{ node.name }}</span>
     </template>
 
     <template
@@ -50,17 +49,17 @@ const fieldRows = computed(() => getNodeFieldRows(props.nodeType, props.node))
       #footer
     >
       <dl
-        class="w-full space-y-1.5"
+        class="node-card__fields"
       >
         <div
           v-for="field in fieldRows"
           :key="field.key"
-          class="flex items-start gap-2 text-xs"
+          class="node-card__field"
         >
-          <dt class="w-16 shrink-0 text-dimmed">
+          <dt class="node-card__term">
             {{ field.label }}
           </dt>
-          <dd class="text-default">
+          <dd class="node-card__value">
             {{ field.value }}
           </dd>
         </div>
@@ -68,3 +67,47 @@ const fieldRows = computed(() => getNodeFieldRows(props.nodeType, props.node))
     </template>
   </UPageCard>
 </template>
+
+<style scoped>
+.node-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.node-card__edit {
+  margin-left: auto;
+}
+
+.node-card__title {
+  font-family: var(--font-serif);
+  font-size: 1.125rem;
+}
+
+.node-card__fields {
+  display: grid;
+  gap: 0.375rem;
+  width: 100%;
+}
+
+.node-card__field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.node-card__term {
+  flex-shrink: 0;
+  width: 4rem;
+  color: var(--ui-text-dimmed);
+}
+
+.node-card__value {
+  min-width: 0;
+  color: var(--ui-text);
+}
+</style>

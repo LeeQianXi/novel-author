@@ -14,6 +14,7 @@ const props = defineProps<{
   total: number
   refreshToken: number
   layoutVersion: number
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,10 +29,13 @@ const OVERSCAN_ROWS = 4
 
 const toast = useToast()
 
-const columns = [
-  { id: 'chapter', header: '章节' },
-  { id: 'actions', header: '操作' }
-]
+const columns = computed(() => props.readonly
+  ? [{ id: 'chapter', header: '章节' }]
+  : [
+      { id: 'chapter', header: '章节' },
+      { id: 'actions', header: '操作' }
+    ]
+)
 
 const expanded = ref(false)
 const loaded = ref(false)
@@ -57,7 +61,8 @@ const virtualizeOptions = computed(() => ({
   overscan: OVERSCAN_ROWS,
   onChange: handleVirtualizerChange,
   getScrollElement: () => scrollElement.value,
-  scrollMargin: scrollMargin.value
+  scrollMargin: scrollMargin.value,
+  initialOffset: () => scrollElement.value?.scrollTop ?? 0
 }))
 
 function updateScrollMargin() {
@@ -184,7 +189,7 @@ function toggleExpanded() {
 }
 
 function startChapterDrag(chapter: ChapterSummary, event: Event) {
-  if (reordering.value) {
+  if (props.readonly || reordering.value) {
     return
   }
   draggingChapterId.value = chapter.id
@@ -197,7 +202,7 @@ function startChapterDrag(chapter: ChapterSummary, event: Event) {
 }
 
 function dragOverChapter(chapter: ChapterSummary) {
-  if (!draggingChapterId.value || draggingChapterId.value === chapter.id) {
+  if (props.readonly || !draggingChapterId.value || draggingChapterId.value === chapter.id) {
     return
   }
   dragOverChapterId.value = chapter.id
@@ -211,7 +216,7 @@ function endChapterDrag() {
 async function dropOnChapter(target: ChapterSummary) {
   const sourceId = draggingChapterId.value
   endChapterDrag()
-  if (!sourceId || sourceId === target.id || reordering.value) {
+  if (props.readonly || !sourceId || sourceId === target.id || reordering.value) {
     return
   }
   const sourceIndex = loadedItems.value.findIndex(chapter => chapter.id === sourceId)
@@ -321,6 +326,7 @@ async function dropOnChapter(target: ChapterSummary) {
               @drop.prevent="dropOnChapter(row.original)"
             >
               <button
+                v-if="!readonly"
                 type="button"
                 class="mt-0.5 inline-flex size-7 shrink-0 cursor-grab items-center justify-center rounded-md text-dimmed transition hover:bg-elevated hover:text-highlighted active:cursor-grabbing disabled:cursor-not-allowed"
                 :draggable="!reordering && loadedItems.length > 1"

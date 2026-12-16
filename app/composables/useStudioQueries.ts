@@ -6,7 +6,10 @@ import type {
   CanonNode,
   Chapter,
   ChapterInsights,
+  ChapterPreviousCandidate,
+  ChapterRelations,
   ChapterStats,
+  ChapterSummary,
   DashboardData,
   Level,
   ModelInfo,
@@ -109,12 +112,49 @@ export function useNovelChapterStatsQuery(projectId: MaybeRefOrGetter<string>) {
   })
 }
 
+export function useNovelContinueChapterQuery(projectId: MaybeRefOrGetter<string>) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => queryKeys.continueChapter(id.value),
+    query: () => $fetch<ChapterSummary | null>(`/api/novels/${id.value}/chapters/continue`),
+    enabled: () => Boolean(id.value),
+    initialData: () => null,
+    initialDataUpdatedAt: 0
+  })
+}
+
 export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapter(id.value),
     query: () => $fetch<Chapter>(`/api/chapters/${id.value}`),
     enabled: () => Boolean(id.value)
+  })
+}
+
+export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
+  const id = computed(() => toValue(chapterId))
+  return useQuery({
+    key: () => queryKeys.chapterRelations(id.value),
+    query: () => $fetch<ChapterRelations>(`/api/chapters/${id.value}/relations`),
+    enabled: () => Boolean(id.value),
+    initialData: () => ({
+      chapterId: id.value,
+      nodeRelations: [],
+      previousChapterIds: []
+    }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useChapterPreviousCandidatesQuery(chapterId: MaybeRefOrGetter<string>) {
+  const id = computed(() => toValue(chapterId))
+  return useQuery({
+    key: () => queryKeys.chapterPreviousCandidates(id.value),
+    query: () => $fetch<ChapterPreviousCandidate[]>(`/api/chapters/${id.value}/previous-candidates`),
+    enabled: () => Boolean(id.value),
+    initialData: () => [],
+    initialDataUpdatedAt: 0
   })
 }
 

@@ -12,14 +12,14 @@ const emit = defineEmits<{ edit: [type: NodeType] }>()
 <template>
   <UPageCard
     :description="type.description ?? undefined"
-    :ui="{ header: 'w-full' }"
+    :ui="{ header: 'card-header' }"
   >
     <template #header>
-      <div class="flex w-full items-center justify-between gap-2">
-        <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-elevated text-muted">
+      <div class="node-type-card__head">
+        <span class="node-type-card__icon">
           <UIcon
             :name="type.icon"
-            class="size-4.5"
+            class="node-type-card__glyph"
           />
         </span>
         <UButton
@@ -35,19 +35,79 @@ const emit = defineEmits<{ edit: [type: NodeType] }>()
     <template #leading>
       <NuxtLink
         :to="`/projects/${type.projectId}/${type.type}`"
-        class="rounded outline-none transition hover:text-primary focus-visible:ring-2 focus-visible:ring-primary/40"
+        class="node-type-card__link"
       >
         {{ type.name }}
       </NuxtLink>
     </template>
     <template #title>
-      <div class="flex items-center gap-4 text-xs text-dimmed">
-        <code class="mr-auto">{{ type.type }}</code>
+      <div class="node-type-card__code">
+        <code>{{ type.type }}</code>
       </div>
     </template>
-    <div class="flex items-center gap-4 text-xs text-dimmed">
+    <div class="node-type-card__meta">
       <span>{{ nodeCount }} 个节点</span>
       <span>{{ type.fields.length }} 个字段</span>
     </div>
   </UPageCard>
 </template>
+
+<style scoped>
+.node-type-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.node-type-card__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.5rem;
+  background-color: var(--ui-bg-muted);
+  color: var(--ui-text-muted);
+}
+
+.node-type-card__glyph {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.node-type-card__link {
+  border-radius: 0.25rem;
+  outline: none;
+  transition: color 0.16s ease;
+}
+
+.node-type-card__link:hover {
+  color: var(--ui-primary);
+}
+
+.node-type-card__link:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ui-primary) 40%, transparent);
+}
+
+.node-type-card__code {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+}
+
+.node-type-card__code code {
+  margin-right: auto;
+}
+
+.node-type-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+}
+</style>

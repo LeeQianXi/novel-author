@@ -58,92 +58,88 @@ function isNodeTypeActive(typeSlug: string) {
 </script>
 
 <template>
-  <nav class="space-y-5">
-    <div>
-      <ul class="space-y-0.5">
+  <nav class="project-nav">
+    <div class="project-nav__group">
+      <ul class="project-nav__list">
         <li
           v-for="item in writingItems"
           :key="item.to"
         >
           <NuxtLink
             :to="item.to"
-            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition"
-            :class="isActive(item)
-              ? 'bg-primary/10 font-medium text-primary'
-              : 'text-muted hover:bg-elevated hover:text-highlighted'"
+            class="nav-entry"
+            :class="{ 'nav-entry--active': isActive(item) }"
+            :aria-current="isActive(item) ? 'page' : undefined"
             @click="emit('navigate')"
           >
             <UIcon
               :name="item.icon"
-              class="size-4 shrink-0"
+              class="nav-entry__icon"
             />
-            <span class="truncate">{{ item.label }}</span>
+            <span class="nav-entry__label">{{ item.label }}</span>
           </NuxtLink>
         </li>
       </ul>
     </div>
 
-    <div>
+    <div class="project-nav__group">
       <NuxtLink
         :to="nodeRootPath"
-        class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition"
-        :class="currentPath === nodeRootPath
-          ? 'bg-primary/10 font-medium text-primary'
-          : 'text-muted hover:bg-elevated hover:text-highlighted'"
+        class="nav-entry"
+        :class="{ 'nav-entry--active': currentPath === nodeRootPath }"
+        :aria-current="currentPath === nodeRootPath ? 'page' : undefined"
         @click="emit('navigate')"
       >
         <UIcon
           name="i-lucide-shapes"
-          class="size-4 shrink-0"
+          class="nav-entry__icon"
         />
-        <span class="truncate">节点类型</span>
+        <span class="nav-entry__label">节点类型</span>
       </NuxtLink>
 
-      <ul class="mt-0.5 space-y-0.5 pl-3">
+      <ul class="project-nav__list project-nav__list--nested">
         <li
           v-for="type in nodeTypes"
           :key="type.id"
         >
           <NuxtLink
             :to="`/projects/${props.projectId}/${type.type}`"
-            class="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm transition"
-            :class="isNodeTypeActive(type.type)
-              ? 'bg-primary/10 font-medium text-primary'
-              : 'text-muted hover:bg-elevated hover:text-highlighted'"
+            class="nav-entry nav-entry--sub"
+            :class="{ 'nav-entry--active': isNodeTypeActive(type.type) }"
+            :aria-current="isNodeTypeActive(type.type) ? 'page' : undefined"
             @click="emit('navigate')"
           >
             <UIcon
               :name="type.icon"
-              class="size-3.5 shrink-0"
+              class="nav-entry__icon"
             />
-            <span class="truncate">{{ type.name }}</span>
+            <span class="nav-entry__label">{{ type.name }}</span>
           </NuxtLink>
         </li>
       </ul>
     </div>
 
-    <div>
-      <ul class="space-y-0.5">
+    <div class="project-nav__group">
+      <ul class="project-nav__list">
         <li
           v-for="item in collabItems"
           :key="item.to"
         >
           <NuxtLink
             :to="item.to"
-            class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition"
-            :class="isActive(item)
-              ? 'bg-primary/10 font-medium text-primary'
-              : 'text-muted hover:bg-elevated hover:text-highlighted'"
+            class="nav-entry"
+            :class="{ 'nav-entry--active': isActive(item) }"
+            :aria-current="isActive(item) ? 'page' : undefined"
             @click="emit('navigate')"
           >
             <UIcon
               :name="item.icon"
-              class="size-4 shrink-0"
+              class="nav-entry__icon"
             />
-            <span class="truncate">{{ item.label }}</span>
+            <span class="nav-entry__label">{{ item.label }}</span>
             <span
               v-if="item.badge"
-              class="ml-auto rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning"
+              class="nav-badge"
             >
               {{ item.badge }}
             </span>
@@ -153,3 +149,86 @@ function isNodeTypeActive(typeSlug: string) {
     </div>
   </nav>
 </template>
+
+<style scoped>
+.project-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.project-nav__group {
+  min-width: 0;
+}
+
+.project-nav__list {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.project-nav__list--nested {
+  margin-top: 0.2rem;
+  padding-left: 0.75rem;
+}
+
+.nav-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.45rem 0.625rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--ui-text-muted);
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.nav-entry:hover {
+  color: var(--ui-text-highlighted);
+  background-color: var(--ui-bg-elevated);
+}
+
+.nav-entry--active,
+.nav-entry--active:hover {
+  color: var(--ui-primary);
+  font-weight: 500;
+  background-color: color-mix(in oklab, var(--ui-primary) 13%, transparent);
+}
+
+.nav-entry--sub {
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+
+.nav-entry__icon {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+.nav-entry--sub .nav-entry__icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.nav-entry__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-badge {
+  margin-left: auto;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background-color: color-mix(in oklab, var(--ui-warning) 16%, transparent);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ui-warning);
+}
+</style>

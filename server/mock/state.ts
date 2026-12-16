@@ -2,7 +2,10 @@ import type {
   Approval,
   CanonNode,
   Chapter,
+  ChapterNodeRelation,
   ChapterPage,
+  ChapterPreviousCandidate,
+  ChapterRelations,
   ChapterStats,
   ChapterSummary,
   CoverKey,
@@ -29,6 +32,17 @@ export function resetStudioState() {
 
 function getProject(projectId: string) {
   return state.projects.find(project => project.id === projectId)
+}
+
+function orderedProjectChapters(projectId: string) {
+  const project = getProject(projectId)
+  if (!project) {
+    return []
+  }
+  const projectChapters = state.chapters.filter(chapter => chapter.projectId === projectId)
+  return project.volumes.flatMap(volume =>
+    projectChapters.filter(chapter => chapter.volume === volume.title)
+  )
 }
 
 function nodeTypesOf(projectId: string) {
@@ -225,6 +239,10 @@ export function removeChapter(chapterId: string): boolean {
     project.chapterCount = Math.max(0, project.chapterCount - 1)
     project.updatedAt = '刚刚'
   }
+  state.chapterRelations = state.chapterRelations.filter(item => item.chapterId !== chapterId)
+  for (const relations of state.chapterRelations) {
+    relations.previousChapterIds = relations.previousChapterIds.filter(id => id !== chapterId)
+  }
   return true
 }
 
@@ -313,13 +331,107 @@ export function getChapterStats(projectId: string): ChapterStats | null {
   }
 }
 
-export function updateChapter(chapterId: string, patch: { title?: string, content?: string }): Chapter | null {
+export function getContinueChapter(projectId: string): ChapterSummary | null {
+  const chapters = state.chapters.filter(chapter => chapter.projectId === projectId)
+  const chapter = chapters.find(item => item.status === 'draft')
+    ?? chapters.find(item => item.status === 'review')
+    ?? [...chapters].reverse().find(item => item.status === 'canon')
+    ?? chapters[0]
+  return chapter ? toChapterSummary(chapter) : null
+}
+
+export function getChapterRelations(chapterId: string): ChapterRelations | null {
+  const chapter = state.chapters.find(item => item.id === chapterId)
+  if (!chapter) {
+    return null
+  }
+  return state.chapterRelations.find(item => item.chapterId === chapterId) ?? {
+    chapterId,
+    nodeRelations: [],
+    previousChapterIds: []
+  }
+}
+
+export function getPreviousChapterCandidates(chapterId: string): ChapterPreviousCandidate[] | null {
+  const chapter = state.chapters.find(item => item.id === chapterId)
+  if (!chapter) {
+    return null
+  }
+  const ordered = orderedProjectChapters(chapter.projectId)
+  const currentIndex = ordered.findIndex(item => item.id === chapterId)
+  if (currentIndex < 0) {
+    return []
+  }
+  return ordered
+    .slice(0, currentIndex)
+    .map(item => ({
+      id: item.id,
+      title: item.title,
+      volume: item.volume,
+      summary: item.summary
+    }))
+}
+
+export function updateChapterRelations(
+  chapterId: string,
+  patch: {
+    nodeRelations?: ChapterNodeRelation[]
+    previousChapterIds?: string[]
+  }
+): ChapterRelations | null {
+  const chapter = state.chapters.find(item => item.id === chapterId)
+  if (!chapter) {
+    return null
+  }
+  let relations = state.chapterRelations.find(item => item.chapterId === chapterId)
+  if (!relations) {
+    relations = {
+      chapterId,
+      nodeRelations: [],
+      previousChapterIds: []
+    }
+    state.chapterRelations.push(relations)
+  }
+
+  if (patch.nodeRelations) {
+    const seen = new Set<string>()
+    relations.nodeRelations = patch.nodeRelations.flatMap((item) => {
+      const node = state.nodes.find(candidate =>
+        candidate.id === item.nodeId && candidate.projectId === chapter.projectId
+      )
+      if (!node || seen.has(node.id)) {
+        return []
+      }
+      seen.add(node.id)
+      return [{
+        nodeId: node.id,
+        relation: item.relation?.trim() || '关联',
+        note: item.note?.trim() ?? ''
+      }]
+    })
+  }
+
+  if (patch.previousChapterIds) {
+    const candidates = getPreviousChapterCandidates(chapterId) ?? []
+    const candidateOrder = new Map(candidates.map((item, index) => [item.id, index]))
+    relations.previousChapterIds = [...new Set(patch.previousChapterIds)]
+      .filter(id => candidateOrder.has(id))
+      .sort((left, right) => (candidateOrder.get(left) ?? 0) - (candidateOrder.get(right) ?? 0))
+  }
+
+  return relations
+}
+
+export function updateChapter(chapterId: string, patch: { title?: string, summary?: string, content?: string }): Chapter | null {
   const chapter = state.chapters.find(item => item.id === chapterId)
   if (!chapter) {
     return null
   }
   if (patch.title !== undefined) {
     chapter.title = patch.title
+  }
+  if (patch.summary !== undefined) {
+    chapter.summary = patch.summary
   }
   if (patch.content !== undefined) {
     chapter.content = patch.content
@@ -448,5 +560,11 @@ export function removeNode(nodeId: string): boolean {
     return false
   }
   state.nodes.splice(index, 1)
+  for (const relations of state.chapterRelations) {
+    relations.nodeRelations = relations.nodeRelations.filter(relation => relation.nodeId !== nodeId)
+  }
+  state.chapterRelations = state.chapterRelations.filter(relations =>
+    relations.nodeRelations.length > 0 || relations.previousChapterIds.length > 0
+  )
   return true
 }

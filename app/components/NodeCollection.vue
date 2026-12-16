@@ -135,22 +135,22 @@ watch([() => props.projectId, () => props.typeId], () => {
 
 <template>
   <div>
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div class="node-toolbar">
       <UInput
         v-model="search"
         icon="i-lucide-search"
         size="sm"
         placeholder="搜索名称、说明或字段值"
-        class="w-full sm:max-w-xs"
+        class="node-toolbar__search"
       />
       <USelect
         v-model="levelFilter"
         :items="levelFilterItems"
         size="sm"
-        class="w-40"
+        class="node-toolbar__filter"
       />
-      <div class="flex items-center gap-3 sm:ml-auto">
-        <span class="text-xs text-dimmed">{{ filtered.length }} 个节点</span>
+      <div class="node-toolbar__actions">
+        <span class="node-toolbar__count">{{ filtered.length }} 个节点</span>
         <UButton
           icon="i-lucide-plus"
           label="新建节点"
@@ -161,7 +161,7 @@ watch([() => props.projectId, () => props.typeId], () => {
 
     <UPageColumns
       v-if="filtered.length"
-      class="mt-4"
+      class="node-grid"
     >
       <NodeCard
         v-for="node in filtered"
@@ -175,7 +175,7 @@ watch([() => props.projectId, () => props.typeId], () => {
 
     <UEmpty
       v-else
-      class="mt-4"
+      class="node-empty"
       icon="i-lucide-shapes"
       title="没有匹配的节点"
       size="md"
@@ -205,7 +205,7 @@ watch([() => props.projectId, () => props.typeId], () => {
       :description="editingNode ? `确定移除「${editingNode.name}」？` : '确定移除这个节点？'"
     >
       <template #footer>
-        <div class="flex w-full items-center justify-end gap-2">
+        <div class="modal-actions">
           <UButton
             color="neutral"
             variant="ghost"
@@ -223,3 +223,51 @@ watch([() => props.projectId, () => props.typeId], () => {
     </UModal>
   </div>
 </template>
+
+<style scoped>
+.node-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.node-toolbar__search {
+  width: 100%;
+}
+
+.node-toolbar__filter {
+  width: 10rem;
+}
+
+.node-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.node-toolbar__count {
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .node-toolbar {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .node-toolbar__search {
+    max-width: 20rem;
+  }
+
+  .node-toolbar__actions {
+    margin-left: auto;
+  }
+}
+
+.node-grid,
+.node-empty {
+  margin-top: 1rem;
+}
+</style>

@@ -22,7 +22,7 @@ const emit = defineEmits<{
     :description="level.description ?? undefined"
   >
     <template #header>
-      <div class="flex w-full items-center gap-2">
+      <div class="level-card__head">
         <UBadge
           color="neutral"
           variant="subtle"
@@ -30,12 +30,12 @@ const emit = defineEmits<{
         >
           L{{ level.level }}
         </UBadge>
-        <span class="text-xs text-dimmed">{{ nodeCount }} 个节点</span>
+        <span class="level-card__count">{{ nodeCount }} 个节点</span>
       </div>
     </template>
 
     <template #footer>
-      <div class="flex flex-wrap items-center gap-1">
+      <div class="level-card__actions">
         <UButton
           label="编辑"
           color="neutral"
@@ -62,3 +62,24 @@ const emit = defineEmits<{
     </template>
   </UPageCard>
 </template>
+
+<style scoped>
+.level-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.level-card__count {
+  font-size: 0.75rem;
+  color: var(--ui-text-dimmed);
+}
+
+.level-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+</style>
