@@ -6,6 +6,7 @@ import type {
   CanonNode,
   Chapter,
   ChapterInsights,
+  ChapterStats,
   DashboardData,
   Level,
   ModelInfo,
@@ -95,6 +96,26 @@ export function useDashboardQuery() {
 
 export function useNovelChaptersQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Chapter>(projectId, queryKeys.chapters, id => `/api/novels/${id}/chapters`)
+}
+
+export function useNovelChapterStatsQuery(projectId: MaybeRefOrGetter<string>) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => queryKeys.chapterStats(id.value),
+    query: () => $fetch<ChapterStats>(`/api/novels/${id.value}/chapters/stats`),
+    enabled: () => Boolean(id.value),
+    initialData: () => ({ total: 0, volumes: [] }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
+  const id = computed(() => toValue(chapterId))
+  return useQuery({
+    key: () => queryKeys.chapter(id.value),
+    query: () => $fetch<Chapter>(`/api/chapters/${id.value}`),
+    enabled: () => Boolean(id.value)
+  })
 }
 
 export function useNovelNodesQuery(projectId: MaybeRefOrGetter<string>) {

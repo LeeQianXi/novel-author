@@ -41,6 +41,25 @@ export interface Chapter {
   content: string
 }
 
+export type ChapterSummary = Omit<Chapter, 'content'>
+
+export interface ChapterPage {
+  items: ChapterSummary[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface ChapterVolumeCount {
+  volumeId: string
+  count: number
+}
+
+export interface ChapterStats {
+  total: number
+  volumes: ChapterVolumeCount[]
+}
+
 export type NodeFieldType = 'string' | 'text' | 'number' | 'boolean' | 'date' | 'enum' | 'json'
 
 export interface NodeTypeField {

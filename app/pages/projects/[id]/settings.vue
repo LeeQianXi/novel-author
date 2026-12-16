@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  useNovelChaptersQuery,
+  useNovelChapterStatsQuery,
   useNovelQuery
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
@@ -16,14 +16,21 @@ const novelStore = useNovelMetadataStore()
 
 const projectId = computed(() => String(route.params.id))
 const novelQuery = useNovelQuery(projectId)
-const chaptersQuery = useNovelChaptersQuery(projectId)
+const chapterStatsQuery = useNovelChapterStatsQuery(projectId)
 await Promise.all([
   novelQuery.refresh(),
-  chaptersQuery.refresh()
+  chapterStatsQuery.refresh()
 ])
-const { data: chapters } = chaptersQuery
+const { data: chapterStats } = chapterStatsQuery
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
 const editOpen = ref(false)
+
+const chapterCounts = computed<Record<string, number>>(() => {
+  const counts = new Map(chapterStats.value.volumes.map(item => [item.volumeId, item.count]))
+  return Object.fromEntries(
+    (project.value?.volumes ?? []).map(volume => [volume.title, counts.get(volume.id) ?? 0])
+  )
+})
 
 useHead({
   title: () => project.value ? `${project.value.title} · 小说设置` : '小说设置'
@@ -149,7 +156,7 @@ useHead({
         <NovelVolumesSection
           :project-id="projectId"
           :volumes="project.volumes"
-          :chapters="chapters"
+          :chapter-counts="chapterCounts"
         />
       </div>
 

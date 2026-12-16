@@ -2,6 +2,9 @@ import type {
   Approval,
   CanonNode,
   Chapter,
+  ChapterPage,
+  ChapterStats,
+  ChapterSummary,
   CoverKey,
   Level,
   NodeType,
@@ -180,13 +183,25 @@ export function removeLevel(levelId: string): { level: Level, removedNodes: numb
   return { level: level!, removedNodes: before - state.nodes.length }
 }
 
-export function addChapter(projectId: string): Chapter {
+export function addChapter(
+  projectId: string,
+  input: { volumeId?: string, title?: string } = {}
+): Chapter | null {
   const project = getProject(projectId)
+  if (!project) {
+    return null
+  }
+  const volume = input.volumeId
+    ? project.volumes.find(item => item.id === input.volumeId)
+    : project.volumes[project.volumes.length - 1]
+  if (!volume) {
+    return null
+  }
   const chapter: Chapter = {
     id: `ch-${Date.now()}`,
     projectId,
-    volume: project?.volumes[project.volumes.length - 1]?.title ?? '未命名卷',
-    title: '未命名章节',
+    volume: volume.title,
+    title: input.title?.trim() || '未命名章节',
     status: 'draft',
     words: 0,
     updatedAt: '刚刚',
@@ -194,11 +209,108 @@ export function addChapter(projectId: string): Chapter {
     content: ''
   }
   state.chapters.push(chapter)
+  project.chapterCount += 1
+  project.updatedAt = '刚刚'
+  return chapter
+}
+
+export function removeChapter(chapterId: string): boolean {
+  const index = state.chapters.findIndex(item => item.id === chapterId)
+  if (index === -1) {
+    return false
+  }
+  const [chapter] = state.chapters.splice(index, 1)
+  const project = chapter ? getProject(chapter.projectId) : null
   if (project) {
-    project.chapterCount += 1
+    project.chapterCount = Math.max(0, project.chapterCount - 1)
     project.updatedAt = '刚刚'
   }
+  return true
+}
+
+export function moveChapter(chapterId: string, targetVolumeId: string): Chapter | null {
+  const index = state.chapters.findIndex(item => item.id === chapterId)
+  if (index === -1) {
+    return null
+  }
+  const chapter = state.chapters[index]!
+  const project = getProject(chapter.projectId)
+  const target = project?.volumes.find(volume => volume.id === targetVolumeId)
+  if (!project || !target) {
+    return null
+  }
+
+  state.chapters.splice(index, 1)
+  chapter.volume = target.title
+  chapter.updatedAt = '刚刚'
+  state.chapters.push(chapter)
+  project.updatedAt = '刚刚'
   return chapter
+}
+
+export function moveChapterOrder(
+  chapterId: string,
+  targetChapterId: string,
+  position: 'before' | 'after'
+): boolean {
+  const fromIndex = state.chapters.findIndex(item => item.id === chapterId)
+  if (fromIndex === -1 || chapterId === targetChapterId) {
+    return false
+  }
+  const chapter = state.chapters[fromIndex]!
+  const target = state.chapters.find(item => item.id === targetChapterId)
+  if (!target || target.projectId !== chapter.projectId || target.volume !== chapter.volume) {
+    return false
+  }
+
+  state.chapters.splice(fromIndex, 1)
+  const targetIndex = state.chapters.findIndex(item => item.id === targetChapterId)
+  if (targetIndex === -1) {
+    state.chapters.splice(fromIndex, 0, chapter)
+    return false
+  }
+  state.chapters.splice(position === 'before' ? targetIndex : targetIndex + 1, 0, chapter)
+  return true
+}
+
+function toChapterSummary(chapter: Chapter): ChapterSummary {
+  const { content: _content, ...summary } = chapter
+  return summary
+}
+
+export function getChapterDetail(chapterId: string): Chapter | null {
+  return state.chapters.find(item => item.id === chapterId) ?? null
+}
+
+export function getChapterPage(projectId: string, volumeId: string, page: number, pageSize: number): ChapterPage | null {
+  const project = getProject(projectId)
+  const volume = project?.volumes.find(item => item.id === volumeId)
+  if (!project || !volume) {
+    return null
+  }
+  const chapters = state.chapters.filter(item => item.projectId === projectId && item.volume === volume.title)
+  const start = (page - 1) * pageSize
+  return {
+    items: chapters.slice(start, start + pageSize).map(toChapterSummary),
+    total: chapters.length,
+    page,
+    pageSize
+  }
+}
+
+export function getChapterStats(projectId: string): ChapterStats | null {
+  const project = getProject(projectId)
+  if (!project) {
+    return null
+  }
+  const volumes = project.volumes.map(volume => ({
+    volumeId: volume.id,
+    count: state.chapters.filter(chapter => chapter.projectId === projectId && chapter.volume === volume.title).length
+  }))
+  return {
+    total: volumes.reduce((total, volume) => total + volume.count, 0),
+    volumes
+  }
 }
 
 export function updateChapter(chapterId: string, patch: { title?: string, content?: string }): Chapter | null {

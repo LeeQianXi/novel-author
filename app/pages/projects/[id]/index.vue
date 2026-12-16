@@ -11,6 +11,7 @@ import {
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
+import { clearChapterPageCache } from '~/utils/chapterCache'
 import { APPROVAL_KIND_META, formatVolumeTitle, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
 
 const route = useRoute()
@@ -49,6 +50,14 @@ function volumeLabel(title: string) {
   const index = volumes.findIndex(volume => volume.title === title)
   return index >= 0 ? formatVolumeTitle(index, title) : title
 }
+
+const continueChapter = computed(() => {
+  const list = chapters.value
+  return list.find(item => item.status === 'draft')
+    ?? list.find(item => item.status === 'review')
+    ?? [...list].reverse().find(item => item.status === 'canon')
+    ?? list[0]
+})
 
 function nodeCountOfType(typeId: string) {
   return allNodes.value.filter(node => node.nodeTypeId === typeId).length
@@ -96,10 +105,12 @@ async function newChapter() {
   const chapter = await $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, { method: 'POST' })
   await Promise.all([
     queryCache.invalidateQueries({ key: queryKeys.chapters(projectId.value) }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
     queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
     queryCache.invalidateQueries({ key: queryKeys.dashboard() })
   ])
-  router.push({ path: `/projects/${projectId.value}/editor`, query: { chapter: chapter.id } })
+  await clearChapterPageCache(projectId.value)
+  router.push(`/projects/${projectId.value}/chapters/${chapter.id}`)
 }
 </script>
 
@@ -121,7 +132,9 @@ async function newChapter() {
           <UButton
             icon="i-lucide-pen-line"
             label="继续写作"
-            :to="`/projects/${project.id}/editor`"
+            :to="continueChapter
+              ? `/projects/${project.id}/chapters/${continueChapter.id}`
+              : `/projects/${project.id}/chapters`"
           />
         </template>
       </UDashboardNavbar>
@@ -177,7 +190,7 @@ async function newChapter() {
                 :key="chapter.id"
               >
                 <NuxtLink
-                  :to="{ path: `/projects/${project.id}/editor`, query: { chapter: chapter.id } }"
+                  :to="`/projects/${project.id}/chapters/${chapter.id}`"
                   class="group flex gap-3 px-4 py-3 transition hover:bg-elevated"
                 >
                   <span class="mt-0.5 font-mono text-[11px] text-dimmed">

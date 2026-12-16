@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
+import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
 import type { NodeTypeField } from './validation'
 
 export const novel = pgTable('novel', {
@@ -41,6 +41,40 @@ export const volume = pgTable('volume', {
 
 export type Volume = typeof volume.$inferSelect
 export type NewVolume = typeof volume.$inferInsert
+
+export const chapter = pgTable('chapter', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  title: varchar('title', { length: 200 }).notNull(),
+  summary: text('summary').notNull().default(''),
+  content: text('content').notNull().default(''),
+  status: varchar('status', { length: 20 }).notNull().default('draft'),
+  wordCount: integer('word_count').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('chapter_novel_id_idx').on(table.novelId),
+  check('chapter_title_not_blank', sql`btrim(${table.title}) <> ''`),
+  check('chapter_status_valid', sql`${table.status} in ('canon', 'draft', 'review', 'planned')`),
+  check('chapter_word_count_nonnegative', sql`${table.wordCount} >= 0`)
+])
+
+export type Chapter = typeof chapter.$inferSelect
+export type NewChapter = typeof chapter.$inferInsert
+
+export const chapterVolume = pgTable('chapter_volume', {
+  chapterId: integer('chapter_id').notNull().references(() => chapter.id, { onDelete: 'cascade' }),
+  volumeId: integer('volume_id').notNull().references(() => volume.id, { onDelete: 'restrict' }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  primaryKey({ columns: [table.chapterId, table.volumeId] }),
+  index('chapter_volume_volume_id_sort_order_idx').on(table.volumeId, table.sortOrder),
+  check('chapter_volume_sort_order_nonnegative', sql`${table.sortOrder} >= 0`)
+])
+
+export type ChapterVolume = typeof chapterVolume.$inferSelect
+export type NewChapterVolume = typeof chapterVolume.$inferInsert
 
 export const level = pgTable('level', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

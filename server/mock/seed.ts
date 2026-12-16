@@ -1200,5 +1200,30 @@ export function createStudioSeed(): StudioState {
       }))
     )
 
+  const stressProject = projects.find(project => project.id === 'wugang')
+  if (stressProject) {
+    const stressVolume: Volume = {
+      id: 'wugang-volume-stress',
+      title: '千章测试',
+      description: '1000 章压力测试数据，用于验证章节分页、虚拟渲染和缓存。',
+      status: 'writing'
+    }
+    stressProject.volumes.push(stressVolume)
+    stressProject.chapterCount += 1000
+    for (let index = 1; index <= 1000; index += 1) {
+      chapters.push({
+        id: `wg-stress-${String(index).padStart(4, '0')}`,
+        projectId: 'wugang',
+        volume: stressVolume.title,
+        title: `千章测试 ${String(index).padStart(4, '0')}`,
+        status: index % 20 === 0 ? 'review' : index % 11 === 0 ? 'planned' : 'draft',
+        words: 0,
+        updatedAt: index === 1000 ? '刚刚' : '1 小时前',
+        summary: `第 ${index} 个千章测试章节，用于验证章节列表的分页、虚拟渲染和缓存。`,
+        content: ''
+      })
+    }
+  }
+
   return { projects, chapters, nodes, nodeTypes, levels, approvals, tasks, providers, models, roleBindings }
 }

@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { Chapter, Project, Volume, VolumeStatus } from '~/types/studio'
+import type { Project, Volume, VolumeStatus } from '~/types/studio'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
 import { formatVolumeNumber, formatVolumeTitle, VOLUME_STATUS_META } from '~/utils/studio'
+import { clearChapterPageCache } from '~/utils/chapterCache'
 
 const props = defineProps<{
   projectId: string
   volumes: Volume[]
-  chapters: Chapter[]
+  chapterCounts: Record<string, number>
 }>()
 
 const toast = useToast()
@@ -69,7 +70,7 @@ const migratingChapterCount = computed(() => {
 })
 
 function volumeChapterCount(volume: Volume) {
-  return props.chapters.filter(chapter => chapter.volume === volume.title).length
+  return props.chapterCounts[volume.title] ?? 0
 }
 
 function volumeDeleteDisabled(volume: Volume) {
@@ -111,8 +112,10 @@ async function persistVolumes(volumes: Volume[], success: string) {
       queryCache.invalidateQueries({ key: queryKeys.novels() }),
       queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
+    await clearChapterPageCache(props.projectId)
     toast.add({ title: success, color: 'success' })
     return true
   } catch (error) {
@@ -174,7 +177,11 @@ async function migrateChapters() {
       method: 'POST',
       body: { targetVolumeId: target.id }
     })
-    await queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) })
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) })
+    ])
+    await clearChapterPageCache(props.projectId)
     toast.add({
       title: `已将 ${result.migrated} 章从「${volumeDisplayTitle(source)}」迁移到「${volumeDisplayTitle(target)}」`,
       color: 'success'
