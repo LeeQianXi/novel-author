@@ -20,11 +20,20 @@ export default defineEventHandler(async (event) => {
     if (binding.role === EMBEDDING_ROLE && !model.caps.includes('Embedding')) {
       throw createError({ statusCode: 400, statusMessage: '向量化角色只能选择 Embedding 模型' })
     }
+    if (binding.role !== EMBEDDING_ROLE && model.caps.includes('Embedding')) {
+      throw createError({ statusCode: 400, statusMessage: '非向量化角色只能选择对话模型' })
+    }
   }
   if (body.backup !== undefined && body.backup) {
     const backup = await getModel(body.backup)
     if (!backup) {
       throw createError({ statusCode: 400, statusMessage: '角色绑定的备用模型不存在' })
+    }
+    if (binding.role === EMBEDDING_ROLE && !backup.caps.includes('Embedding')) {
+      throw createError({ statusCode: 400, statusMessage: '向量化角色的备用模型只能是 Embedding 模型' })
+    }
+    if (binding.role !== EMBEDDING_ROLE && backup.caps.includes('Embedding')) {
+      throw createError({ statusCode: 400, statusMessage: '非向量化角色的备用模型只能是对话模型' })
     }
   }
   const previousPrimary = `${binding.primaryProviderId}:${binding.primaryModelId}`

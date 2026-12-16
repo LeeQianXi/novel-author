@@ -266,7 +266,8 @@ export const roleSeed: Omit<RoleBinding, 'id' | 'projectId'>[] = [
   { role: 'continuity_reviewer', primary: 'claude-sonnet-4', backup: 'gpt-4.1', output: '带证据的 issue 列表', permission: '只读' },
   { role: 'state_extractor', primary: 'gpt-4.1-mini', backup: 'qwen3:32b', output: '状态 / 关系 change 提议', permission: '只提议' },
   { role: 'style_editor', primary: 'qwen3:32b', backup: 'gpt-4.1', output: '修订稿', permission: '只写草稿 / 修订稿' },
-  { role: EMBEDDING_ROLE, primary: 'BAAI/bge-m3', backup: 'BAAI/bge-m3', output: '文本向量', permission: '只读' }
+  { role: EMBEDDING_ROLE, primary: 'BAAI/bge-m3', backup: 'BAAI/bge-m3', output: '文本向量', permission: '只读' },
+  { role: 'worldbuilding_manager', primary: 'claude-sonnet-4', backup: 'gpt-4.1', output: '世界观节点与关系维护', permission: '只写设定草稿' }
 ]
 
 export function createStudioSeed(): StudioState {

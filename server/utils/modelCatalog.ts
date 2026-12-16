@@ -381,7 +381,7 @@ export async function replaceProviderModels(
       seen.add(item.id)
       const old = previousById.get(item.id)
       const oldCaps = Array.isArray(old?.caps) ? old.caps : []
-      const nextCaps = item.caps.length ? item.caps : oldCaps
+      const nextCaps = item.caps
       if (oldCaps.includes('Embedding') && !nextCaps.includes('Embedding')) {
         lostEmbeddingModels.add(item.id)
       }
@@ -399,11 +399,11 @@ export async function replaceProviderModels(
         [
           providerId,
           item.id,
-          item.name.trim() || old?.name || item.id,
-          item.contextWindow && item.contextWindow !== '—' ? item.contextWindow : old?.contextWindow ?? '—',
-          item.maxOutput && item.maxOutput !== '—' ? item.maxOutput : old?.maxOutput ?? '—',
-          JSON.stringify(item.caps.length ? item.caps : old?.caps ?? []),
-          item.price && item.price !== '—' ? item.price : old?.price ?? '—'
+          item.name.trim() || item.id,
+          item.contextWindow,
+          item.maxOutput,
+          JSON.stringify(item.caps),
+          item.price
         ]
       )
     }

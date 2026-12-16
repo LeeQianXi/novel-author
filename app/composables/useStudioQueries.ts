@@ -21,6 +21,11 @@ import type {
   Task,
   ValidationRule
 } from '~/types/studio'
+import type {
+  SchedulingGraph,
+  SchedulingMemberDetail,
+  SchedulingSharedData
+} from '~/types/scheduling'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
 
@@ -187,6 +192,70 @@ export function useNovelApprovalsQuery(projectId: MaybeRefOrGetter<string>) {
 
 export function useNovelTasksQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Task>(projectId, queryKeys.tasks, id => `/api/novels/${id}/tasks`)
+}
+
+const EMPTY_SCHEDULING_GRAPH: SchedulingGraph = {
+  projectId: '',
+  leaderId: '',
+  members: [],
+  edges: [],
+  updatedAt: '',
+  mode: 'memory'
+}
+
+export function useSchedulingQuery(projectId: MaybeRefOrGetter<string>) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => queryKeys.scheduling(id.value),
+    query: () => $fetch<SchedulingGraph>(`/api/novels/${id.value}/scheduling`),
+    enabled: () => Boolean(id.value),
+    initialData: () => ({ ...EMPTY_SCHEDULING_GRAPH }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+export function useSchedulingMemberQuery(
+  projectId: MaybeRefOrGetter<string>,
+  memberId: MaybeRefOrGetter<string>
+) {
+  const id = useProjectId(projectId)
+  const member = computed(() => toValue(memberId))
+  return useQuery({
+    key: () => queryKeys.schedulingMember(id.value, member.value),
+    query: () => $fetch<SchedulingMemberDetail>(
+      `/api/novels/${id.value}/scheduling/${member.value}`
+    ),
+    enabled: () => Boolean(id.value && member.value),
+    initialData: () => undefined,
+    initialDataUpdatedAt: 0
+  })
+}
+
+const EMPTY_SCHEDULING_SHARED: SchedulingSharedData = {
+  projectId: '',
+  title: '',
+  genre: null,
+  status: 'draft',
+  premise: null,
+  targetWords: 0,
+  wordCount: 0,
+  chapterCount: 0,
+  volumeCount: 0,
+  nodeCount: 0,
+  nodeTypeCount: 0,
+  levelCount: 0,
+  validationRuleCount: 0
+}
+
+export function useSchedulingSharedQuery(projectId: MaybeRefOrGetter<string>) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => queryKeys.schedulingShared(id.value),
+    query: () => $fetch<SchedulingSharedData>(`/api/novels/${id.value}/scheduling-shared`),
+    enabled: () => Boolean(id.value),
+    initialData: () => ({ ...EMPTY_SCHEDULING_SHARED }),
+    initialDataUpdatedAt: 0
+  })
 }
 
 export function useProvidersQuery() {

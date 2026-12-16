@@ -22,7 +22,7 @@ export default defineNuxtConfig({
     eslint: {
       // 放行页面与组件内的语义化 BEM 类，原子类仍按 Tailwind 注册表校验。
       ignore: [
-        '^(?:app-brand|approval-|aside-|back-link|book-cover|card-|detail-|distribution-|editor|empty-state|level-card|log-table|metric|modal-|nav-|node-|overview|page-|project-|section-|settings-|sidebar-|tab-|task-|volume-)'
+        '^(?:app-brand|approval-|aside-|back-link|book-cover|card-|detail-|distribution-|editor|empty-state|intervention|level-card|log-table|member-|metric|modal-|model-test|nav-|node-|overview|page-|project-|scheduling-|section-|settings-|shared-|sidebar-|tab-|task-|volume-)'
       ],
       rules: {
         'no-unknown-classes': 'error',

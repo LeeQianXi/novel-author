@@ -32,6 +32,11 @@ const writingItems = computed<NavItem[]>(() => [
 
 const collabItems = computed<NavItem[]>(() => [
   {
+    label: '调度管理',
+    icon: 'i-lucide-workflow',
+    to: `/projects/${props.projectId}/scheduling`
+  },
+  {
     label: '任务与审批',
     icon: 'i-lucide-list-checks',
     to: `/projects/${props.projectId}/tasks`,

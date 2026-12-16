@@ -106,6 +106,17 @@ function formatPricing(value: unknown) {
   return `$${formatPrice(prompt * 1_000_000)} / $${formatPrice(completion * 1_000_000)} 每百万 token`
 }
 
+function capabilitySupported(value: unknown) {
+  if (typeof value === 'boolean') {
+    return value
+  }
+  const capability = recordOf(value)
+  if (!capability) {
+    return false
+  }
+  return capability.supported === true
+}
+
 function looksLikeEmbeddingModel(modelId: string) {
   return /(embed|bge|e5|nomic|mxbai)/i.test(modelId)
 }
@@ -114,16 +125,22 @@ function inferCaps(record: Record<string, unknown>, provider: Provider) {
   const caps = new Set<string>()
   const supportedParameters = new Set(arrayOfStrings(record.supported_parameters))
   const architecture = recordOf(record.architecture)
-  const inputModalities = new Set(arrayOfStrings(architecture?.input_modalities))
+  const capabilities = recordOf(record.capabilities)
+  const inputModalities = new Set([
+    ...arrayOfStrings(record.input_modalities),
+    ...arrayOfStrings(architecture?.input_modalities)
+  ])
   const modelId = stringValue(record.id).toLowerCase()
 
-  if (supportedParameters.has('tools')) {
+  if (supportedParameters.has('tools') || capabilitySupported(capabilities?.tool_use)) {
     caps.add('工具')
   }
-  if (supportedParameters.has('response_format') || supportedParameters.has('structured_outputs')) {
+  if (supportedParameters.has('response_format')
+    || supportedParameters.has('structured_outputs')
+    || capabilitySupported(capabilities?.structured_outputs)) {
     caps.add('结构化输出')
   }
-  if (inputModalities.has('image')) {
+  if (inputModalities.has('image') || capabilitySupported(capabilities?.image_input)) {
     caps.add('视觉')
   }
   if (looksLikeEmbeddingModel(modelId)) {
@@ -155,7 +172,7 @@ function normalizeOpenAiModel(record: Record<string, unknown>, provider: Provide
       ?? topProvider?.max_completion_tokens
     ),
     caps: inferCaps(record, provider),
-    price: provider.protocol === 'openrouter' ? formatPricing(record.pricing) : '—'
+    price: formatPricing(record.pricing)
   }
 }
 
@@ -164,12 +181,20 @@ function normalizeAnthropicModel(record: Record<string, unknown>): ProviderModel
   if (!id) {
     return null
   }
+  const capabilities = recordOf(record.capabilities)
+  const caps = ['流式', '工具']
+  if (capabilitySupported(capabilities?.structured_outputs)) {
+    caps.push('结构化输出')
+  }
+  if (capabilitySupported(capabilities?.image_input)) {
+    caps.push('视觉')
+  }
   return {
     id,
-    name: stringValue(record.display_name) || id,
-    contextWindow: formatLimit(record.context_window ?? record.context_length),
-    maxOutput: formatLimit(record.max_output_tokens),
-    caps: ['流式', '工具'],
+    name: stringValue(record.display_name) || stringValue(record.name) || id,
+    contextWindow: formatLimit(record.max_input_tokens ?? record.context_window ?? record.context_length),
+    maxOutput: formatLimit(record.max_tokens ?? record.max_output_tokens),
+    caps,
     price: '—'
   }
 }
@@ -179,13 +204,24 @@ function normalizeOllamaModel(record: Record<string, unknown>): ProviderModelSyn
   if (!id) {
     return null
   }
+  const capabilities = arrayOfStrings(record.capabilities)
+  const caps = new Set<string>()
+  if (capabilities.includes('tools')) {
+    caps.add('工具')
+  }
+  if (capabilities.includes('vision')) {
+    caps.add('视觉')
+  }
+  if (capabilities.includes('embedding') || looksLikeEmbeddingModel(id)) {
+    caps.add('Embedding')
+  }
   return {
     id,
     name: stringValue(record.name) || id,
     contextWindow: '—',
     maxOutput: '—',
-    caps: looksLikeEmbeddingModel(id) ? ['Embedding'] : [],
-    price: '本地运行'
+    caps: [...caps],
+    price: '—'
   }
 }
 

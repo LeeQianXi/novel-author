@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { Provider } from '~/types/studio'
+import type { ModelInfo, Provider } from '~/types/studio'
 import { EMBEDDING_ROLE } from '~/types/enums'
 import {
   useModelsQuery,
@@ -35,7 +35,7 @@ const projectItems = computed(() => novels.value.map(project => ({
   label: project.title,
   value: project.id
 })))
-const modelItems = computed(() => models.value.map(model => ({
+const chatModelItems = computed(() => models.value.filter(model => !model.caps.includes('Embedding')).map(model => ({
   label: model.name,
   value: model.id
 })))
@@ -46,7 +46,7 @@ const embeddingModelItems = computed(() => models.value
     value: model.id
   })))
 function bindingModelItems(binding: { role: string }) {
-  return binding.role === EMBEDDING_ROLE ? embeddingModelItems.value : modelItems.value
+  return binding.role === EMBEDDING_ROLE ? embeddingModelItems.value : chatModelItems.value
 }
 const bindings = computed(() => roleBindings.value.filter(binding => binding.projectId === selectedProjectId.value))
 const selectedProject = computed(() => novels.value.find(project => project.id === selectedProjectId.value))
@@ -58,6 +58,25 @@ const syncingProviderId = ref<string | null>(null)
 const removeProviderOpen = ref(false)
 const removingProvider = ref<Provider | null>(null)
 const removingProviderBusy = ref(false)
+const modelTestOpen = ref(false)
+const modelTestProviderId = ref<string | null>(null)
+const modelTestModelId = ref<string | undefined>()
+
+const modelTestProvider = computed(() => (
+  providers.value.find(provider => provider.id === modelTestProviderId.value) ?? null
+))
+const modelTestModels = computed(() => models.value.filter(model => (
+  model.providerId === modelTestProviderId.value && !model.caps.includes('Embedding')
+)))
+
+function openModelTest(model: ModelInfo) {
+  if (model.caps.includes('Embedding')) {
+    return
+  }
+  modelTestProviderId.value = model.providerId
+  modelTestModelId.value = model.id
+  modelTestOpen.value = true
+}
 
 const { mutateAsync: updateBindingMutation } = useMutation({
   mutation: (input: { id: string, patch: { primary?: string, backup?: string } }) => $fetch(`/api/role-bindings/${input.id}`, {
@@ -245,7 +264,7 @@ async function removeProvider() {
           </div>
 
           <div class="overflow-x-auto rounded-2xl border border-default">
-            <table class="w-full min-w-[760px] text-left text-sm">
+            <table class="w-full min-w-[840px] text-left text-sm">
               <thead class="border-b border-default bg-elevated/40 text-xs text-dimmed">
                 <tr>
                   <th class="px-4 py-3 font-medium">
@@ -265,6 +284,9 @@ async function removeProvider() {
                   </th>
                   <th class="px-4 py-3 font-medium">
                     价格 / 来源
+                  </th>
+                  <th class="px-4 py-3 font-medium">
+                    操作
                   </th>
                 </tr>
               </thead>
@@ -290,7 +312,10 @@ async function removeProvider() {
                     {{ model.maxOutput }}
                   </td>
                   <td class="px-4 py-3">
-                    <div class="flex flex-wrap gap-1">
+                    <div
+                      v-if="model.caps.length"
+                      class="flex flex-wrap gap-1"
+                    >
                       <UBadge
                         v-for="cap in model.caps"
                         :key="cap"
@@ -301,9 +326,28 @@ async function removeProvider() {
                         {{ cap }}
                       </UBadge>
                     </div>
+                    <span
+                      v-else
+                      class="text-xs text-dimmed"
+                    >
+                      —
+                    </span>
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-xs text-muted">
                     {{ model.price }}
+                  </td>
+                  <td class="whitespace-nowrap px-4 py-3">
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-play"
+                      label="测试"
+                      :disabled="model.caps.includes('Embedding')"
+                      :title="model.caps.includes('Embedding') ? 'Embedding 模型暂不支持文本测试' : undefined"
+                      :aria-label="`测试模型 ${model.name}`"
+                      @click="openModelTest(model)"
+                    />
                   </td>
                 </tr>
               </tbody>
@@ -353,6 +397,13 @@ async function removeProvider() {
       v-model:open="providerFormOpen"
       :provider="editingProvider"
       @remove="openRemoveProvider"
+    />
+
+    <ModelTestModal
+      v-model:open="modelTestOpen"
+      :provider="modelTestProvider"
+      :models="modelTestModels"
+      :model-id="modelTestModelId"
     />
 
     <UModal

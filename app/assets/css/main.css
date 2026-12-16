@@ -376,6 +376,12 @@ body {
   scrollbar-gutter: auto;
 }
 
+.scheduling-member-body {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
 .project-cover--amber {
   background:
     radial-gradient(120% 120% at 12% 0%, #F1E6CE, transparent 58%),

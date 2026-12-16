@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { getValidatedRouterParams } from 'h3'
+import { createError, getRouterParam, getValidatedRouterParams } from 'h3'
 import { z } from 'zod'
 import {
   APPROVAL_DECISIONS,
@@ -14,6 +14,7 @@ import {
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
 } from '../../app/types/enums'
+import { SCHEDULING_INTERVENTION_ACTIONS } from '../../app/types/scheduling'
 
 /**
  * Mock API 的请求校验 schema（字符串 ID）。
@@ -41,6 +42,31 @@ export async function readIdParam(event: H3Event, label: string) {
   const params = await getValidatedRouterParams(event, data => schema.parse(data))
   return params.id
 }
+
+export function readRouteParam(event: H3Event, name: string, label: string) {
+  const value = getRouterParam(event, name)
+  if (!value) {
+    throw createError({ statusCode: 400, statusMessage: `缺少${label} id` })
+  }
+  return value
+}
+
+export const schedulingModelSchema = z.object({
+  model: requiredText('模型不能为空').max(200, '模型标识过长')
+})
+
+export const schedulingInterventionSchema = z.object({
+  action: z.enum(SCHEDULING_INTERVENTION_ACTIONS, '干预动作无效'),
+  note: z.string().trim().max(1000, '干预指令过长').optional()
+}).superRefine((value, ctx) => {
+  if (value.action === 'message' && !value.note) {
+    ctx.addIssue({
+      code: 'custom',
+      message: '人工指令不能为空',
+      path: ['note']
+    })
+  }
+})
 
 export const approvalDecisionSchema = z.object({
   decision: z.enum(APPROVAL_DECISIONS, 'decision 只能是 approved 或 rejected')

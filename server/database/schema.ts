@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar, vector } from 'drizzle-orm/pg-core'
+import type { NodeField } from '../../app/types/studio'
 import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
 import type { NodeTypeField } from './validation'
 
@@ -436,3 +437,98 @@ export const chapterRuleRelation = pgTable('chapter_rule_relation', {
 
 export type ChapterRuleRelation = typeof chapterRuleRelation.$inferSelect
 export type NewChapterRuleRelation = typeof chapterRuleRelation.$inferInsert
+
+// 工作流、审批与调用日志预留表；运行时 API 尚未接入，当前没有业务数据。
+export const task = pgTable('task', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  title: varchar('title', { length: 200 }).notNull(),
+  role: varchar('role', { length: 40 }).notNull(),
+  // 模型展示快照；provider/model 外键为后续真实任务执行预留。
+  model: varchar('model', { length: 200 }).notNull(),
+  providerId: varchar('provider_id', { length: 64 }),
+  modelId: varchar('model_id', { length: 200 }),
+  status: varchar('status', { length: 20 }).notNull().default('queued'),
+  progress: integer('progress'),
+  summary: text('summary').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('task_novel_id_idx').on(table.novelId),
+  index('task_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'task_provider_model_fk',
+    columns: [table.providerId, table.modelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('set null'),
+  check('task_title_not_blank', sql`btrim(${table.title}) <> ''`),
+  check('task_model_not_blank', sql`btrim(${table.model}) <> ''`),
+  check('task_role_valid', sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`),
+  check('task_status_valid', sql`${table.status} in ('queued', 'running', 'blocked', 'done', 'failed')`),
+  check('task_progress_valid', sql`${table.progress} is null or (${table.progress} >= 0 and ${table.progress} <= 100)`),
+  check('task_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`)
+])
+
+export type Task = typeof task.$inferSelect
+export type NewTask = typeof task.$inferInsert
+
+export const approval = pgTable('approval', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 30 }).notNull(),
+  title: varchar('title', { length: 200 }).notNull(),
+  description: text('description').notNull().default(''),
+  source: varchar('source', { length: 200 }).notNull().default(''),
+  risk: varchar('risk', { length: 20 }).notNull().default('low'),
+  evidence: text('evidence').notNull().default(''),
+  diff: jsonb('diff').$type<NodeField[]>().notNull().default(sql`'[]'::jsonb`),
+  status: varchar('status', { length: 20 }).notNull().default('pending'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('approval_novel_id_idx').on(table.novelId),
+  index('approval_status_idx').on(table.status),
+  check('approval_title_not_blank', sql`btrim(${table.title}) <> ''`),
+  check('approval_kind_valid', sql`${table.kind} in ('setting_change', 'chapter_submit', 'new_node', 'state_extraction')`),
+  check('approval_risk_valid', sql`${table.risk} in ('low', 'medium', 'high')`),
+  check('approval_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
+])
+
+export type Approval = typeof approval.$inferSelect
+export type NewApproval = typeof approval.$inferInsert
+
+export const callLog = pgTable('call_log', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  taskId: varchar('task_id', { length: 64 }).references(() => task.id, { onDelete: 'set null' }),
+  role: varchar('role', { length: 40 }).notNull(),
+  // 模型展示快照；provider/model 外键为后续真实调用日志预留。
+  model: varchar('model', { length: 200 }).notNull(),
+  providerId: varchar('provider_id', { length: 64 }),
+  modelId: varchar('model_id', { length: 200 }),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  success: boolean('success').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('call_log_novel_id_idx').on(table.novelId),
+  index('call_log_task_id_idx').on(table.taskId),
+  index('call_log_created_at_idx').on(table.createdAt),
+  index('call_log_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'call_log_provider_model_fk',
+    columns: [table.providerId, table.modelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('set null'),
+  check('call_log_role_valid', sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`),
+  check('call_log_model_not_blank', sql`btrim(${table.model}) <> ''`),
+  check('call_log_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`),
+  check('call_log_input_tokens_nonnegative', sql`${table.inputTokens} >= 0`),
+  check('call_log_output_tokens_nonnegative', sql`${table.outputTokens} >= 0`),
+  check('call_log_latency_nonnegative', sql`${table.latencyMs} >= 0`)
+])
+
+export type CallLog = typeof callLog.$inferSelect
+export type NewCallLog = typeof callLog.$inferInsert

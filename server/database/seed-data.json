@@ -184,6 +184,15 @@
       "permission": "只读"
     },
     {
+      "id": "rb-wugang-7",
+      "projectId": "wugang",
+      "role": "worldbuilding_manager",
+      "primary": "claude-sonnet-4",
+      "backup": "gpt-4.1",
+      "output": "世界观节点与关系维护",
+      "permission": "只写设定草稿"
+    },
+    {
       "id": "rb-shanhai-1",
       "projectId": "shanhai",
       "role": "lead_editor",
@@ -238,6 +247,15 @@
       "permission": "只读"
     },
     {
+      "id": "rb-shanhai-7",
+      "projectId": "shanhai",
+      "role": "worldbuilding_manager",
+      "primary": "claude-sonnet-4",
+      "backup": "gpt-4.1",
+      "output": "世界观节点与关系维护",
+      "permission": "只写设定草稿"
+    },
+    {
       "id": "rb-qiri-1",
       "projectId": "qiri",
       "role": "lead_editor",
@@ -290,6 +308,15 @@
       "backup": "BAAI/bge-m3",
       "output": "文本向量",
       "permission": "只读"
+    },
+    {
+      "id": "rb-qiri-7",
+      "projectId": "qiri",
+      "role": "worldbuilding_manager",
+      "primary": "claude-sonnet-4",
+      "backup": "gpt-4.1",
+      "output": "世界观节点与关系维护",
+      "permission": "只写设定草稿"
     }
   ],
   "projects": [

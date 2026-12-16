@@ -1,11 +1,11 @@
 # 墨案数据模型 ER 图
 
-本文基于 [`server/database/schema.ts`](../server/database/schema.ts) 梳理当前 Drizzle schema，包含全部 **17 张表**。
+本文基于 [`server/database/schema.ts`](../server/database/schema.ts) 梳理当前 Drizzle schema，包含全部 **20 张表**。
 图中使用中文注释说明字段用途；`PK` 为主键，`FK` 为外键。关系使用 Mermaid ER 语法表达，`||` 表示唯一一方，`o{` 表示零到多方，`o|` 表示零或一方。
 
 > 渲染版图可直接打开 [`database-er.svg`](./database-er.svg) 并缩放查看。
 
-> **当前数据库状态**：运行库已应用 `0000` 到 `0005` 六条迁移，包含 17 张表，并已通过 `pnpm db:seed` 导入作品、Provider、模型和角色绑定种子数据。作品域、Provider、模型目录、角色绑定和向量索引 API 已切换到数据库；审批、任务、调用日志和章节洞察等尚未开始的功能保持空返回。
+> **当前数据库状态**：Drizzle schema 已定义 20 张表；工作流表的 `0006` 迁移已撤回，待 schema 调整完成后再应用。当前运行库仍为 17 张表，已应用 `0000` 到 `0005` 六条迁移，并通过 `pnpm db:seed` 导入作品、Provider、模型和角色绑定种子数据。作品域、Provider、模型目录、角色绑定和向量索引 API 已切换到数据库；`task`、`approval`、`call_log` 对应接口保持空返回。
 
 ## 领域分组
 
@@ -14,6 +14,7 @@
 - **校验规则**：`validation_rule`、`chapter_rule_relation`
 - **模型接入**：`provider`、`provider_credential`、`provider_model`、`role_binding`
 - **向量索引**：`chapter_embedding`、`node_embedding`
+- **工作流与审计**：`task`、`approval`、`call_log`
 
 ## ER 图
 
@@ -256,6 +257,59 @@ erDiagram
     }
 
     %% =========================================================
+    %% 五、工作流与审计
+    %% =========================================================
+
+    %% 任务预留表：API 尚未接入；模型展示快照与可选结构化模型引用并存。
+    TASK {
+        varchar id PK "业务 ID"
+        int novel_id FK "所属小说，删除小说时级联删除"
+        varchar title "任务标题，非空"
+        varchar role "角色机器码"
+        varchar model "模型展示快照，非空"
+        varchar provider_id FK "模型 Provider，可空"
+        varchar model_id FK "模型 ID，可空"
+        varchar status "queued / running / blocked / done / failed"
+        int progress "进度 0..100，可空"
+        text summary "任务摘要，默认空字符串"
+        timestamp created_at "创建时间"
+        timestamp updated_at "更新时间"
+    }
+
+    %% 审批预留表：保存状态抽取、章节提交等审批建议与 diff 快照。
+    APPROVAL {
+        varchar id PK "业务 ID"
+        int novel_id FK "所属小说，删除小说时级联删除"
+        varchar kind "setting_change / chapter_submit / new_node / state_extraction"
+        varchar title "审批标题，非空"
+        text description "审批说明"
+        varchar source "审批来源"
+        varchar risk "low / medium / high"
+        text evidence "证据摘录"
+        jsonb diff "字段变更展示数组"
+        varchar status "pending / approved / rejected"
+        timestamp created_at "创建时间"
+        timestamp decided_at "处理时间，可空"
+        timestamp updated_at "更新时间"
+    }
+
+    %% 调用日志预留表：模型调用记录，任务删除后保留日志。
+    CALL_LOG {
+        varchar id PK "业务 ID"
+        int novel_id FK "所属小说，删除小说时级联删除"
+        varchar task_id FK "关联任务，可空；任务删除时置空"
+        varchar role "角色机器码"
+        varchar model "模型展示快照，非空"
+        varchar provider_id FK "模型 Provider，可空"
+        varchar model_id FK "模型 ID，可空"
+        int input_tokens "输入 token 数，>= 0"
+        int output_tokens "输出 token 数，>= 0"
+        int latency_ms "调用耗时毫秒，>= 0"
+        boolean success "是否成功"
+        timestamp created_at "调用时间"
+    }
+
+    %% =========================================================
     %% 关系
     %% =========================================================
 
@@ -293,6 +347,12 @@ erDiagram
     NODE ||--o{ NODE_EMBEDDING : "节点分块"
     PROVIDER_MODEL ||--o{ CHAPTER_EMBEDDING : "模型标识"
     PROVIDER_MODEL ||--o{ NODE_EMBEDDING : "模型标识"
+    NOVEL ||--o{ TASK : "拥有任务"
+    NOVEL ||--o{ APPROVAL : "拥有审批"
+    NOVEL ||--o{ CALL_LOG : "拥有调用日志"
+    TASK ||--o{ CALL_LOG : "产生调用日志"
+    PROVIDER_MODEL ||--o{ TASK : "可选模型引用"
+    PROVIDER_MODEL ||--o{ CALL_LOG : "可选模型引用"
 ```
 
 ## 关系注释
@@ -320,6 +380,11 @@ erDiagram
 | `chapter` → `chapter_embedding` | `(novel_id, chapter_id)` 复合外键 | 1:N | 章节删除级联 | 章节分块；保证向量来源与小说一致 |
 | `node` → `node_embedding` | `(novel_id, node_id)` 复合外键 | 1:N | 节点删除级联 | 节点分块；保证向量来源与小说一致 |
 | `provider_model` → `chapter_embedding` / `node_embedding` | `(provider_id, model_id)` 复合外键 | 1:N | 级联 | 向量记录绑定可用模型；删除模型时级联清理对应缓存 |
+| `novel` → `task` | `task.novel_id` | 1:N | 级联 | 任务归属作品；`provider_id` / `model_id` 同时存在时绑定模型目录 |
+| `novel` → `approval` | `approval.novel_id` | 1:N | 级联 | 审批归属作品；`diff` 保存字段变更快照 |
+| `novel` → `call_log` | `call_log.novel_id` | 1:N | 级联 | 调用日志归属作品 |
+| `task` → `call_log` | `call_log.task_id` | 1:N | 置空 | 任务删除后保留调用历史 |
+| `provider_model` → `task` / `call_log` | 可选 `(provider_id, model_id)` 复合外键 | 1:N | 置空 | 结构化模型引用；模型删除后保留 `model` 展示快照 |
 
 ## 关键约束与注释
 
@@ -332,11 +397,11 @@ erDiagram
 - **节点字段**：`node_type.fields` 和 `node.data` 都使用 JSONB。字段结构由应用层校验，数据库只保证 JSON 形态和默认值。
 - **校验规则**：`validation_rule.enabled` 是规则默认启用状态；`chapter_rule_relation.enabled` 是章节级覆盖。规则 `severity` 只允许 `blocker`、`warning`、`suggestion`。
 - **Provider 与密钥**：Provider 与密钥一对零或一；`provider_credential` 保存 AES-256-GCM 密文、IV、认证标签和密钥版本，主密钥来自环境变量 `PROVIDER_ENCRYPTION_KEY`，接口只返回 `keyHint`。Provider 管理 API 已走数据库。
-- **模型与角色绑定**：`provider_model` 主键为 `(provider_id, model_id)`，模型 API 对外使用 `provider_id:model_id` 作为全局模型标识；`role_binding` 显式保存主/备用 Provider 和模型 ID，通过复合外键保证模型身份。`task`、`call_log` 仍保存模型展示字符串。
+- **模型与角色绑定**：`provider_model` 主键为 `(provider_id, model_id)`，模型 API 对外使用 `provider_id:model_id` 作为全局模型标识；`role_binding` 显式保存主/备用 Provider 和模型 ID，通过复合外键保证模型身份。`task`、`call_log` 同时保存模型展示快照与可空的 Provider/模型外键；模型删除后快照仍保留历史展示。
 - **向量索引**：`chapter_embedding.embedding` 和 `node_embedding.embedding` 使用 pgvector `vector(1024)`；需要 PostgreSQL `vector` 扩展，`0003` 迁移已在开头创建该扩展。两张表分别通过 `(novel_id, chapter_id)` 和 `(novel_id, node_id)` 复合外键级联到章节/节点，通过 `(provider_id, model_id)` 复合外键关联 `provider_model`（模型删除时级联清理向量），唯一约束包含 `provider_id + model_id`，并各自建立基于 `vector_cosine_ops` 的 HNSW 索引；`0003` 已执行。
 - **入参检查**：`provider.protocol` 限定为 `openai`、`anthropic`、`ollama`、`openrouter`；`provider.status` 限定为 `connected`、`configured`、`unconfigured`。
 - **枚举与非负约束**：`novel.status`、`novel.genre`、`node_type.color` 已加枚举 check；`novel.genre` 的持久化值是英文机器码，中文仅用于展示层。`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order` 已加非负 check。
-- **尚未开始的运行时实体**：`Task`、`Approval`、`CallLog` 尚未建模，对应接口返回空数据；`ChapterInsights` 返回空结构。作品域、Provider、模型目录、角色绑定和向量索引已使用数据库。
+- **工作流预留表**：`task`、`approval`、`call_log` 已在 schema 中建模，迁移待 schema 调整完成后重新生成；运行时 API 尚未接入，接口当前返回空数据。`ChapterInsights` 返回空结构。作品域、Provider、模型目录、角色绑定和向量索引已使用数据库。
 
 ## sort_order 策略
 
@@ -355,21 +420,21 @@ erDiagram
 - 向量记录直接读写 pgvector 表：章节映射到 `chapter_embedding`，节点映射到 `node_embedding`；来源章节/节点、Provider 模型和密钥均从数据库解析。检索使用 `embedding <=> query` 的数据库端余弦距离查询。切换向量化模型、修改 Provider 的 Base URL/协议或移除模型的 Embedding 能力会清理受影响索引，需要重新重建。
 - 分块写入与来源删除通过数据库外键级联保持一致：章节或节点删除时对应向量自动清理；重建索引会替换该作品的旧向量。
 
-## 尚未建模的持久化实体
+## 工作流与审计表
 
-当前 schema 还缺少 3 张运行时实体表；`Project` 已由 `novel` 映射，`DashboardData`、`ChapterInsights` 和章节召回结果属于派生数据，不需要单独建表。
+`Project` 已由 `novel` 映射，`DashboardData`、`ChapterInsights` 和章节召回结果属于派生数据，不需要单独建表。`task`、`approval`、`call_log` 已预留持久化 schema，当前 API 尚未接入，表内没有业务数据。
 
-| 缺失表 | 当前承载位置 | 建议关系 | 说明 / 建议字段 |
+| 表 | 当前 API 状态 | 主要关系 | 说明 |
 | --- | --- | --- | --- |
-| `task` | 尚未开始，API 返回 `[]` | `novel_id` → `novel.id` | 标题、角色、模型、状态、进度、摘要；如果任务要定位到具体章节，应补 `chapter_id` |
-| `approval` | 尚未开始，API 返回 `[]` | `novel_id` → `novel.id` | 类型、标题、来源、风险、证据、`diff` JSONB、状态、创建/处理时间；建议补目标对象的明确关联 |
-| `call_log` | 尚未开始，API 返回 `[]` | `novel_id` → `novel.id`；`task_id` → `task.id`（可空） | 当前无运行数据；落库时建议拆成 `input_tokens`、`output_tokens`、`latency_ms`、`success` 等数值字段 |
+| `task` | 返回 `[]` | `novel_id` → `novel.id`；可选 `(provider_id, model_id)` → `provider_model` | 标题、角色、模型展示快照、状态、进度、摘要、创建/更新时间 |
+| `approval` | 返回 `[]` | `novel_id` → `novel.id` | 类型、标题、来源、风险、证据、`diff` JSONB、状态、创建/处理时间 |
+| `call_log` | 返回 `[]` | `novel_id` → `novel.id`；`task_id` → `task.id`（可空）；可选 `(provider_id, model_id)` → `provider_model` | 模型展示快照、输入/输出 token、耗时、成功标记、调用时间 |
 
-`role_binding` 已经通过主/备用 `(provider_id, model_id)` 复合外键解决模型引用；`task`、`call_log` 仍只保存模型 ID 字符串，后续落库时需要补 `provider_id`，或引入全局可引用的模型表。
+后续接入时可在上述基础上补充章节/节点目标关联；当前不引入假设性字段。
 
 ## 已定义表的主要逻辑缺口
 
-当前已定义表的逻辑/功能缺口已逐项确认并处理；尚未建模且尚未开始的 `task`、`approval`、`call_log` 仍留待后续。
+已定义表的逻辑/功能缺口已逐项确认并处理；`task`、`approval`、`call_log` 已有 schema，但功能接入仍需后续实现。
 
 ## 3NF 策略
 
@@ -381,6 +446,7 @@ erDiagram
 - 高频按小说过滤的归属键保留：`chapter.novel_id`、`node.novel_id`。
 - `provider.key_hint` 作为密钥展示缓存保留，避免 Provider 列表每次读取密钥。
 - `chapter_embedding` / `node_embedding` 作为显式物化向量索引缓存，允许保存 `novel_id`、标题、分块文本和 hash；向量索引不是业务源数据。
+- `task.model` / `call_log.model` 作为调用时的展示快照保留；结构化模型引用放在可空的 `(provider_id, model_id)` 复合外键中，模型删除后仍可展示历史记录。
 - 关联表上的 `novel_id`（`chapter_volume`、`chapter_node_relation`、`chapter_rule_relation`、`chapter_previous`）是为了复合外键完整性保留的受控冗余；它不是高频读取缓存，而是明确接受的 3NF 例外。
 - 低频数据不额外缓存：低频读取的归属信息优先从源表查询；除上述例外，新增字段应直接依赖主键或候选键。
 
@@ -398,5 +464,8 @@ erDiagram
 - `chapter_node_relation`：`PRIMARY KEY(chapter_id, node_id)`；`INDEX(node_id)`
 - `chapter_rule_relation`：`PRIMARY KEY(chapter_id, rule_id)`；`INDEX(rule_id)`
 - `provider_model`：`PRIMARY KEY(provider_id, model_id)`；`INDEX(provider_id)`
+- `task`：`INDEX(novel_id)`；`INDEX(provider_id, model_id)`
+- `approval`：`INDEX(novel_id)`；`INDEX(status)`
+- `call_log`：`INDEX(novel_id)`；`INDEX(task_id)`；`INDEX(created_at)`；`INDEX(provider_id, model_id)`
 - `chapter_embedding`：`UNIQUE(chapter_id, chunk_index, provider_id, model_id)`；`INDEX(novel_id)`；`INDEX(provider_id, model_id)`；HNSW `vector_cosine_ops`
 - `node_embedding`：`UNIQUE(node_id, chunk_index, provider_id, model_id)`；`INDEX(novel_id)`；`INDEX(provider_id, model_id)`；HNSW `vector_cosine_ops`

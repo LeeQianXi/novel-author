@@ -1,0 +1,441 @@
+<script setup lang="ts">
+import {
+  DefaultChatTransport,
+  getToolName,
+  isReasoningUIPart,
+  isTextUIPart,
+  isToolUIPart
+} from 'ai'
+import type { UIMessage } from 'ai'
+import { useChat } from '@ai-sdk/vue'
+import { isPartStreaming, isToolStreaming } from '@nuxt/ui/utils/ai'
+import type { SchedulingInterventionAction } from '~/types/scheduling'
+import { useSchedulingMemberQuery } from '~/composables/useStudioQueries'
+import { SCHEDULING_INTERVENTION_LABELS, SCHEDULING_MEMBER_STATUS_META } from '~/utils/scheduling'
+
+const route = useRoute()
+const toast = useToast()
+const projectId = computed(() => String(route.params.id))
+const memberId = computed(() => String(route.params.memberId))
+
+definePageMeta({
+  key: route => route.fullPath
+})
+
+const memberQuery = useSchedulingMemberQuery(projectId, memberId)
+await memberQuery.refresh().catch(() => undefined)
+
+const { data: member } = memberQuery
+
+useHead({
+  title: () => member.value ? `${member.value.name} · 调度成员` : '调度成员'
+})
+
+const statusMeta = computed(() => SCHEDULING_MEMBER_STATUS_META[member.value?.status ?? 'idle'])
+const interventionNote = ref('')
+const pendingAction = ref<SchedulingInterventionAction | null>(null)
+const chatRef = ref<{ scrollToBottom: (smooth?: boolean) => void } | null>(null)
+
+const initialChatMessages = computed<UIMessage[]>(() => {
+  const target = member.value
+  if (!target) {
+    return []
+  }
+  const statusText = target.currentTask
+    ? `我当前正在执行「${target.currentTask}」${target.progress !== null ? `，进度 ${target.progress}%` : ''}。`
+    : '我当前空闲，等待 Leader 调度。'
+  const initial: UIMessage[] = target.messages.length
+    ? target.messages
+    : [{
+        id: `${target.id}-status`,
+        role: 'assistant',
+        parts: [{ type: 'text', text: statusText }]
+      }]
+  const history: UIMessage[] = [...target.interventions].reverse().map(item => ({
+    id: item.id,
+    role: 'user',
+    parts: [{
+      type: 'text',
+      text: item.action === 'message'
+        ? item.note
+        : `【${SCHEDULING_INTERVENTION_LABELS[item.action]}】${item.note}`
+    }]
+  }))
+  return [...initial, ...history]
+})
+
+type ChatPart = UIMessage['parts'][number]
+
+const TOOL_LABELS: Record<string, string> = {
+  list_scheduling_members: '读取调度成员',
+  dispatch_member: '派发任务',
+  interrupt_member: '中断成员任务',
+  call_agent: '调度成员',
+  read_chapter_context: '读取章节上下文',
+  check_continuity: '检查连续性',
+  extract_state: '抽取状态',
+  review_style: '检查语言风格',
+  sync_worldbuilding: '同步设定'
+}
+
+function toolLabel(part: ChatPart) {
+  if (!isToolUIPart(part)) {
+    return ''
+  }
+  const name = getToolName(part)
+  return part.title || TOOL_LABELS[name] || name
+}
+
+function toolStateLabel(part: ChatPart) {
+  if (!isToolUIPart(part)) {
+    return ''
+  }
+  switch (part.state) {
+    case 'input-streaming':
+      return '生成参数'
+    case 'input-available':
+      return '执行中'
+    case 'approval-requested':
+      return '待确认'
+    case 'approval-responded':
+      return '已确认'
+    case 'output-available':
+      return '已完成'
+    case 'output-error':
+      return '执行失败'
+    case 'output-denied':
+      return '已拒绝'
+  }
+}
+
+function toolLoading(part: ChatPart) {
+  return isToolUIPart(part)
+    && (part.state === 'input-streaming' || part.state === 'input-available')
+}
+
+function toolFailed(part: ChatPart) {
+  return isToolUIPart(part)
+    && (part.state === 'output-error' || part.state === 'output-denied')
+}
+
+function toolInput(part: ChatPart) {
+  return isToolUIPart(part) && 'input' in part ? part.input : undefined
+}
+
+function toolOutput(part: ChatPart) {
+  return isToolUIPart(part) && part.state === 'output-available'
+    ? part.output
+    : undefined
+}
+
+function toolErrorText(part: ChatPart) {
+  return isToolUIPart(part) && part.state === 'output-error'
+    ? part.errorText
+    : ''
+}
+
+function formatToolData(value: unknown) {
+  if (typeof value === 'string') {
+    return value
+  }
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+
+async function refreshMember() {
+  await memberQuery.refresh()
+}
+
+async function intervene(action: SchedulingInterventionAction, note?: string) {
+  if (!member.value || pendingAction.value) {
+    return false
+  }
+  pendingAction.value = action
+  try {
+    await $fetch(`/api/novels/${projectId.value}/scheduling/${memberId.value}/interventions`, {
+      method: 'POST',
+      body: { action, note }
+    })
+    await refreshMember()
+    toast.add({
+      title: SCHEDULING_INTERVENTION_LABELS[action],
+      color: 'success'
+    })
+    return true
+  } catch (error) {
+    toast.add({
+      title: '干预失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+    return false
+  } finally {
+    pendingAction.value = null
+  }
+}
+
+const {
+  messages,
+  status,
+  error,
+  sendMessage: sendChatMessage,
+  stop,
+  regenerate,
+  clearError
+} = useChat({
+  id: `${projectId.value}:${memberId.value}`,
+  messages: initialChatMessages.value,
+  transport: new DefaultChatTransport({
+    api: `/api/novels/${projectId.value}/scheduling/${memberId.value}/chat`
+  }),
+  onError(modelError) {
+    toast.add({
+      title: '模型调用失败',
+      description: modelError.message,
+      color: 'error'
+    })
+  },
+  onFinish() {
+    refreshMember().catch(() => undefined)
+  }
+})
+
+watch(() => messages.value.length, async () => {
+  await nextTick()
+  chatRef.value?.scrollToBottom()
+})
+
+async function submitPrompt() {
+  const note = interventionNote.value.trim()
+  if (!note) {
+    toast.add({
+      title: '请输入干预指令',
+      color: 'warning'
+    })
+    return
+  }
+  if (status.value === 'submitted' || status.value === 'streaming') {
+    return
+  }
+  if (error.value) {
+    clearError()
+  }
+  interventionNote.value = ''
+  try {
+    await sendChatMessage({ text: note })
+  } catch (submitError) {
+    interventionNote.value = note
+    if (!error.value) {
+      toast.add({
+        title: '发送失败',
+        description: submitError instanceof Error ? submitError.message : '请稍后重试',
+        color: 'error'
+      })
+    }
+  }
+}
+</script>
+
+<template>
+  <UDashboardPanel
+    id="scheduling-member-panel"
+    :ui="{ body: 'scheduling-member-body' }"
+  >
+    <template #header>
+      <UDashboardNavbar :title="member?.name ?? '调度成员'">
+        <template #right>
+          <UBadge
+            v-if="member"
+            :color="statusMeta.color"
+            variant="subtle"
+          >
+            {{ statusMeta.label }}
+          </UBadge>
+          <UButton
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-arrow-left"
+            label="返回调度"
+            :to="`/projects/${projectId}/scheduling`"
+          />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <div
+        v-if="member"
+        class="member-chat-page"
+      >
+        <UChatMessages
+          ref="chatRef"
+          :messages="messages"
+          :status="status"
+          class="member-chat"
+        >
+          <template #part="{ part, streaming }">
+            <div
+              v-if="isTextUIPart(part)"
+              class="member-chat__text"
+            >
+              {{ part.text }}
+            </div>
+            <UChatReasoning
+              v-else-if="isReasoningUIPart(part)"
+              :text="part.text"
+              :streaming="isPartStreaming(part, streaming)"
+              :default-open="true"
+            />
+            <UChatTool
+              v-else-if="isToolUIPart(part)"
+              :text="toolLabel(part)"
+              :suffix="toolStateLabel(part)"
+              :loading="toolLoading(part) || isToolStreaming(part, streaming)"
+              :streaming="isToolStreaming(part, streaming)"
+              :error="toolFailed(part)"
+              :default-open="true"
+              icon="i-lucide-wrench"
+              variant="card"
+            >
+              <div class="member-chat-tool">
+                <div v-if="toolInput(part) !== undefined">
+                  <span class="member-chat-tool__label">输入</span>
+                  <pre class="member-chat-tool__data">{{ formatToolData(toolInput(part)) }}</pre>
+                </div>
+                <div v-if="toolOutput(part) !== undefined">
+                  <span class="member-chat-tool__label">结果</span>
+                  <pre class="member-chat-tool__data">{{ formatToolData(toolOutput(part)) }}</pre>
+                </div>
+                <div v-if="toolErrorText(part)">
+                  <span class="member-chat-tool__label">错误</span>
+                  <pre class="member-chat-tool__data">{{ toolErrorText(part) }}</pre>
+                </div>
+              </div>
+            </UChatTool>
+          </template>
+        </UChatMessages>
+
+        <UChatPrompt
+          v-model="interventionNote"
+          placeholder="例如：先保留当前版本，等我看完再继续。"
+          :disabled="Boolean(pendingAction)"
+          :error="error"
+          :maxrows="8"
+          class="member-chat-prompt"
+          :ui="{ footer: 'flex-wrap' }"
+          @submit="submitPrompt"
+        >
+          <template #footer>
+            <div class="member-composer__tools">
+              <UButton
+                type="button"
+                label="中断任务"
+                icon="i-lucide-square"
+                color="error"
+                variant="outline"
+                size="sm"
+                :loading="pendingAction === 'interrupt'"
+                :disabled="Boolean(pendingAction) || !member.currentTask"
+                @click="intervene('interrupt')"
+              />
+            </div>
+            <UChatPromptSubmit
+              :status="status"
+              :disabled="Boolean(pendingAction) || !interventionNote.trim()"
+              @stop="stop()"
+              @reload="regenerate()"
+            />
+          </template>
+        </UChatPrompt>
+      </div>
+
+      <div
+        v-else
+        class="member-missing"
+      >
+        <UEmpty
+          icon="i-lucide-user-x"
+          title="找不到这个调度成员"
+          variant="naked"
+          :actions="[{
+            label: '返回调度管理',
+            icon: 'i-lucide-arrow-left',
+            to: `/projects/${projectId}/scheduling`
+          }]"
+        />
+      </div>
+    </template>
+  </UDashboardPanel>
+</template>
+
+<style scoped>
+.member-chat-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  height: calc(100dvh - 3.5rem);
+  min-height: 0;
+  padding: 1rem;
+}
+
+.member-chat {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: 0.75rem;
+  background-color: var(--ui-bg-elevated);
+  scrollbar-gutter: stable;
+}
+
+.member-chat-prompt {
+  flex: 0 0 auto;
+}
+
+.member-chat__text {
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.member-chat-tool {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.member-chat-tool__label {
+  display: block;
+  margin-bottom: 0.15rem;
+  font-size: 0.65rem;
+  color: var(--ui-text-dimmed);
+}
+
+.member-chat-tool__data {
+  margin: 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+  white-space: pre-wrap;
+}
+
+.member-composer__tools {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.member-missing {
+  display: grid;
+  height: calc(100dvh - 3.5rem);
+  min-height: 0;
+  place-items: center;
+}
+</style>

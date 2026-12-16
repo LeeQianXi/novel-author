@@ -43,7 +43,8 @@ const DEFAULT_ROLE_DEFINITIONS = [
   { role: 'continuity_reviewer', output: '带证据的 issue 列表', permission: '只读' },
   { role: 'state_extractor', output: '状态 / 关系 change 提议', permission: '只提议' },
   { role: 'style_editor', output: '修订稿', permission: '只写草稿 / 修订稿' },
-  { role: EMBEDDING_ROLE, output: '文本向量', permission: '只读' }
+  { role: EMBEDDING_ROLE, output: '文本向量', permission: '只读' },
+  { role: 'worldbuilding_manager', output: '世界观节点与关系维护', permission: '只写设定草稿' }
 ] as const
 
 function toRoleBinding(row: RoleBindingRow): RoleBinding {
@@ -61,6 +62,7 @@ function toRoleBinding(row: RoleBindingRow): RoleBinding {
 }
 
 export async function listRoleBindings(): Promise<RoleBinding[]> {
+  await ensureDefaultRoleBindings()
   const result = await pool.query<RoleBindingRow>(
     `${ROLE_BINDING_SELECT} order by rb.novel_id, rb.id`
   )
@@ -178,11 +180,20 @@ export async function updateRoleBinding(
   }
 }
 
-export async function createDefaultRoleBindings(
+async function ensureDefaultRoleBindingsForNovel(
   client: PoolClient,
   novelId: number,
   externalId: string
 ): Promise<void> {
+  const existing = await client.query<{ role: string }>(
+    'select role from role_binding where novel_id = $1',
+    [novelId]
+  )
+  const existingRoles = new Set(existing.rows.map(row => row.role))
+  const missing = DEFAULT_ROLE_DEFINITIONS.filter(binding => !existingRoles.has(binding.role))
+  if (!missing.length) {
+    return
+  }
   const models = await client.query<{ providerId: string, modelId: string, caps: string[] }>(
     `select pm.provider_id as "providerId", pm.model_id as "modelId", pm.caps
      from provider_model pm
@@ -199,7 +210,7 @@ export async function createDefaultRoleBindings(
     Array.isArray(model.caps) && model.caps.includes('Embedding')
   )
 
-  for (const [index, binding] of DEFAULT_ROLE_DEFINITIONS.entries()) {
+  for (const binding of missing) {
     const candidates = binding.role === EMBEDDING_ROLE ? embeddingModels : chatModels
     const primary = candidates[0]
     if (!primary) {
@@ -214,7 +225,7 @@ export async function createDefaultRoleBindings(
           backup_provider_id, backup_model_id, output, permission)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
-        `rb-${externalId}-${index + 1}`,
+        `rb-${externalId}-${DEFAULT_ROLE_DEFINITIONS.findIndex(item => item.role === binding.role) + 1}`,
         novelId,
         binding.role,
         primary.providerId,
@@ -225,5 +236,32 @@ export async function createDefaultRoleBindings(
         binding.permission
       ]
     )
+  }
+}
+
+export async function createDefaultRoleBindings(
+  client: PoolClient,
+  novelId: number,
+  externalId: string
+): Promise<void> {
+  await ensureDefaultRoleBindingsForNovel(client, novelId, externalId)
+}
+
+export async function ensureDefaultRoleBindings(): Promise<void> {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const projects = await client.query<{ id: number, externalId: string }>(
+      'select id, external_id as "externalId" from novel order by id'
+    )
+    for (const project of projects.rows) {
+      await ensureDefaultRoleBindingsForNovel(client, project.id, project.externalId)
+    }
+    await client.query('commit')
+  } catch (error) {
+    await client.query('rollback').catch(() => {})
+    throw error
+  } finally {
+    client.release()
   }
 }
