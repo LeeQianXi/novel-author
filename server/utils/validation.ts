@@ -9,6 +9,7 @@ import {
   NODE_TYPE_ICONS,
   PROJECT_GENRES,
   PROJECT_STATUSES,
+  PROVIDER_PROTOCOLS,
   SEMANTIC_COLORS,
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
@@ -63,6 +64,21 @@ export const chapterMoveSchema = z.object({
 export const chapterOrderSchema = z.object({
   targetChapterId: requiredText('章节排序参数无效'),
   position: z.enum(CHAPTER_ORDER_POSITIONS, '章节排序参数无效')
+})
+
+export const volumeOrderSchema = z.object({
+  targetVolumeId: requiredText('卷排序参数无效'),
+  position: z.enum(CHAPTER_ORDER_POSITIONS, '卷排序参数无效')
+})
+
+export const nodeTypeOrderSchema = z.object({
+  targetTypeId: requiredText('节点类型排序参数无效'),
+  position: z.enum(CHAPTER_ORDER_POSITIONS, '节点类型排序参数无效')
+})
+
+export const semanticSearchSchema = z.object({
+  query: z.string().trim().min(1, '检索内容不能为空').max(2000, '检索内容过长'),
+  limit: z.number().int().min(1, '检索数量无效').max(20, '检索数量无效').default(8)
 })
 
 export const chapterPageQuerySchema = z.object({
@@ -180,6 +196,26 @@ export const validationRuleUpdateSchema = z.object({
   instruction: requiredText('判定指令不能为空').optional(),
   severity: validationSeveritySchema.optional(),
   enabled: z.boolean().optional()
+})
+
+const providerBaseUrl = z.string()
+  .trim()
+  .min(1, 'Base URL 不能为空')
+  .refine(value => /^https?:\/\//.test(value), 'Base URL 必须以 http:// 或 https:// 开头')
+
+export const providerCreateSchema = z.object({
+  name: requiredText('Provider 名称不能为空'),
+  protocol: z.enum(PROVIDER_PROTOCOLS, 'Provider 协议不合法'),
+  baseUrl: providerBaseUrl,
+  apiKey: z.string().optional()
+})
+
+export const providerUpdateSchema = z.object({
+  name: requiredText('Provider 名称不能为空').optional(),
+  protocol: z.enum(PROVIDER_PROTOCOLS, 'Provider 协议不合法').optional(),
+  baseUrl: providerBaseUrl.optional(),
+  apiKey: z.string().optional(),
+  clearApiKey: z.boolean().optional()
 })
 
 export const roleBindingUpdateSchema = z.object({

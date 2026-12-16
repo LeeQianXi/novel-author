@@ -1,4 +1,5 @@
 import { updateNode } from '../../mock/state'
+import { scheduleSourceEmbeddingRefresh } from '../../utils/embeddingService'
 import { nodeUpdateSchema, readIdParam } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
@@ -10,5 +11,6 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: '节点不存在' })
   }
 
+  scheduleSourceEmbeddingRefresh('node', nodeId)
   return node
 })

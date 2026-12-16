@@ -10,11 +10,15 @@ import type {
   ApprovalDecision,
   ChapterOrderPosition,
   Level,
+  ModelInfo,
   NodeType,
   NodeTypeField,
   NodeTypeIcon,
   Project,
   ProjectGenre,
+  Provider,
+  ProviderProtocol,
+  ProviderStatus,
   RoleBinding,
   SemanticColor,
   ValidationRule,
@@ -22,6 +26,7 @@ import type {
   Volume
 } from '../../app/types/studio'
 import { COVER_KEYS } from '../../app/types/enums'
+import { nextSortOrder, SORT_ORDER_STEP, sortOrderForInsertion } from '../../app/utils/sortOrder'
 import { countWords } from '../../app/utils/studio'
 import { createStudioSeed, DEFAULT_NODE_TYPE_SLUGS, makeLevels, makeNodeTypes, makeVolumes, roleSeed } from './seed'
 
@@ -45,14 +50,24 @@ function orderedProjectChapters(projectId: string) {
     return []
   }
   const projectChapters = state.chapters.filter(chapter => chapter.projectId === projectId)
-  return project.volumes.flatMap(volume =>
-    projectChapters.filter(chapter => chapter.volume === volume.title)
-  )
+  return [...project.volumes]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .flatMap(volume =>
+      projectChapters
+        .filter(chapter => chapter.volume === volume.title)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+    )
 }
 
 function nodeTypesOf(projectId: string) {
   return state.nodeTypes
     .filter(type => type.projectId === projectId)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+}
+
+function chaptersOfVolume(projectId: string, volumeTitle: string) {
+  return state.chapters
+    .filter(chapter => chapter.projectId === projectId && chapter.volume === volumeTitle)
     .sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
@@ -121,9 +136,50 @@ export function syncProjectVolumes(projectId: string, volumes: Volume[]): Projec
     }
   }
 
+  const existingSortOrders = new Map(project.volumes.map(volume => [volume.id, volume.sortOrder]))
+  let nextOrder = nextSortOrder(project.volumes)
   project.volumes = volumes
+    .map((volume) => {
+      const existingSortOrder = existingSortOrders.get(volume.id)
+      const sortOrder = existingSortOrder ?? nextOrder
+      if (existingSortOrder === undefined) {
+        nextOrder += SORT_ORDER_STEP
+      }
+      return { ...volume, sortOrder }
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder)
   project.updatedAt = '刚刚'
   return project
+}
+
+export function moveVolumeOrder(
+  volumeId: string,
+  targetVolumeId: string,
+  position: ChapterOrderPosition
+): boolean {
+  if (volumeId === targetVolumeId) {
+    return false
+  }
+  const project = state.projects.find(item =>
+    item.volumes.some(volume => volume.id === volumeId)
+    && item.volumes.some(volume => volume.id === targetVolumeId)
+  )
+  const volume = project?.volumes.find(item => item.id === volumeId)
+  if (!project || !volume) {
+    return false
+  }
+  const siblings = project.volumes
+    .filter(item => item.id !== volumeId)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+  const targetIndex = siblings.findIndex(item => item.id === targetVolumeId)
+  if (targetIndex < 0) {
+    return false
+  }
+  const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
+  volume.sortOrder = sortOrderForInsertion(siblings, insertIndex)
+  project.volumes.sort((a, b) => a.sortOrder - b.sortOrder)
+  project.updatedAt = '刚刚'
+  return true
 }
 
 export function addLevel(input: {
@@ -180,13 +236,14 @@ export function migrateVolumeChapters(fromVolumeId: string, toVolumeId: string):
     return null
   }
 
-  let migrated = 0
-  for (const chapter of state.chapters) {
-    if (chapter.projectId === fromProject.id && chapter.volume === fromVolume.title) {
-      chapter.volume = toVolume.title
-      migrated += 1
-    }
+  const migratedChapters = chaptersOfVolume(fromProject.id, fromVolume.title)
+  let nextOrder = nextSortOrder(chaptersOfVolume(toProject.id, toVolume.title))
+  for (const chapter of migratedChapters) {
+    chapter.volume = toVolume.title
+    chapter.sortOrder = nextOrder
+    nextOrder += SORT_ORDER_STEP
   }
+  const migrated = migratedChapters.length
   return migrated
 }
 
@@ -224,7 +281,8 @@ export function addChapter(
     words: 0,
     updatedAt: '刚刚',
     summary: '尚未填写摘要',
-    content: ''
+    content: '',
+    sortOrder: nextSortOrder(chaptersOfVolume(projectId, volume.title))
   }
   state.chapters.push(chapter)
   project.chapterCount += 1
@@ -241,12 +299,16 @@ export function removeChapter(chapterId: string): boolean {
   const project = chapter ? getProject(chapter.projectId) : null
   if (project) {
     project.chapterCount = Math.max(0, project.chapterCount - 1)
+    project.wordCount = Math.max(0, project.wordCount - (chapter?.words ?? 0))
     project.updatedAt = '刚刚'
   }
   state.chapterRelations = state.chapterRelations.filter(item => item.chapterId !== chapterId)
   for (const relations of state.chapterRelations) {
     relations.previousChapterIds = relations.previousChapterIds.filter(id => id !== chapterId)
   }
+  state.embeddings = state.embeddings.filter(embedding =>
+    !(embedding.sourceType === 'chapter' && embedding.sourceId === chapterId)
+  )
   return true
 }
 
@@ -264,6 +326,9 @@ export function moveChapter(chapterId: string, targetVolumeId: string): Chapter 
 
   state.chapters.splice(index, 1)
   chapter.volume = target.title
+  chapter.sortOrder = nextSortOrder(
+    chaptersOfVolume(chapter.projectId, target.title).filter(item => item.id !== chapterId)
+  )
   chapter.updatedAt = '刚刚'
   state.chapters.push(chapter)
   project.updatedAt = '刚刚'
@@ -275,23 +340,23 @@ export function moveChapterOrder(
   targetChapterId: string,
   position: ChapterOrderPosition
 ): boolean {
-  const fromIndex = state.chapters.findIndex(item => item.id === chapterId)
-  if (fromIndex === -1 || chapterId === targetChapterId) {
+  const chapter = state.chapters.find(item => item.id === chapterId)
+  if (!chapter || chapterId === targetChapterId) {
     return false
   }
-  const chapter = state.chapters[fromIndex]!
   const target = state.chapters.find(item => item.id === targetChapterId)
   if (!target || target.projectId !== chapter.projectId || target.volume !== chapter.volume) {
     return false
   }
 
-  state.chapters.splice(fromIndex, 1)
-  const targetIndex = state.chapters.findIndex(item => item.id === targetChapterId)
+  const siblings = chaptersOfVolume(chapter.projectId, chapter.volume)
+    .filter(item => item.id !== chapterId)
+  const targetIndex = siblings.findIndex(item => item.id === targetChapterId)
   if (targetIndex === -1) {
-    state.chapters.splice(fromIndex, 0, chapter)
     return false
   }
-  state.chapters.splice(position === 'before' ? targetIndex : targetIndex + 1, 0, chapter)
+  const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
+  chapter.sortOrder = sortOrderForInsertion(siblings, insertIndex)
   return true
 }
 
@@ -310,7 +375,7 @@ export function getChapterPage(projectId: string, volumeId: string, page: number
   if (!project || !volume) {
     return null
   }
-  const chapters = state.chapters.filter(item => item.projectId === projectId && item.volume === volume.title)
+  const chapters = chaptersOfVolume(projectId, volume.title)
   const start = (page - 1) * pageSize
   return {
     items: chapters.slice(start, start + pageSize).map(toChapterSummary),
@@ -336,12 +401,16 @@ export function getChapterStats(projectId: string): ChapterStats | null {
 }
 
 export function getContinueChapter(projectId: string): ChapterSummary | null {
-  const chapters = state.chapters.filter(chapter => chapter.projectId === projectId)
+  const chapters = orderedProjectChapters(projectId)
   const chapter = chapters.find(item => item.status === 'draft')
     ?? chapters.find(item => item.status === 'review')
     ?? [...chapters].reverse().find(item => item.status === 'canon')
     ?? chapters[0]
   return chapter ? toChapterSummary(chapter) : null
+}
+
+export function getProjectChapters(projectId: string): Chapter[] {
+  return orderedProjectChapters(projectId)
 }
 
 export function getChapterRelations(chapterId: string): ChapterRelations | null {
@@ -525,6 +594,209 @@ export function removeValidationRule(ruleId: string): boolean {
   return true
 }
 
+export interface ProviderModelSync {
+  id: string
+  name: string
+  contextWindow: string
+  maxOutput: string
+  caps: string[]
+  price: string
+}
+
+function keyHintFor(protocol: ProviderProtocol, apiKey: string) {
+  const key = apiKey.trim()
+  if (!key) {
+    return protocol === 'ollama' ? '无需密钥' : '—'
+  }
+  const prefix = key.startsWith('sk-ant-')
+    ? 'sk-ant-'
+    : key.startsWith('sk-')
+      ? 'sk-'
+      : ''
+  return `${prefix}••••${key.slice(-4)}`
+}
+
+function configuredStatus(provider: Pick<Provider, 'hasKey' | 'protocol'>): ProviderStatus {
+  return provider.hasKey || provider.protocol === 'ollama' ? 'configured' : 'unconfigured'
+}
+
+export function getProvider(providerId: string): Provider | null {
+  return state.providers.find(provider => provider.id === providerId) ?? null
+}
+
+export function getProviderCredential(providerId: string): string | null {
+  return state.providerCredentials.find(item => item.providerId === providerId)?.apiKey ?? null
+}
+
+export function addProvider(input: {
+  name: string
+  protocol: ProviderProtocol
+  baseUrl: string
+  apiKey?: string
+}): Provider | null {
+  const name = input.name.trim()
+  const baseUrl = input.baseUrl.trim()
+  if (!name || !baseUrl) {
+    return null
+  }
+  const apiKey = input.apiKey?.trim() ?? ''
+  const provider: Provider = {
+    id: `provider-${Date.now()}-${state.providers.length + 1}`,
+    name,
+    protocol: input.protocol,
+    baseUrl,
+    status: 'unconfigured',
+    keyHint: keyHintFor(input.protocol, apiKey),
+    hasKey: Boolean(apiKey),
+    modelCount: 0,
+    lastSync: '—'
+  }
+  provider.status = configuredStatus(provider)
+  state.providers.push(provider)
+  if (apiKey) {
+    state.providerCredentials.push({ providerId: provider.id, apiKey })
+  }
+  return provider
+}
+
+export function updateProvider(
+  providerId: string,
+  patch: {
+    name?: string
+    protocol?: ProviderProtocol
+    baseUrl?: string
+    apiKey?: string
+    clearApiKey?: boolean
+  }
+): Provider | null {
+  const provider = state.providers.find(item => item.id === providerId)
+  if (!provider) {
+    return null
+  }
+  let connectionChanged = false
+  let nameChanged = false
+
+  if (patch.name !== undefined) {
+    provider.name = patch.name.trim()
+    nameChanged = true
+  }
+  if (patch.protocol !== undefined && patch.protocol !== provider.protocol) {
+    provider.protocol = patch.protocol
+    connectionChanged = true
+  }
+  if (patch.baseUrl !== undefined && patch.baseUrl.trim() !== provider.baseUrl) {
+    provider.baseUrl = patch.baseUrl.trim()
+    connectionChanged = true
+  }
+  if (patch.clearApiKey) {
+    state.providerCredentials = state.providerCredentials.filter(item => item.providerId !== providerId)
+    provider.hasKey = false
+    connectionChanged = true
+  } else if (patch.apiKey?.trim()) {
+    const existing = state.providerCredentials.find(item => item.providerId === providerId)
+    if (existing) {
+      existing.apiKey = patch.apiKey.trim()
+    } else {
+      state.providerCredentials.push({ providerId, apiKey: patch.apiKey.trim() })
+    }
+    provider.hasKey = true
+    connectionChanged = true
+  }
+
+  if (connectionChanged) {
+    provider.keyHint = keyHintFor(provider.protocol, getProviderCredential(providerId) ?? '')
+    provider.status = configuredStatus(provider)
+    provider.lastSync = '—'
+  }
+
+  if (nameChanged) {
+    for (const model of state.models) {
+      if (model.providerId === providerId) {
+        model.provider = provider.name
+      }
+    }
+  }
+  return provider
+}
+
+export function removeProvider(providerId: string): { removed: boolean, inUse: boolean } {
+  const index = state.providers.findIndex(item => item.id === providerId)
+  if (index === -1) {
+    return { removed: false, inUse: false }
+  }
+  const modelIds = new Set(
+    state.models.filter(model => model.providerId === providerId).map(model => model.id)
+  )
+  const inUse = state.roleBindings.some(binding =>
+    modelIds.has(binding.primary) || modelIds.has(binding.backup)
+  )
+  if (inUse) {
+    return { removed: false, inUse: true }
+  }
+  state.providers.splice(index, 1)
+  state.providerCredentials = state.providerCredentials.filter(item => item.providerId !== providerId)
+  state.models = state.models.filter(model => model.providerId !== providerId)
+  return { removed: true, inUse: false }
+}
+
+export function setProviderConnectionStatus(providerId: string, connected: boolean): Provider | null {
+  const provider = state.providers.find(item => item.id === providerId)
+  if (!provider) {
+    return null
+  }
+  provider.status = connected ? 'connected' : configuredStatus(provider)
+  return provider
+}
+
+export function replaceProviderModels(
+  providerId: string,
+  incoming: ProviderModelSync[]
+): ModelInfo[] | null {
+  const provider = state.providers.find(item => item.id === providerId)
+  if (!provider) {
+    return null
+  }
+  const previous = new Map(
+    state.models.filter(model => model.providerId === providerId).map(model => [model.id, model])
+  )
+  const usedByOthers = new Set(
+    state.models.filter(model => model.providerId !== providerId).map(model => model.id)
+  )
+  const seen = new Set<string>()
+  const models: ModelInfo[] = []
+
+  for (const item of incoming) {
+    if (!item.id || seen.has(item.id)) {
+      continue
+    }
+    seen.add(item.id)
+    const previousModel = previous.get(item.id)
+    const id = usedByOthers.has(item.id) ? `${providerId}:${item.id}` : item.id
+    models.push({
+      id,
+      name: item.name.trim() || previousModel?.name || item.id,
+      provider: provider.name,
+      providerId,
+      contextWindow: item.contextWindow && item.contextWindow !== '—'
+        ? item.contextWindow
+        : previousModel?.contextWindow ?? '—',
+      maxOutput: item.maxOutput && item.maxOutput !== '—'
+        ? item.maxOutput
+        : previousModel?.maxOutput ?? '—',
+      caps: item.caps.length ? item.caps : previousModel?.caps ?? [],
+      price: item.price && item.price !== '—'
+        ? item.price
+        : previousModel?.price ?? '—'
+    })
+  }
+
+  state.models = state.models.filter(model => model.providerId !== providerId).concat(models)
+  provider.modelCount = models.length
+  provider.lastSync = '刚刚'
+  provider.status = 'connected'
+  return models
+}
+
 export function updateChapter(chapterId: string, patch: { title?: string, summary?: string, content?: string }): Chapter | null {
   const chapter = state.chapters.find(item => item.id === chapterId)
   if (!chapter) {
@@ -537,8 +809,13 @@ export function updateChapter(chapterId: string, patch: { title?: string, summar
     chapter.summary = patch.summary
   }
   if (patch.content !== undefined) {
+    const previousWords = chapter.words
     chapter.content = patch.content
     chapter.words = countWords(patch.content)
+    const project = getProject(chapter.projectId)
+    if (project) {
+      project.wordCount = Math.max(0, project.wordCount + chapter.words - previousWords)
+    }
   }
   chapter.updatedAt = '刚刚'
   return chapter
@@ -591,7 +868,7 @@ export function addNodeType(input: {
     color: input.color,
     icon: input.icon ?? 'i-lucide-shapes',
     fields: input.fields ?? [],
-    sortOrder: input.sortOrder ?? nodeTypesOf(input.projectId).length,
+    sortOrder: input.sortOrder ?? nextSortOrder(nodeTypesOf(input.projectId)),
     meta: {}
   }
   state.nodeTypes.push(nodeType)
@@ -607,6 +884,29 @@ export function updateNodeType(
     return false
   }
   Object.assign(nodeType, patch)
+  return true
+}
+
+export function moveNodeTypeOrder(
+  typeId: string,
+  targetTypeId: string,
+  position: ChapterOrderPosition
+): boolean {
+  if (typeId === targetTypeId) {
+    return false
+  }
+  const nodeType = state.nodeTypes.find(item => item.id === typeId)
+  const target = state.nodeTypes.find(item => item.id === targetTypeId)
+  if (!nodeType || !target || nodeType.projectId !== target.projectId) {
+    return false
+  }
+  const siblings = nodeTypesOf(nodeType.projectId).filter(item => item.id !== typeId)
+  const targetIndex = siblings.findIndex(item => item.id === targetTypeId)
+  if (targetIndex < 0) {
+    return false
+  }
+  const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
+  nodeType.sortOrder = sortOrderForInsertion(siblings, insertIndex)
   return true
 }
 
@@ -669,5 +969,12 @@ export function removeNode(nodeId: string): boolean {
   state.chapterRelations = state.chapterRelations.filter(relations =>
     relations.nodeRelations.length > 0 || relations.previousChapterIds.length > 0
   )
+  state.embeddings = state.embeddings.filter(embedding =>
+    !(embedding.sourceType === 'node' && embedding.sourceId === nodeId)
+  )
   return true
+}
+
+export function clearProjectEmbeddings(projectId: string) {
+  state.embeddings = state.embeddings.filter(embedding => embedding.projectId !== projectId)
 }

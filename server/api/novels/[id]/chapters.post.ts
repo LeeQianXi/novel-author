@@ -1,4 +1,5 @@
 import { addChapter, getStudioState } from '../../../mock/state'
+import { scheduleSourceEmbeddingRefresh } from '../../../utils/embeddingService'
 import { chapterCreateSchema, readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
@@ -18,5 +19,6 @@ export default defineEventHandler(async (event) => {
   if (!chapter) {
     throw createError({ statusCode: 400, statusMessage: '小说没有可用的卷' })
   }
+  scheduleSourceEmbeddingRefresh('chapter', chapter.id)
   return chapter
 })

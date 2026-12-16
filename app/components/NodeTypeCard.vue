@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import type { NodeType } from '~/types/studio'
 
-defineProps<{
+const props = defineProps<{
   type: NodeType
   nodeCount: number
+  canMoveUp?: boolean
+  canMoveDown?: boolean
+  moving?: boolean
 }>()
 
-const emit = defineEmits<{ edit: [type: NodeType] }>()
+const emit = defineEmits<{
+  edit: [type: NodeType]
+  move: [direction: 'up' | 'down']
+}>()
 </script>
 
 <template>
@@ -22,14 +28,36 @@ const emit = defineEmits<{ edit: [type: NodeType] }>()
             class="node-type-card__glyph"
           />
         </span>
-        <UButton
-          icon="i-lucide-pencil"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          :aria-label="`编辑类型 ${type.name}`"
-          @click="emit('edit', type)"
-        />
+        <div class="flex items-center gap-1">
+          <UButton
+            icon="i-lucide-chevron-up"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="`上移类型 ${props.type.name}`"
+            title="上移"
+            :disabled="!props.canMoveUp || props.moving"
+            @click="emit('move', 'up')"
+          />
+          <UButton
+            icon="i-lucide-chevron-down"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="`下移类型 ${props.type.name}`"
+            title="下移"
+            :disabled="!props.canMoveDown || props.moving"
+            @click="emit('move', 'down')"
+          />
+          <UButton
+            icon="i-lucide-pencil"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="`编辑类型 ${props.type.name}`"
+            @click="emit('edit', type)"
+          />
+        </div>
       </div>
     </template>
     <template #leading>

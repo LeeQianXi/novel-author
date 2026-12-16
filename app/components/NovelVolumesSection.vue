@@ -5,6 +5,7 @@ import type { Project, Volume, VolumeStatus } from '~/types/studio'
 import { VOLUME_STATUSES } from '~/types/enums'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
+import { nextSortOrder } from '~/utils/sortOrder'
 import { formatVolumeNumber, formatVolumeTitle, VOLUME_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
@@ -66,7 +67,8 @@ const displayVolumes = computed<Volume[]>(() => {
       id: NEW_VOLUME_ID,
       title: '',
       description: null,
-      status: 'planned'
+      status: 'planned',
+      sortOrder: nextSortOrder(props.volumes)
     }
   ]
 })
@@ -116,6 +118,17 @@ function nextVolumeId() {
   }
 }
 
+async function invalidateVolumeQueries() {
+  await Promise.all([
+    queryCache.invalidateQueries({ key: queryKeys.novels() }),
+    queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
+    queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
+    queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
+  ])
+}
+
 const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutation({
   mutation: (volumes: Volume[]) => $fetch<Project>(`/api/novels/${props.projectId}`, {
     method: 'PATCH',
@@ -123,15 +136,23 @@ const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutat
   }),
   async onSuccess(updated) {
     novelStore.upsert(updated)
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.novels() }),
-      queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
-    ])
+    await invalidateVolumeQueries()
   }
+})
+
+const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = useMutation({
+  mutation: (input: {
+    volumeId: string
+    targetVolumeId: string
+    position: 'before' | 'after'
+  }) => $fetch(`/api/volumes/${input.volumeId}/order`, {
+    method: 'POST',
+    body: {
+      targetVolumeId: input.targetVolumeId,
+      position: input.position
+    }
+  }),
+  onSuccess: () => invalidateVolumeQueries()
 })
 
 const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
@@ -151,7 +172,7 @@ const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
   }
 })
 
-const saving = computed(() => savingVolumes.value || migrating.value)
+const saving = computed(() => savingVolumes.value || migrating.value || reorderingVolumes.value)
 
 async function persistVolumes(volumes: Volume[], success: string) {
   try {
@@ -242,7 +263,8 @@ async function saveEdit() {
     id: current?.id ?? nextVolumeId(),
     title,
     description: editForm.description.trim() || null,
-    status: editForm.status
+    status: editForm.status,
+    sortOrder: current?.sortOrder ?? nextSortOrder(props.volumes)
   }
   const next = current
     ? props.volumes.map(item => item.id === volume.id ? volume : item)
@@ -291,13 +313,26 @@ async function dropVolume(index: number) {
     return
   }
 
-  const order = [...props.volumes]
-  const [moved] = order.splice(from, 1)
-  if (!moved) {
+  const source = props.volumes[from]
+  const target = props.volumes[index]
+  if (!source || !target) {
     return
   }
-  order.splice(index, 0, moved)
-  await persistVolumes(order, '卷顺序已更新')
+  const position = from < index ? 'after' : 'before'
+  try {
+    await reorderVolumesMutation({
+      volumeId: source.id,
+      targetVolumeId: target.id,
+      position
+    })
+    toast.add({ title: '卷顺序已更新', color: 'success' })
+  } catch (error) {
+    toast.add({
+      title: '调整卷顺序失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  }
 }
 </script>
 

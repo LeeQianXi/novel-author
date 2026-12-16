@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
+import type { Provider } from '~/types/studio'
+import { EMBEDDING_ROLE } from '~/types/enums'
 import {
   useModelsQuery,
   useNovelsQuery,
@@ -37,12 +39,25 @@ const modelItems = computed(() => models.value.map(model => ({
   label: model.name,
   value: model.id
 })))
+const embeddingModelItems = computed(() => models.value
+  .filter(model => model.caps.includes('Embedding'))
+  .map(model => ({
+    label: model.name,
+    value: model.id
+  })))
+function bindingModelItems(binding: { role: string }) {
+  return binding.role === EMBEDDING_ROLE ? embeddingModelItems.value : modelItems.value
+}
 const bindings = computed(() => roleBindings.value.filter(binding => binding.projectId === selectedProjectId.value))
 const selectedProject = computed(() => novels.value.find(project => project.id === selectedProjectId.value))
 
-function placeholder(title: string) {
-  toast.add({ title, color: 'info' })
-}
+const providerFormOpen = ref(false)
+const editingProvider = ref<Provider | null>(null)
+const testingProviderId = ref<string | null>(null)
+const syncingProviderId = ref<string | null>(null)
+const removeProviderOpen = ref(false)
+const removingProvider = ref<Provider | null>(null)
+const removingProviderBusy = ref(false)
 
 const { mutateAsync: updateBindingMutation } = useMutation({
   mutation: (input: { id: string, patch: { primary?: string, backup?: string } }) => $fetch(`/api/role-bindings/${input.id}`, {
@@ -54,6 +69,125 @@ const { mutateAsync: updateBindingMutation } = useMutation({
 
 async function updateBinding(id: string, patch: { primary?: string, backup?: string }) {
   await updateBindingMutation({ id, patch })
+}
+
+function openCreateProvider() {
+  editingProvider.value = null
+  providerFormOpen.value = true
+}
+
+function openEditProvider(provider: Provider) {
+  editingProvider.value = provider
+  providerFormOpen.value = true
+}
+
+function openRemoveProvider(provider: Provider) {
+  removingProvider.value = provider
+  removeProviderOpen.value = true
+}
+
+interface ProviderCheckResult {
+  ok: boolean
+  message?: string
+  latencyMs?: number
+  modelCount?: number
+}
+
+async function testProvider(provider: Provider) {
+  testingProviderId.value = provider.id
+  try {
+    const result = await $fetch<ProviderCheckResult>(`/api/providers/${provider.id}/test`, {
+      method: 'POST'
+    })
+    if (result.ok) {
+      const details = [
+        result.modelCount !== undefined ? `${result.modelCount} 个模型` : '',
+        result.latencyMs !== undefined ? `${result.latencyMs}ms` : ''
+      ].filter(Boolean).join(' · ')
+      toast.add({
+        title: `${provider.name} 连接成功`,
+        description: details || undefined,
+        color: 'success'
+      })
+    } else {
+      toast.add({
+        title: `${provider.name} 连接失败`,
+        description: result.message,
+        color: 'error'
+      })
+    }
+    await queryCache.invalidateQueries({ key: queryKeys.providers() })
+  } catch (error) {
+    toast.add({
+      title: '连接测试失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  } finally {
+    testingProviderId.value = null
+  }
+}
+
+async function syncProvider(provider: Provider) {
+  syncingProviderId.value = provider.id
+  try {
+    const result = await $fetch<ProviderCheckResult>(`/api/providers/${provider.id}/sync`, {
+      method: 'POST'
+    })
+    if (result.ok) {
+      toast.add({
+        title: `${provider.name} 同步完成`,
+        description: result.modelCount !== undefined ? `共 ${result.modelCount} 个模型` : undefined,
+        color: 'success'
+      })
+    } else {
+      toast.add({
+        title: `${provider.name} 同步失败`,
+        description: result.message,
+        color: 'error'
+      })
+    }
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.providers() }),
+      queryCache.invalidateQueries({ key: queryKeys.models() })
+    ])
+  } catch (error) {
+    toast.add({
+      title: '同步模型失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  } finally {
+    syncingProviderId.value = null
+  }
+}
+
+async function removeProvider() {
+  if (!removingProvider.value) {
+    return
+  }
+  removingProviderBusy.value = true
+  try {
+    await $fetch(`/api/providers/${removingProvider.value.id}`, { method: 'DELETE' })
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.providers() }),
+      queryCache.invalidateQueries({ key: queryKeys.models() })
+    ])
+    toast.add({
+      title: `已移除 Provider「${removingProvider.value.name}」`,
+      color: 'success'
+    })
+    removeProviderOpen.value = false
+    providerFormOpen.value = false
+  } catch (error) {
+    toast.add({
+      title: '移除 Provider 失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  } finally {
+    removingProviderBusy.value = false
+  }
 }
 </script>
 
@@ -74,7 +208,7 @@ async function updateBinding(id: string, patch: { primary?: string, backup?: str
           <UButton
             icon="i-lucide-plus"
             label="添加 Provider"
-            @click="placeholder('添加 Provider 尚未接入')"
+            @click="openCreateProvider"
           />
         </template>
       </UPageHeader>
@@ -94,8 +228,11 @@ async function updateBinding(id: string, patch: { primary?: string, backup?: str
               v-for="provider in providers"
               :key="provider.id"
               :provider="provider"
-              @sync="placeholder('同步模型尚未接入')"
-              @test="placeholder('连接测试尚未接入')"
+              :testing="testingProviderId === provider.id"
+              :syncing="syncingProviderId === provider.id"
+              @edit="openEditProvider(provider)"
+              @sync="syncProvider(provider)"
+              @test="testProvider(provider)"
             />
           </UPageGrid>
         </section>
@@ -196,7 +333,7 @@ async function updateBinding(id: string, patch: { primary?: string, backup?: str
               v-for="binding in bindings"
               :key="binding.id"
               :binding="binding"
-              :model-items="modelItems"
+              :model-items="bindingModelItems(binding)"
               @patch="patch => updateBinding(binding.id, patch)"
             />
           </UPageGrid>
@@ -211,5 +348,43 @@ async function updateBinding(id: string, patch: { primary?: string, backup?: str
         </section>
       </UContainer>
     </UPageBody>
+
+    <ProviderFormSlideover
+      v-model:open="providerFormOpen"
+      :provider="editingProvider"
+      @remove="openRemoveProvider"
+    />
+
+    <UModal
+      v-model:open="removeProviderOpen"
+      title="移除 Provider"
+    >
+      <template #body>
+        <p
+          v-if="removingProvider"
+          class="text-sm leading-6 text-default"
+        >
+          移除「{{ removingProvider.name }}」后，其密钥和已同步模型目录会一起删除；被角色绑定的 Provider 不能移除。
+        </p>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="取消"
+            :disabled="removingProviderBusy"
+            @click="removeProviderOpen = false"
+          />
+          <UButton
+            color="error"
+            icon="i-lucide-trash-2"
+            label="移除 Provider"
+            :loading="removingProviderBusy"
+            @click="removeProvider"
+          />
+        </div>
+      </template>
+    </UModal>
   </UPage>
 </template>

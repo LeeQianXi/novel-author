@@ -44,12 +44,23 @@ await Promise.all([
   validationRulesQuery.refresh()
 ])
 
-const activeTab = ref('nodes')
-const tabs = [
-  { label: '节点', value: 'nodes', icon: 'i-lucide-network', slot: 'nodes' },
-  { label: '前文', value: 'previous', icon: 'i-lucide-history', slot: 'previous' },
-  { label: '校验', value: 'validation', icon: 'i-lucide-shield-check', slot: 'validation' }
-]
+const RELATION_TABS = ['nodes', 'previous', 'validation', 'recall'] as const
+type RelationTab = typeof RELATION_TABS[number]
+
+const relationTabMeta: Record<RelationTab, { label: string, icon: string }> = {
+  nodes: { label: '节点', icon: 'i-lucide-network' },
+  previous: { label: '前文', icon: 'i-lucide-history' },
+  validation: { label: '校验', icon: 'i-lucide-shield-check' },
+  recall: { label: '召回', icon: 'i-lucide-search' }
+}
+
+const activeTab = ref<RelationTab>('nodes')
+const tabs: { label: string, value: RelationTab, icon: string, slot: RelationTab }[] = RELATION_TABS.map(value => ({
+  label: relationTabMeta[value].label,
+  value,
+  icon: relationTabMeta[value].icon,
+  slot: value
+}))
 
 const { data: relations } = relationsQuery
 const nodeRelations = ref<ChapterNodeRelation[]>([])
@@ -308,6 +319,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
     :items="tabs"
     color="primary"
     variant="link"
+    size="xs"
     :ui="{ list: 'w-full' }"
   >
     <template #nodes>
@@ -552,6 +564,14 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
           </template>
         </UEmpty>
       </div>
+    </template>
+
+    <template #recall>
+      <ChapterRecallPanel
+        v-if="activeTab === 'recall'"
+        :chapter-id="chapterId"
+        :project-id="projectId"
+      />
     </template>
   </UTabs>
 

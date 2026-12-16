@@ -2,13 +2,23 @@
 import type { ChapterContextLevel, SemanticColor } from '~/types/studio'
 import { useChapterInsightsQuery } from '~/composables/useStudioQueries'
 
-const activeTab = ref('context')
+const INSIGHT_TABS = ['context', 'assertions', 'issues'] as const
+type InsightTab = typeof INSIGHT_TABS[number]
 
-const tabs = [
-  { label: '上下文', value: 'context', icon: 'i-lucide-layers', slot: 'context' },
-  { label: '断言', value: 'assertions', icon: 'i-lucide-list-tree', slot: 'assertions' },
-  { label: '校验', value: 'issues', icon: 'i-lucide-shield-check', slot: 'issues' }
-]
+const insightTabMeta: Record<InsightTab, { label: string, icon: string }> = {
+  context: { label: '上下文', icon: 'i-lucide-layers' },
+  assertions: { label: '断言', icon: 'i-lucide-list-tree' },
+  issues: { label: '校验', icon: 'i-lucide-shield-check' }
+}
+
+const activeTab = ref<InsightTab>('context')
+
+const tabs: { label: string, value: InsightTab, icon: string, slot: InsightTab }[] = INSIGHT_TABS.map(value => ({
+  label: insightTabMeta[value].label,
+  value,
+  icon: insightTabMeta[value].icon,
+  slot: value
+}))
 
 const insightsQuery = useChapterInsightsQuery()
 await insightsQuery.refresh()

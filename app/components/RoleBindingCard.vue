@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { RoleBinding } from '~/types/studio'
+import { EMBEDDING_DIMENSIONS, EMBEDDING_ROLE } from '~/types/enums'
 
-defineProps<{
+const props = defineProps<{
   binding: RoleBinding
   modelItems: { label: string, value: string }[]
 }>()
 
 const emit = defineEmits<{ patch: [patch: { primary?: string, backup?: string }] }>()
+
+const isEmbedding = computed(() => props.binding.role === EMBEDDING_ROLE)
 </script>
 
 <template>
@@ -34,7 +38,10 @@ const emit = defineEmits<{ patch: [patch: { primary?: string, backup?: string }]
     </template>
 
     <template #footer>
-      <div class="grid w-full grid-cols-2 gap-3">
+      <div
+        class="grid w-full gap-3"
+        :class="isEmbedding ? 'grid-cols-1' : 'grid-cols-2'"
+      >
         <UFormField label="主模型">
           <USelect
             :model-value="binding.primary"
@@ -43,7 +50,10 @@ const emit = defineEmits<{ patch: [patch: { primary?: string, backup?: string }]
             @update:model-value="value => emit('patch', { primary: String(value) })"
           />
         </UFormField>
-        <UFormField label="备用模型">
+        <UFormField
+          v-if="!isEmbedding"
+          label="备用模型"
+        >
           <USelect
             :model-value="binding.backup"
             :items="modelItems"
@@ -52,6 +62,12 @@ const emit = defineEmits<{ patch: [patch: { primary?: string, backup?: string }]
           />
         </UFormField>
       </div>
+      <p
+        v-if="isEmbedding"
+        class="mt-3 text-xs text-dimmed"
+      >
+        向量化只绑定一个主模型，固定输出 {{ EMBEDDING_DIMENSIONS }} 维向量。
+      </p>
     </template>
   </UPageCard>
 </template>

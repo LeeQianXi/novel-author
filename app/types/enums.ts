@@ -41,9 +41,17 @@ export const TASK_STATUSES = ['queued', 'running', 'blocked', 'done', 'failed'] 
 
 export const PROVIDER_STATUSES = ['connected', 'configured', 'unconfigured'] as const
 
+export const PROVIDER_PROTOCOLS = ['openai', 'anthropic', 'ollama', 'openrouter'] as const
+
 export const VALIDATION_RULE_SEVERITIES = ['blocker', 'warning', 'suggestion'] as const
 
-export const ROLE_NAMES = ['规划 / 主编', '作者', '连续性审校', '状态抽取', '风格编辑', '设定 / 节点管理'] as const
+export const EMBEDDING_ROLE = '向量化' as const
+
+export const ROLE_NAMES = ['规划 / 主编', '作者', '连续性审校', '状态抽取', '风格编辑', '设定 / 节点管理', EMBEDDING_ROLE] as const
+
+export const EMBEDDING_DIMENSIONS = 1024
+
+export const EMBEDDING_SOURCE_TYPES = ['chapter', 'node'] as const
 
 export const CHAPTER_ORDER_POSITIONS = ['before', 'after'] as const
 

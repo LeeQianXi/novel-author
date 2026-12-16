@@ -6,6 +6,7 @@ import type {
   NodeFieldType,
   NodeTypeIcon,
   ProjectStatus,
+  ProviderProtocol,
   ProviderStatus,
   SemanticColor,
   TaskStatus,
@@ -90,6 +91,13 @@ export const PROVIDER_STATUS_META: Record<ProviderStatus, { label: string, color
   connected: { label: '已连接', color: 'success' },
   configured: { label: '已配置', color: 'info' },
   unconfigured: { label: '未配置', color: 'neutral' }
+}
+
+export const PROVIDER_PROTOCOL_META: Record<ProviderProtocol, { label: string, icon: string }> = {
+  openai: { label: 'OpenAI 兼容', icon: 'i-lucide-cloud' },
+  anthropic: { label: 'Anthropic', icon: 'i-lucide-sparkles' },
+  ollama: { label: 'Ollama（本地）', icon: 'i-lucide-server' },
+  openrouter: { label: 'OpenRouter', icon: 'i-lucide-network' }
 }
 
 const NODE_TYPE_COLOR_LABELS: Record<SemanticColor, string> = {

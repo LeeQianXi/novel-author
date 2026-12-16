@@ -54,11 +54,13 @@ export default defineEventHandler(async (event) => {
 
       ids.add(volume.id)
       titles.add(volume.title)
+      const existingVolume = currentProject.volumes.find(item => item.id === volume.id)
       volumeInputs.push({
         id: volume.id,
         title: volume.title,
         description: typeof volume.description === 'string' ? volume.description.trim() || null : null,
-        status: volume.status
+        status: volume.status,
+        sortOrder: existingVolume?.sortOrder ?? 0
       })
     }
 

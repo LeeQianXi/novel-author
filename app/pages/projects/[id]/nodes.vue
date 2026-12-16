@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQueryCache } from '@pinia/colada'
 import type { NodeType } from '~/types/studio'
 import {
   useNovelNodesQuery,
@@ -6,9 +7,12 @@ import {
   useNovelQuery
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
+import { queryKeys } from '~/utils/queryKeys'
 
 const route = useRoute()
 const novelStore = useNovelMetadataStore()
+const toast = useToast()
+const queryCache = useQueryCache()
 
 const projectId = computed(() => String(route.params.id))
 const novelQuery = useNovelQuery(projectId)
@@ -45,6 +49,40 @@ function nodePercent(typeId: string) {
     return 0
   }
   return Math.round(nodeCount(typeId) / nodes.value.length * 100)
+}
+
+const { mutateAsync: moveTypeMutation, isLoading: reorderingTypes } = useMutation({
+  mutation: (input: { id: string, targetTypeId: string, position: 'before' | 'after' }) =>
+    $fetch(`/api/node-types/${input.id}/order`, {
+      method: 'POST',
+      body: {
+        targetTypeId: input.targetTypeId,
+        position: input.position
+      }
+    }),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(projectId.value) })
+})
+
+async function moveType(type: NodeType, direction: 'up' | 'down') {
+  const index = nodeTypes.value.findIndex(item => item.id === type.id)
+  const target = nodeTypes.value[direction === 'up' ? index - 1 : index + 1]
+  if (index < 0 || !target) {
+    return
+  }
+  try {
+    await moveTypeMutation({
+      id: type.id,
+      targetTypeId: target.id,
+      position: direction === 'up' ? 'before' : 'after'
+    })
+    toast.add({ title: '节点类型顺序已更新', color: 'success' })
+  } catch (error) {
+    toast.add({
+      title: '调整节点类型顺序失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  }
 }
 
 useHead({ title: () => project.value ? `${project.value.title} · 节点类型` : '节点类型' })
@@ -91,11 +129,15 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
             </div>
             <UPageColumns v-if="nodeTypes.length">
               <NodeTypeCard
-                v-for="type in nodeTypes"
+                v-for="(type, index) in nodeTypes"
                 :key="type.id"
                 :type="type"
                 :node-count="nodeCount(type.id)"
+                :can-move-up="index > 0"
+                :can-move-down="index < nodeTypes.length - 1"
+                :moving="reorderingTypes"
                 @edit="openEditType"
+                @move="direction => moveType(type, direction)"
               />
             </UPageColumns>
 

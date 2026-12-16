@@ -21,5 +21,6 @@ export const queryKeys = {
   providers: () => ['providers'],
   models: () => ['models'],
   callLogs: () => ['call-logs'],
-  chapterInsights: () => ['chapter-insights']
+  chapterInsights: () => ['chapter-insights'],
+  embeddings: (id: string) => ['novel', id, 'embeddings']
 }

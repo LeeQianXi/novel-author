@@ -11,6 +11,7 @@ import type {
   ChapterStats,
   ChapterSummary,
   DashboardData,
+  EmbeddingIndexStatus,
   Level,
   ModelInfo,
   NodeType,
@@ -233,6 +234,30 @@ export function useChapterInsightsQuery() {
       assertions: [],
       issues: []
     }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+const EMPTY_EMBEDDING_STATUS: EmbeddingIndexStatus = {
+  configured: false,
+  reason: null,
+  modelId: null,
+  modelName: null,
+  providerName: null,
+  dimensions: 1024,
+  chunks: 0,
+  chapters: 0,
+  nodes: 0,
+  lastIndexedAt: null
+}
+
+export function useEmbeddingStatusQuery(projectId: MaybeRefOrGetter<string>) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => [...queryKeys.embeddings(id.value)],
+    query: () => $fetch<EmbeddingIndexStatus>(`/api/novels/${id.value}/embeddings`),
+    enabled: () => Boolean(id.value),
+    initialData: () => ({ ...EMPTY_EMBEDDING_STATUS }),
     initialDataUpdatedAt: 0
   })
 }

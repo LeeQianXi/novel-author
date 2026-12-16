@@ -1,4 +1,5 @@
 import { updateChapter } from '../../mock/state'
+import { scheduleSourceEmbeddingRefresh } from '../../utils/embeddingService'
 import { chapterUpdateSchema, readIdParam } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
@@ -10,5 +11,6 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: '章节不存在' })
   }
 
+  scheduleSourceEmbeddingRefresh('chapter', chapterId)
   return { chapter }
 })

@@ -14,6 +14,8 @@ import type {
   ValidationRule,
   Volume
 } from '../../app/types/studio'
+import { EMBEDDING_ROLE } from '../../app/types/enums'
+import { SORT_ORDER_STEP } from '../../app/utils/sortOrder'
 
 const chapterContent = {
   wg1: `雾是在后半夜漫上码头的。
@@ -226,7 +228,7 @@ export function makeNodeTypes(projectId: string, slugs?: readonly string[]): Nod
       ...field,
       options: field.options ? [...field.options] : undefined
     })),
-    sortOrder: index,
+    sortOrder: (index + 1) * SORT_ORDER_STEP,
     meta: {}
   }))
 }
@@ -253,7 +255,8 @@ export function makeVolumes(
     id: `${projectId}-volume-${index + 1}`,
     title: seed.title,
     description: seed.description ?? null,
-    status: seed.status ?? 'planned'
+    status: seed.status ?? 'planned',
+    sortOrder: (index + 1) * SORT_ORDER_STEP
   }))
 }
 
@@ -262,7 +265,8 @@ export const roleSeed: Omit<RoleBinding, 'id' | 'projectId'>[] = [
   { role: '作者', primary: 'gpt-4.1', backup: 'qwen3:32b', output: '章节草稿', permission: '只写草稿' },
   { role: '连续性审校', primary: 'claude-sonnet-4', backup: 'gpt-4.1', output: '带证据的 issue 列表', permission: '只读' },
   { role: '状态抽取', primary: 'gpt-4.1-mini', backup: 'qwen3:32b', output: '状态 / 关系 change 提议', permission: '只提议' },
-  { role: '风格编辑', primary: 'qwen3:32b', backup: 'gpt-4.1', output: '修订稿', permission: '只写草稿 / 修订稿' }
+  { role: '风格编辑', primary: 'qwen3:32b', backup: 'gpt-4.1', output: '修订稿', permission: '只写草稿 / 修订稿' },
+  { role: EMBEDDING_ROLE, primary: 'BAAI/bge-m3', backup: 'BAAI/bge-m3', output: '文本向量', permission: '只读' }
 ]
 
 export function createStudioSeed(): StudioState {
@@ -331,7 +335,7 @@ export function createStudioSeed(): StudioState {
     }
   ]
 
-  const chapters: Chapter[] = [
+  const chapters: Omit<Chapter, 'sortOrder'>[] = [
     {
       id: 'wg-ch1',
       projectId: 'wugang',
@@ -1109,37 +1113,56 @@ export function createStudioSeed(): StudioState {
     {
       id: 'openai',
       name: 'OpenAI 兼容',
+      protocol: 'openai',
       baseUrl: 'https://api.openai.com/v1',
-      status: 'configured',
-      keyHint: 'sk-••••7f2a',
+      status: 'unconfigured',
+      keyHint: '—',
+      hasKey: false,
       modelCount: 2,
-      lastSync: '12 分钟前'
+      lastSync: '—'
     },
     {
       id: 'anthropic',
       name: 'Anthropic',
+      protocol: 'anthropic',
       baseUrl: 'https://api.anthropic.com',
-      status: 'configured',
-      keyHint: 'sk-ant-••••91c',
+      status: 'unconfigured',
+      keyHint: '—',
+      hasKey: false,
       modelCount: 1,
-      lastSync: '1 小时前'
+      lastSync: '—'
     },
     {
       id: 'ollama',
       name: 'Ollama（本地）',
+      protocol: 'ollama',
       baseUrl: 'http://127.0.0.1:11434',
-      status: 'connected',
+      status: 'configured',
       keyHint: '无需密钥',
-      modelCount: 2,
-      lastSync: '刚刚'
+      hasKey: false,
+      modelCount: 1,
+      lastSync: '—'
     },
     {
       id: 'openrouter',
       name: 'OpenRouter',
+      protocol: 'openrouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       status: 'unconfigured',
       keyHint: '—',
+      hasKey: false,
       modelCount: 0,
+      lastSync: '—'
+    },
+    {
+      id: 'bge-api',
+      name: 'BGE-M3 API',
+      protocol: 'openai',
+      baseUrl: 'https://api.siliconflow.cn/v1',
+      status: 'unconfigured',
+      keyHint: '—',
+      hasKey: false,
+      modelCount: 1,
       lastSync: '—'
     }
   ]
@@ -1149,6 +1172,7 @@ export function createStudioSeed(): StudioState {
       id: 'gpt-4.1',
       name: 'GPT-4.1',
       provider: 'OpenAI 兼容',
+      providerId: 'openai',
       contextWindow: '1M',
       maxOutput: '32k',
       caps: ['流式', '结构化输出', '工具', '视觉'],
@@ -1158,6 +1182,7 @@ export function createStudioSeed(): StudioState {
       id: 'gpt-4.1-mini',
       name: 'GPT-4.1 mini',
       provider: 'OpenAI 兼容',
+      providerId: 'openai',
       contextWindow: '1M',
       maxOutput: '32k',
       caps: ['流式', '结构化输出', '工具'],
@@ -1167,6 +1192,7 @@ export function createStudioSeed(): StudioState {
       id: 'claude-sonnet-4',
       name: 'Claude Sonnet 4',
       provider: 'Anthropic',
+      providerId: 'anthropic',
       contextWindow: '200k',
       maxOutput: '64k',
       caps: ['流式', '结构化输出', '工具', '视觉'],
@@ -1176,19 +1202,21 @@ export function createStudioSeed(): StudioState {
       id: 'qwen3:32b',
       name: 'Qwen3 32B',
       provider: 'Ollama（本地）',
+      providerId: 'ollama',
       contextWindow: '128k',
       maxOutput: '16k',
       caps: ['流式', '结构化输出', '工具'],
       price: '本地运行'
     },
     {
-      id: 'bge-m3',
+      id: 'BAAI/bge-m3',
       name: 'bge-m3',
-      provider: 'Ollama（本地）',
+      provider: 'BGE-M3 API',
+      providerId: 'bge-api',
       contextWindow: '8k',
       maxOutput: '—',
       caps: ['Embedding'],
-      price: '本地运行'
+      price: '—'
     }
   ]
 
@@ -1207,7 +1235,8 @@ export function createStudioSeed(): StudioState {
       id: 'wugang-volume-stress',
       title: '千章测试',
       description: '1000 章压力测试数据，用于验证章节分页、虚拟渲染和缓存。',
-      status: 'writing'
+      status: 'writing',
+      sortOrder: (stressProject.volumes.length + 1) * SORT_ORDER_STEP
     }
     stressProject.volumes.push(stressVolume)
     stressProject.chapterCount += 1000
@@ -1224,6 +1253,24 @@ export function createStudioSeed(): StudioState {
         content: ''
       })
     }
+  }
+
+  const chapterSortCounters = new Map<string, number>()
+  const orderedChapters: Chapter[] = chapters.map((chapter) => {
+    const key = `${chapter.projectId}:${chapter.volume}`
+    const sortIndex = (chapterSortCounters.get(key) ?? 0) + 1
+    chapterSortCounters.set(key, sortIndex)
+    return {
+      ...chapter,
+      sortOrder: sortIndex * SORT_ORDER_STEP
+    }
+  })
+
+  // 高频统计缓存：服务层维护，种子数据也统一按章节汇总。
+  for (const project of projects) {
+    const projectChapters = orderedChapters.filter(chapter => chapter.projectId === project.id)
+    project.chapterCount = projectChapters.length
+    project.wordCount = projectChapters.reduce((total, chapter) => total + chapter.words, 0)
   }
 
   const validationRules: ValidationRule[] = projects.flatMap(project => [
@@ -1271,7 +1318,7 @@ export function createStudioSeed(): StudioState {
 
   return {
     projects,
-    chapters,
+    chapters: orderedChapters,
     chapterRelations: [],
     validationRules,
     nodes,
@@ -1280,7 +1327,9 @@ export function createStudioSeed(): StudioState {
     approvals,
     tasks,
     providers,
+    providerCredentials: [],
     models,
-    roleBindings
+    roleBindings,
+    embeddings: []
   }
 }

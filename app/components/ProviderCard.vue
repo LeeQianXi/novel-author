@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import type { Provider } from '~/types/studio'
-import { PROVIDER_STATUS_META } from '~/utils/studio'
+import { PROVIDER_PROTOCOL_META, PROVIDER_STATUS_META } from '~/utils/studio'
 
-const props = defineProps<{ provider: Provider }>()
-const emit = defineEmits<{ sync: [], test: [] }>()
+const props = defineProps<{
+  provider: Provider
+  testing?: boolean
+  syncing?: boolean
+}>()
+const emit = defineEmits<{ sync: [], test: [], edit: [] }>()
 
-const providerIcons: Record<string, string> = {
-  openai: 'i-lucide-cloud',
-  anthropic: 'i-lucide-sparkles',
-  ollama: 'i-lucide-server',
-  openrouter: 'i-lucide-network'
-}
-
-const icon = computed(() => providerIcons[props.provider.id] ?? 'i-lucide-cloud')
+const icon = computed(() => PROVIDER_PROTOCOL_META[props.provider.protocol].icon)
 </script>
 
 <template>
@@ -28,13 +25,24 @@ const icon = computed(() => providerIcons[props.provider.id] ?? 'i-lucide-cloud'
             class="size-4.5"
           />
         </span>
-        <UBadge
-          :color="PROVIDER_STATUS_META[provider.status].color"
-          variant="subtle"
-          size="xs"
-        >
-          {{ PROVIDER_STATUS_META[provider.status].label }}
-        </UBadge>
+        <div class="flex items-center gap-1">
+          <UBadge
+            :color="PROVIDER_STATUS_META[provider.status].color"
+            variant="subtle"
+            size="xs"
+          >
+            {{ PROVIDER_STATUS_META[provider.status].label }}
+          </UBadge>
+          <UButton
+            icon="i-lucide-pencil"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="`编辑 Provider ${provider.name}`"
+            title="编辑 Provider"
+            @click="emit('edit')"
+          />
+        </div>
       </div>
     </template>
 
@@ -79,6 +87,9 @@ const icon = computed(() => providerIcons[props.provider.id] ?? 'i-lucide-cloud'
             icon="i-lucide-refresh-cw"
             label="同步模型"
             class="flex-1"
+            :aria-label="`同步 ${provider.name} 模型`"
+            :loading="syncing"
+            :disabled="testing"
             @click="emit('sync')"
           />
           <UButton
@@ -87,6 +98,9 @@ const icon = computed(() => providerIcons[props.provider.id] ?? 'i-lucide-cloud'
             variant="ghost"
             icon="i-lucide-activity"
             label="测试"
+            :aria-label="`测试 ${provider.name} 连接`"
+            :loading="testing"
+            :disabled="syncing"
             @click="emit('test')"
           />
         </div>

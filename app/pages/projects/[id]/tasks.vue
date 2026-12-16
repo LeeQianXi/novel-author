@@ -35,11 +35,17 @@ const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuer
 
 useHead({ title: () => project.value ? `${project.value.title} · 任务与审批` : '任务与审批' })
 
-const tabValues = ['board', 'approvals', 'calls']
-const initialTab = typeof route.query.tab === 'string' && tabValues.includes(route.query.tab)
+const TASK_TABS = ['board', 'approvals', 'calls'] as const
+type TaskTab = typeof TASK_TABS[number]
+
+function isTaskTab(value: unknown): value is TaskTab {
+  return typeof value === 'string' && (TASK_TABS as readonly string[]).includes(value)
+}
+
+const initialTab: TaskTab = isTaskTab(route.query.tab)
   ? route.query.tab
   : 'board'
-const activeTab = ref(initialTab)
+const activeTab = ref<TaskTab>(initialTab)
 
 const pendingApprovals = computed(() => approvals.value.filter(item => item.status === 'pending'))
 const orderedApprovals = computed(() => [
@@ -47,7 +53,7 @@ const orderedApprovals = computed(() => [
   ...approvals.value.filter(item => item.status !== 'pending')
 ])
 
-const tabs = computed(() => [
+const tabs = computed<{ label: string, value: TaskTab, icon: string, slot: TaskTab, badge?: number }[]>(() => [
   { label: '任务流', value: 'board', icon: 'i-lucide-workflow', slot: 'board' },
   { label: '审批队列', value: 'approvals', icon: 'i-lucide-stamp', slot: 'approvals', badge: pendingApprovals.value.length },
   { label: '调用记录', value: 'calls', icon: 'i-lucide-activity', slot: 'calls' }
@@ -92,7 +98,7 @@ watch(activeTab, (tab) => {
 })
 
 watch(() => route.query.tab, (tab) => {
-  if (typeof tab === 'string' && tab !== activeTab.value && tabValues.includes(tab)) {
+  if (isTaskTab(tab) && tab !== activeTab.value) {
     activeTab.value = tab
   }
 })

@@ -37,6 +37,11 @@ const collabItems = computed<NavItem[]>(() => [
     to: `/projects/${props.projectId}/tasks`,
     badge: pendingCount.value
   },
+  {
+    label: '语义检索',
+    icon: 'i-lucide-search',
+    to: `/search?project=${props.projectId}`
+  },
   { label: '模型与角色', icon: 'i-lucide-cpu', to: '/models' }
 ])
 
@@ -49,6 +54,9 @@ function isActive(item: NavItem) {
   }
   if (item.to === '/models') {
     return currentPath.value === '/models'
+  }
+  if (item.to.startsWith('/search')) {
+    return currentPath.value === '/search' && route.query.project === props.projectId
   }
   return currentPath.value === item.to || currentPath.value.startsWith(`${item.to}/`)
 }

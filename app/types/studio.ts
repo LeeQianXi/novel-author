@@ -9,11 +9,13 @@ import type {
   CHAPTER_SAVE_STATUSES,
   CHAPTER_STATUSES,
   COVER_KEYS,
+  EMBEDDING_SOURCE_TYPES,
   ISSUE_SEVERITIES,
   NODE_FIELD_TYPES,
   NODE_TYPE_ICONS,
   PROJECT_GENRES,
   PROJECT_STATUSES,
+  PROVIDER_PROTOCOLS,
   PROVIDER_STATUSES,
   ROLE_NAMES,
   SEMANTIC_COLORS,
@@ -52,6 +54,10 @@ export type TaskStatus = typeof TASK_STATUSES[number]
 
 export type ProviderStatus = typeof PROVIDER_STATUSES[number]
 
+export type ProviderProtocol = typeof PROVIDER_PROTOCOLS[number]
+
+export type EmbeddingSourceType = typeof EMBEDDING_SOURCE_TYPES[number]
+
 export type RoleName = typeof ROLE_NAMES[number]
 
 export type ChapterOrderPosition = typeof CHAPTER_ORDER_POSITIONS[number]
@@ -69,6 +75,8 @@ export interface Volume {
   title: string
   description: string | null
   status: VolumeStatus
+  /** 运行态卷排序，对应数据库 volume.sort_order，使用 1024 间隔插入。 */
+  sortOrder: number
 }
 
 export interface Project {
@@ -95,6 +103,8 @@ export interface Chapter {
   updatedAt: string
   summary: string
   content: string
+  /** 运行态卷内排序，对应数据库 chapter_volume.sort_order。 */
+  sortOrder: number
 }
 
 export type ChapterSummary = Omit<Chapter, 'content'>
@@ -173,6 +183,7 @@ export interface NodeType {
   icon: NodeTypeIcon
   color: SemanticColor
   fields: NodeTypeField[]
+  /** 节点类型排序，使用 1024 间隔插入，间隙耗尽时同组重排。 */
   sortOrder: number
   meta: Record<string, unknown>
 }
@@ -230,17 +241,25 @@ export interface Task {
 export interface Provider {
   id: string
   name: string
+  protocol: ProviderProtocol
   baseUrl: string
   status: ProviderStatus
   keyHint: string
+  hasKey: boolean
   modelCount: number
   lastSync: string
+}
+
+export interface ProviderCredential {
+  providerId: string
+  apiKey: string
 }
 
 export interface ModelInfo {
   id: string
   name: string
   provider: string
+  providerId: string
   contextWindow: string
   maxOutput: string
   caps: string[]
@@ -297,6 +316,54 @@ export interface ChapterInsights {
   issues: ChapterIssue[]
 }
 
+export interface EmbeddingRecord {
+  id: string
+  projectId: string
+  sourceType: EmbeddingSourceType
+  sourceId: string
+  title: string
+  chunkIndex: number
+  chunkCount: number
+  text: string
+  chunkHash: string
+  sourceHash: string
+  modelId: string
+  providerId: string
+  dimensions: number
+  vector: number[]
+  updatedAt: string
+}
+
+export interface EmbeddingIndexStatus {
+  configured: boolean
+  reason: string | null
+  modelId: string | null
+  modelName: string | null
+  providerName: string | null
+  dimensions: number
+  chunks: number
+  chapters: number
+  nodes: number
+  lastIndexedAt: string | null
+}
+
+export interface SemanticSearchResult {
+  sourceType: EmbeddingSourceType
+  sourceId: string
+  title: string
+  snippet: string
+  score: number
+  href: string
+  chunkIndex: number
+}
+
+export interface SemanticSearchResponse {
+  available: boolean
+  reason: string | null
+  modelId: string | null
+  results: SemanticSearchResult[]
+}
+
 export interface StudioState {
   projects: Project[]
   chapters: Chapter[]
@@ -308,8 +375,10 @@ export interface StudioState {
   approvals: Approval[]
   tasks: Task[]
   providers: Provider[]
+  providerCredentials: ProviderCredential[]
   models: ModelInfo[]
   roleBindings: RoleBinding[]
+  embeddings: EmbeddingRecord[]
 }
 
 export interface DashboardData {

@@ -3,6 +3,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const items: NavigationMenuItem[] = [
   { label: '工作台', to: '/' },
+  { label: '语义检索', to: '/search' },
   { label: '模型与角色', to: '/models' }
 ]
 </script>
