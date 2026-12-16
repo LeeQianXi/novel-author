@@ -9,16 +9,15 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Provider 不存在' })
   }
 
-  const apiKey = await getProviderCredential(providerId)
-  if (!apiKey && providerNeedsApiKey(provider)) {
-    await setProviderConnectionStatus(providerId, false)
-    return {
-      ok: false,
-      message: '未配置 API Key'
-    }
-  }
-
   try {
+    const apiKey = await getProviderCredential(providerId)
+    if (!apiKey && providerNeedsApiKey(provider)) {
+      await setProviderConnectionStatus(providerId, false)
+      return {
+        ok: false,
+        message: '未配置 API Key'
+      }
+    }
     const result = await fetchProviderModels(provider, apiKey)
     await setProviderConnectionStatus(providerId, true)
     return {

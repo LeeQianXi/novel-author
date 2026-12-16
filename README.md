@@ -113,7 +113,7 @@ pnpm db:clean --yes
 - Drizzle schema 已包含作品、卷章、章节关联、世界观、校验规则、模型接入、角色绑定和向量索引等 17 张表；运行库已应用 `0000` 到 `0005` 六条迁移，并通过 `pnpm db:seed` 导入了演示数据。
 - 校验规则用于后续 AI 审批，目前已完成规则配置和章节级开关覆盖；真实生成任务、任务创建和 AI 审批调用尚未接通。
 - Provider、密钥和模型目录接口直接读写数据库；接口不会返回密钥明文。数据库中的密钥字段保存 AES-256-GCM 密文，主密钥来自 `PROVIDER_ENCRYPTION_KEY`。模型 API 使用 `provider_id:model_id` 作为全局模型标识。
-- 向量索引直接读写 pgvector `chapter_embedding` / `node_embedding`，分块和向量在保存或重建时持久化；切换 Embedding 模型会清理该作品旧索引。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
+- 向量索引直接读写 pgvector `chapter_embedding` / `node_embedding`，分块和向量在保存或重建时持久化；检索使用数据库端余弦距离查询。切换 Embedding 模型、修改 Provider 的 Base URL/协议或移除模型的 Embedding 能力会清理受影响索引。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
 - 领域枚举的持久化值和 TypeScript 类型使用英文机器标识，中文只作为 `app/utils/studio.ts` 中的展示层 label 映射。
 
 数据库表和关系的当前状态、字段注释及迁移差异见 [docs/database-er.md](docs/database-er.md)。

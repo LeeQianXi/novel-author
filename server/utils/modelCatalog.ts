@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import type { ModelInfo, Provider, ProviderProtocol, ProviderStatus } from '../../app/types/studio'
 import { pool } from '../database/client'
 import type { ProviderModelSync } from './providerClient'
+import { providerNeedsApiKey } from './providerClient'
 import { decryptProviderApiKey, encryptProviderApiKey } from './providerEncryption'
 
 interface ProviderRow {
@@ -69,8 +70,14 @@ function keyHintFor(protocol: ProviderProtocol, apiKey: string) {
   return `${prefix}••••${key.slice(-4)}`
 }
 
-function configuredStatus(hasKey: boolean, protocol: ProviderProtocol): ProviderStatus {
-  return hasKey || protocol === 'ollama' ? 'configured' : 'unconfigured'
+function configuredStatus(
+  hasKey: boolean,
+  protocol: ProviderProtocol,
+  baseUrl: string
+): ProviderStatus {
+  return hasKey || !providerNeedsApiKey({ protocol, baseUrl })
+    ? 'configured'
+    : 'unconfigured'
 }
 
 function formatLastSync(value: Date | string | null) {
@@ -185,7 +192,7 @@ export async function createProvider(input: {
     await client.query('begin')
     const apiKey = input.apiKey?.trim() ?? ''
     const hasKey = Boolean(apiKey)
-    const status = configuredStatus(hasKey, input.protocol)
+    const status = configuredStatus(hasKey, input.protocol, input.baseUrl.trim())
     const id = `provider-${Date.now()}-${randomUUID().slice(0, 8)}`
     await client.query(
       `insert into provider (id, name, protocol, base_url, status, key_hint)
@@ -276,7 +283,7 @@ export async function updateProvider(
         const credential = await getCredentialRow(providerId, client)
         nextKey = credential ? decryptProviderApiKey(credential) : null
       }
-      status = configuredStatus(hasKey, nextProtocol)
+      status = configuredStatus(hasKey, nextProtocol, nextBaseUrl)
       keyHint = keyHintFor(nextProtocol, nextKey ?? '')
       lastSyncedAt = null
     }
@@ -323,7 +330,7 @@ export async function setProviderConnectionStatus(providerId: string, connected:
   }
   const status = connected
     ? 'connected'
-    : configuredStatus(current.hasKey, current.protocol as ProviderProtocol)
+    : configuredStatus(current.hasKey, current.protocol as ProviderProtocol, current.baseUrl)
   await pool.query(
     'update provider set status = $2, updated_at = now() where id = $1',
     [providerId, status]
@@ -349,6 +356,7 @@ export async function replaceProviderModels(
     )
     const previousById = new Map(previous.rows.map(model => [model.modelId, model]))
     const incomingIds = new Set(incoming.map(model => model.id).filter(Boolean))
+    const lostEmbeddingModels = new Set<string>()
     const bound = await client.query<{ modelId: string }>(
       `select primary_model_id as "modelId" from role_binding where primary_provider_id = $1
        union
@@ -372,6 +380,11 @@ export async function replaceProviderModels(
       }
       seen.add(item.id)
       const old = previousById.get(item.id)
+      const oldCaps = Array.isArray(old?.caps) ? old.caps : []
+      const nextCaps = item.caps.length ? item.caps : oldCaps
+      if (oldCaps.includes('Embedding') && !nextCaps.includes('Embedding')) {
+        lostEmbeddingModels.add(item.id)
+      }
       await client.query(
         `insert into provider_model
            (provider_id, model_id, name, context_window, max_output, caps, price)
@@ -401,6 +414,17 @@ export async function replaceProviderModels(
       await client.query(
         'delete from provider_model where provider_id = $1 and model_id = any($2::text[])',
         [providerId, removed]
+      )
+    }
+    if (lostEmbeddingModels.size) {
+      const lost = [...lostEmbeddingModels]
+      await client.query(
+        'delete from chapter_embedding where provider_id = $1 and model_id = any($2::text[])',
+        [providerId, lost]
+      )
+      await client.query(
+        'delete from node_embedding where provider_id = $1 and model_id = any($2::text[])',
+        [providerId, lost]
       )
     }
     await client.query(

@@ -21,6 +21,15 @@ export interface EmbeddingIndexStats {
   lastIndexedAt: Date | null
 }
 
+export interface StoredEmbeddingSearchResult {
+  sourceType: EmbeddingSourceType
+  sourceId: string
+  title: string
+  chunkIndex: number
+  text: string
+  score: number
+}
+
 function parseVector(value: unknown): number[] {
   if (Array.isArray(value)) {
     return value.map(Number).filter(Number.isFinite)
@@ -61,6 +70,15 @@ interface StoredRow {
   chunkHash: string
   sourceHash: string
   embedding: string
+}
+
+interface SearchRow {
+  sourceType: EmbeddingSourceType
+  sourceId: number
+  title: string
+  chunkIndex: number
+  text: string
+  score: number
 }
 
 export async function getStoredEmbeddings(
@@ -200,6 +218,98 @@ export async function clearProjectEmbeddings(projectId: string) {
   }
 }
 
+export async function clearProviderEmbeddings(providerId: string) {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    await client.query('delete from chapter_embedding where provider_id = $1', [providerId])
+    await client.query('delete from node_embedding where provider_id = $1', [providerId])
+    await client.query('commit')
+  } catch (error) {
+    await client.query('rollback').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+export async function searchStoredEmbeddings(
+  projectId: string,
+  providerId: string,
+  modelId: string,
+  queryVector: number[],
+  options: {
+    limit: number
+    chapterIds?: string[]
+  }
+): Promise<StoredEmbeddingSearchResult[]> {
+  const novel = await pool.query<{ id: number }>(
+    'select id from novel where external_id = $1',
+    [projectId]
+  )
+  const novelId = novel.rows[0]?.id
+  if (novelId === undefined) {
+    return []
+  }
+
+  const vector = vectorLiteral(queryVector)
+  const candidateLimit = Math.max(options.limit * 4, 40)
+  const chapterIds = options.chapterIds === undefined
+    ? undefined
+    : options.chapterIds
+        .map(parseDbId)
+        .filter((id): id is number => id !== null)
+  const results: StoredEmbeddingSearchResult[] = []
+
+  if (chapterIds === undefined || chapterIds.length) {
+    const params: unknown[] = [novelId, providerId, modelId, vector, candidateLimit]
+    let chapterFilter = ''
+    if (chapterIds !== undefined) {
+      params.push(chapterIds)
+      chapterFilter = ' and ce.chapter_id = any($6::int[])'
+    }
+    const chapters = await pool.query<SearchRow>(
+      `select 'chapter' as "sourceType", ce.chapter_id as "sourceId", ce.title,
+              ce.chunk_index as "chunkIndex", ce.chunk_text as "text",
+              (1 - (ce.embedding <=> $4::vector))::float8 as score
+       from chapter_embedding ce
+       where ce.novel_id = $1 and ce.provider_id = $2 and ce.model_id = $3${chapterFilter}
+       order by ce.embedding <=> $4::vector
+       limit $5`,
+      params
+    )
+    results.push(...chapters.rows.map(row => ({
+      sourceType: row.sourceType,
+      sourceId: String(row.sourceId),
+      title: row.title,
+      chunkIndex: row.chunkIndex,
+      text: row.text,
+      score: Number(row.score)
+    })))
+  }
+
+  const nodes = await pool.query<SearchRow>(
+    `select 'node' as "sourceType", ne.node_id as "sourceId", ne.title,
+            ne.chunk_index as "chunkIndex", ne.chunk_text as "text",
+            (1 - (ne.embedding <=> $4::vector))::float8 as score
+     from node_embedding ne
+     where ne.novel_id = $1 and ne.provider_id = $2 and ne.model_id = $3
+     order by ne.embedding <=> $4::vector
+     limit $5`,
+    [novelId, providerId, modelId, vector, candidateLimit]
+  )
+  results.push(...nodes.rows.map(row => ({
+    sourceType: row.sourceType,
+    sourceId: String(row.sourceId),
+    title: row.title,
+    chunkIndex: row.chunkIndex,
+    text: row.text,
+    score: Number(row.score)
+  })))
+
+  return results.sort((left, right) => right.score - left.score)
+}
+
 export async function replaceStoredEmbeddings(
   projectId: string,
   providerId: string,
@@ -249,50 +359,63 @@ export async function replaceStoredEmbeddings(
       }
     }
 
-    for (const record of records) {
+    const rows = records.flatMap((record) => {
       const sourceId = parseDbId(record.sourceId)
-      if (sourceId === null) {
-        continue
-      }
-      if (record.sourceType === 'chapter') {
-        await client.query(
-          `insert into chapter_embedding
-             (novel_id, chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash,
-              provider_id, model_id, embedding)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector)`,
-          [
-            novelId,
-            sourceId,
-            record.chunkIndex,
-            record.title,
-            record.text,
-            record.chunkHash,
-            record.sourceHash,
-            providerId,
-            modelId,
-            vectorLiteral(record.vector)
-          ]
-        )
-      } else {
-        await client.query(
-          `insert into node_embedding
-             (novel_id, node_id, chunk_index, title, chunk_text, chunk_hash, source_hash,
-              provider_id, model_id, embedding)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::vector)`,
-          [
-            novelId,
-            sourceId,
-            record.chunkIndex,
-            record.title,
-            record.text,
-            record.chunkHash,
-            record.sourceHash,
-            providerId,
-            modelId,
-            vectorLiteral(record.vector)
-          ]
-        )
-      }
+      return sourceId === null ? [] : [{ ...record, sourceId }]
+    })
+    const chapterRecords = rows.filter(record => record.sourceType === 'chapter')
+    const nodeRecords = rows.filter(record => record.sourceType === 'node')
+
+    for (let start = 0; start < chapterRecords.length; start += 100) {
+      const batch = chapterRecords.slice(start, start + 100)
+      await client.query(
+        `insert into chapter_embedding
+           (novel_id, chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash,
+            provider_id, model_id, embedding)
+         select $1, u.chapter_id, u.chunk_index, u.title, u.chunk_text, u.chunk_hash,
+                u.source_hash, $2, $3, u.embedding::vector
+         from unnest(
+           $4::int[], $5::int[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]
+         ) as u(chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
+        [
+          novelId,
+          providerId,
+          modelId,
+          batch.map(record => record.sourceId),
+          batch.map(record => record.chunkIndex),
+          batch.map(record => record.title),
+          batch.map(record => record.text),
+          batch.map(record => record.chunkHash),
+          batch.map(record => record.sourceHash),
+          batch.map(record => vectorLiteral(record.vector))
+        ]
+      )
+    }
+
+    for (let start = 0; start < nodeRecords.length; start += 100) {
+      const batch = nodeRecords.slice(start, start + 100)
+      await client.query(
+        `insert into node_embedding
+           (novel_id, node_id, chunk_index, title, chunk_text, chunk_hash, source_hash,
+            provider_id, model_id, embedding)
+         select $1, u.node_id, u.chunk_index, u.title, u.chunk_text, u.chunk_hash,
+                u.source_hash, $2, $3, u.embedding::vector
+         from unnest(
+           $4::int[], $5::int[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]
+         ) as u(node_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
+        [
+          novelId,
+          providerId,
+          modelId,
+          batch.map(record => record.sourceId),
+          batch.map(record => record.chunkIndex),
+          batch.map(record => record.title),
+          batch.map(record => record.text),
+          batch.map(record => record.chunkHash),
+          batch.map(record => record.sourceHash),
+          batch.map(record => vectorLiteral(record.vector))
+        ]
+      )
     }
 
     await client.query('commit')

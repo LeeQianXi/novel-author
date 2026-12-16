@@ -14,9 +14,10 @@ import {
   getEmbeddingIndexStats,
   getStoredEmbeddings,
   hasStoredEmbeddings,
+  searchStoredEmbeddings,
   replaceStoredEmbeddings
 } from './embeddingRepository'
-import type { StoredEmbeddingRecord } from './embeddingRepository'
+import type { StoredEmbeddingRecord, StoredEmbeddingSearchResult } from './embeddingRepository'
 import { getModel, getProvider, getProviderCredential, resolveModelRef } from './modelCatalog'
 import { providerNeedsApiKey } from './providerClient'
 import { getRoleBindingByProjectRole } from './roleBindingRepository'
@@ -454,24 +455,6 @@ async function refreshSources(
   return records
 }
 
-function cosineSimilarity(left: number[], right: number[]) {
-  if (left.length !== right.length) {
-    return -1
-  }
-  let dot = 0
-  let leftNorm = 0
-  let rightNorm = 0
-  for (let index = 0; index < left.length; index += 1) {
-    dot += left[index]! * right[index]!
-    leftNorm += left[index]! * left[index]!
-    rightNorm += right[index]! * right[index]!
-  }
-  if (!leftNorm || !rightNorm) {
-    return -1
-  }
-  return dot / Math.sqrt(leftNorm * rightNorm)
-}
-
 function snippet(text: string) {
   const normalized = text.replace(/\s+/g, ' ').trim()
   return normalized.length > 240 ? `${normalized.slice(0, 240)}…` : normalized
@@ -494,35 +477,34 @@ async function searchVectorRecords(
   config: EmbeddingConfig,
   queryVector: number[],
   limit: number,
-  allow: (record: StoredEmbeddingRecord) => boolean
+  options: { chapterIds?: string[] } = {}
 ): Promise<SemanticSearchResult[]> {
   const { modelId } = resolveModelRef(config.model.id)
-  const records = await getStoredEmbeddings(projectId, config.provider.id, modelId)
-  const bestBySource = new Map<string, { record: StoredEmbeddingRecord, score: number }>()
+  const records = await searchStoredEmbeddings(
+    projectId,
+    config.provider.id,
+    modelId,
+    queryVector,
+    { limit, chapterIds: options.chapterIds }
+  )
+  const bestBySource = new Map<string, StoredEmbeddingSearchResult>()
   for (const record of records) {
-    if (
-      record.vector.length !== queryVector.length
-      || !allow(record)
-    ) {
-      continue
-    }
-    const score = cosineSimilarity(queryVector, record.vector)
     const key = sourceKey(record.sourceType, record.sourceId)
     const current = bestBySource.get(key)
-    if (!current || score > current.score) {
-      bestBySource.set(key, { record, score })
+    if (!current || record.score > current.score) {
+      bestBySource.set(key, record)
     }
   }
 
   return Promise.all([...bestBySource.values()]
     .sort((left, right) => right.score - left.score)
     .slice(0, limit)
-    .map(async ({ record, score }) => ({
+    .map(async record => ({
       sourceType: record.sourceType,
       sourceId: record.sourceId,
       title: record.title,
       snippet: snippet(record.text),
-      score: Math.round(score * 10_000) / 10_000,
+      score: Math.round(record.score * 10_000) / 10_000,
       href: await resultHref(projectId, record.sourceType, record.sourceId),
       chunkIndex: record.chunkIndex
     })))
@@ -634,8 +616,7 @@ export async function searchProjectEmbeddings(
       projectId,
       config,
       queryVector,
-      limit,
-      () => true
+      limit
     )
   }
 }
@@ -674,9 +655,7 @@ export async function recallChapterContext(
     config,
     queryVector,
     limit,
-    record =>
-      record.sourceType === 'node'
-      || (record.sourceType === 'chapter' && previousChapterIds.has(record.sourceId))
+    { chapterIds: [...previousChapterIds] }
   )
   return { available: true, reason: null, modelId: config.model.id, results }
 }

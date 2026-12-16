@@ -16,7 +16,7 @@ export interface ProviderProbeResult {
 
 const REQUEST_TIMEOUT = 15_000
 
-export function providerNeedsApiKey(provider: Provider) {
+export function providerNeedsApiKey(provider: Pick<Provider, 'protocol' | 'baseUrl'>) {
   if (provider.protocol === 'ollama') {
     return false
   }
