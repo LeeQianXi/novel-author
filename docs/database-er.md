@@ -5,7 +5,7 @@
 
 > 渲染版图可直接打开 [`database-er.svg`](./database-er.svg) 并缩放查看。
 
-> **当前数据库状态**：运行库已应用 `0000` 到 `0005` 六条迁移，包含 17 张表，并已通过 `pnpm db:seed` 导入作品、Provider、模型和角色绑定种子数据。作品域、Provider、模型目录和角色绑定 API 已切换到数据库；审批、任务、调用日志和向量记录仍是 mock/内存数据。
+> **当前数据库状态**：运行库已应用 `0000` 到 `0005` 六条迁移，包含 17 张表，并已通过 `pnpm db:seed` 导入作品、Provider、模型和角色绑定种子数据。作品域、Provider、模型目录、角色绑定和向量索引 API 已切换到数据库；审批、任务、调用日志和章节洞察等尚未开始的功能保持空返回。
 
 ## 领域分组
 
@@ -336,7 +336,7 @@ erDiagram
 - **向量索引**：`chapter_embedding.embedding` 和 `node_embedding.embedding` 使用 pgvector `vector(1024)`；需要 PostgreSQL `vector` 扩展，`0003` 迁移已在开头创建该扩展。两张表分别通过 `(novel_id, chapter_id)` 和 `(novel_id, node_id)` 复合外键级联到章节/节点，通过 `(provider_id, model_id)` 复合外键关联 `provider_model`（模型删除时级联清理向量），唯一约束包含 `provider_id + model_id`，并各自建立基于 `vector_cosine_ops` 的 HNSW 索引；`0003` 已执行。
 - **入参检查**：`provider.protocol` 限定为 `openai`、`anthropic`、`ollama`、`openrouter`；`provider.status` 限定为 `connected`、`configured`、`unconfigured`。
 - **枚举与非负约束**：`novel.status`、`novel.genre`、`node_type.color` 已加枚举 check；`novel.genre` 的持久化值是英文机器码，中文仅用于展示层。`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order` 已加非负 check。
-- **尚未入库的运行时实体**：`Task`、`Approval`、`CallLog` 以及向量索引记录仍在 mock/内存中；作品域、Provider、模型目录和角色绑定已使用数据库。
+- **尚未开始的运行时实体**：`Task`、`Approval`、`CallLog` 尚未建模，对应接口返回空数据；`ChapterInsights` 返回空结构。作品域、Provider、模型目录、角色绑定和向量索引已使用数据库。
 
 ## sort_order 策略
 
@@ -352,8 +352,8 @@ erDiagram
 - 模型管理新增「向量化」角色绑定，只能选择带 `Embedding` 能力的模型；当前预置独立 Provider「BGE-M3 API」，协议为 OpenAI 兼容，模型为 `BAAI/bge-m3`，固定输出 1024 维向量。
 - 索引对象为章节与节点。章节按标题、摘要、正文分块；节点按名称、说明和 `data` 分块；分块使用内容 hash 复用已有向量，保存后自动增量刷新，并支持手动全量重建。
 - 语义检索按作品检索章节与节点；章节编辑页的「召回」标签使用当前章节标题、摘要和正文，只召回此前章节与该项目节点，排除当前章节。
-- 当前运行时向量记录仍保存在 mock state；pgvector 表已由 `0003` 应用。索引来源章节/节点通过作品域数据库读取，Provider 模型与密钥从数据库解析。切换向量化模型会清理该作品的旧索引，需要重新重建。
-- 运行时向量记录仍以 `sourceType/sourceId` 多态字段承载；未来落库时分别映射到 `chapter_embedding` / `node_embedding`。Provider 密钥已在数据库保存密文。
+- 向量记录直接读写 pgvector 表：章节映射到 `chapter_embedding`，节点映射到 `node_embedding`；来源章节/节点、Provider 模型和密钥均从数据库解析。切换向量化模型会清理该作品的旧索引，需要重新重建。
+- 分块写入与来源删除通过数据库外键级联保持一致：章节或节点删除时对应向量自动清理；重建索引会替换该作品的旧向量。
 
 ## 尚未建模的持久化实体
 
@@ -361,15 +361,15 @@ erDiagram
 
 | 缺失表 | 当前承载位置 | 建议关系 | 说明 / 建议字段 |
 | --- | --- | --- | --- |
-| `task` | mock state 的 `tasks` | `novel_id` → `novel.id` | 标题、角色、模型、状态、进度、摘要；如果任务要定位到具体章节，应补 `chapter_id` |
-| `approval` | mock state 的 `approvals` | `novel_id` → `novel.id` | 类型、标题、来源、风险、证据、`diff` JSONB、状态、创建/处理时间；建议补目标对象的明确关联 |
-| `call_log` | `server/api/call-logs.get.ts` 的硬编码数组 | `novel_id` → `novel.id`；`task_id` → `task.id`（可空） | 当前只有格式化后的 tokens/latency 字符串；落库时建议拆成 `input_tokens`、`output_tokens`、`latency_ms`、`success` 等数值字段 |
+| `task` | 尚未开始，API 返回 `[]` | `novel_id` → `novel.id` | 标题、角色、模型、状态、进度、摘要；如果任务要定位到具体章节，应补 `chapter_id` |
+| `approval` | 尚未开始，API 返回 `[]` | `novel_id` → `novel.id` | 类型、标题、来源、风险、证据、`diff` JSONB、状态、创建/处理时间；建议补目标对象的明确关联 |
+| `call_log` | 尚未开始，API 返回 `[]` | `novel_id` → `novel.id`；`task_id` → `task.id`（可空） | 当前无运行数据；落库时建议拆成 `input_tokens`、`output_tokens`、`latency_ms`、`success` 等数值字段 |
 
 `role_binding` 已经通过主/备用 `(provider_id, model_id)` 复合外键解决模型引用；`task`、`call_log` 仍只保存模型 ID 字符串，后续落库时需要补 `provider_id`，或引入全局可引用的模型表。
 
 ## 已定义表的主要逻辑缺口
 
-当前已定义表的逻辑/功能缺口已逐项确认并处理；尚未建模的 `task`、`approval`、`call_log` 仍留待后续。
+当前已定义表的逻辑/功能缺口已逐项确认并处理；尚未建模且尚未开始的 `task`、`approval`、`call_log` 仍留待后续。
 
 ## 3NF 策略
 

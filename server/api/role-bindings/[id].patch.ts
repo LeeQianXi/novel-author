@@ -1,5 +1,5 @@
 import { EMBEDDING_ROLE } from '../../../app/types/enums'
-import { clearProjectEmbeddings } from '../../mock/state'
+import { clearProjectEmbeddings } from '../../utils/embeddingRepository'
 import { getModel } from '../../utils/modelCatalog'
 import { getRoleBindingRefs, updateRoleBinding } from '../../utils/roleBindingRepository'
 import { readIdParam, roleBindingUpdateSchema } from '../../utils/validation'
@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
     && body.primary !== undefined
     && body.primary !== previousPrimary
   ) {
-    clearProjectEmbeddings(binding.projectId)
+    await clearProjectEmbeddings(binding.projectId)
   }
 
   return { ok: true }

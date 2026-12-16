@@ -3,7 +3,6 @@ import type {
   CanonNode,
   Chapter,
   EmbeddingIndexStatus,
-  EmbeddingRecord,
   EmbeddingSourceType,
   ModelInfo,
   Provider,
@@ -11,8 +10,14 @@ import type {
   SemanticSearchResult
 } from '../../app/types/studio'
 import { EMBEDDING_DIMENSIONS, EMBEDDING_ROLE } from '../../app/types/enums'
-import { getStudioState } from '../mock/state'
-import { getModel, getProvider, getProviderCredential } from './modelCatalog'
+import {
+  getEmbeddingIndexStats,
+  getStoredEmbeddings,
+  hasStoredEmbeddings,
+  replaceStoredEmbeddings
+} from './embeddingRepository'
+import type { StoredEmbeddingRecord } from './embeddingRepository'
+import { getModel, getProvider, getProviderCredential, resolveModelRef } from './modelCatalog'
 import { providerNeedsApiKey } from './providerClient'
 import { getRoleBindingByProjectRole } from './roleBindingRepository'
 import {
@@ -277,13 +282,14 @@ async function requestEmbeddings(
 ): Promise<number[][]> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), EMBEDDING_REQUEST_TIMEOUT)
+  const modelId = resolveModelRef(config.model.id).modelId
   const body = (includeDimensions: boolean) => config.provider.protocol === 'ollama'
     ? {
-        model: config.model.id,
+        model: modelId,
         input: texts
       }
     : {
-        model: config.model.id,
+        model: modelId,
         input: texts,
         ...(includeDimensions ? { dimensions: EMBEDDING_DIMENSIONS } : {})
       }
@@ -389,12 +395,11 @@ async function refreshSources(
   config: EmbeddingConfig,
   replaceProject: boolean
 ) {
-  const state = getStudioState()
   const plans = (await Promise.all(refs.map(ref => buildSourcePlan(ref))))
     .filter((plan): plan is SourcePlan => Boolean(plan))
-  const existing = state.embeddings.filter(record =>
-    record.projectId === projectId && record.modelId === config.model.id
-  )
+  const providerId = config.provider.id
+  const { modelId } = resolveModelRef(config.model.id)
+  const existing = await getStoredEmbeddings(projectId, providerId, modelId)
   const vectorByHash = new Map<string, number[]>()
   for (const record of existing) {
     if (record.vector.length === EMBEDDING_DIMENSIONS) {
@@ -419,7 +424,7 @@ async function refreshSources(
     })
   }
 
-  const records: EmbeddingRecord[] = []
+  const records: StoredEmbeddingRecord[] = []
   for (const plan of plans) {
     for (const chunk of plan.chunks) {
       const vector = vectorByHash.get(chunk.hash)
@@ -427,34 +432,25 @@ async function refreshSources(
         continue
       }
       records.push({
-        id: `${plan.sourceType}:${plan.sourceId}:${chunk.index}:${config.model.id}`,
-        projectId,
         sourceType: plan.sourceType,
         sourceId: plan.sourceId,
         title: plan.title,
         chunkIndex: chunk.index,
-        chunkCount: plan.chunks.length,
         text: chunk.text,
         chunkHash: chunk.hash,
         sourceHash: plan.sourceHash,
-        modelId: config.model.id,
-        providerId: config.provider.id,
-        dimensions: EMBEDDING_DIMENSIONS,
-        vector,
-        updatedAt: '刚刚'
+        vector
       })
     }
   }
 
-  if (replaceProject) {
-    state.embeddings = state.embeddings.filter(record => record.projectId !== projectId)
-  } else {
-    const keys = new Set(plans.map(plan => sourceKey(plan.sourceType, plan.sourceId)))
-    state.embeddings = state.embeddings.filter(record =>
-      record.projectId !== projectId || !keys.has(sourceKey(record.sourceType, record.sourceId))
-    )
-  }
-  state.embeddings.push(...records)
+  await replaceStoredEmbeddings(projectId, providerId, modelId, records, {
+    replaceProject,
+    sourceRefs: plans.map(plan => ({
+      sourceType: plan.sourceType,
+      sourceId: plan.sourceId
+    }))
+  })
   return records
 }
 
@@ -498,15 +494,14 @@ async function searchVectorRecords(
   config: EmbeddingConfig,
   queryVector: number[],
   limit: number,
-  allow: (record: EmbeddingRecord) => boolean
+  allow: (record: StoredEmbeddingRecord) => boolean
 ): Promise<SemanticSearchResult[]> {
-  const state = getStudioState()
-  const bestBySource = new Map<string, { record: EmbeddingRecord, score: number }>()
-  for (const record of state.embeddings) {
+  const { modelId } = resolveModelRef(config.model.id)
+  const records = await getStoredEmbeddings(projectId, config.provider.id, modelId)
+  const bestBySource = new Map<string, { record: StoredEmbeddingRecord, score: number }>()
+  for (const record of records) {
     if (
-      record.projectId !== projectId
-      || record.modelId !== config.model.id
-      || record.vector.length !== queryVector.length
+      record.vector.length !== queryVector.length
       || !allow(record)
     ) {
       continue
@@ -533,8 +528,24 @@ async function searchVectorRecords(
     })))
 }
 
+function formatIndexTime(value: Date | null) {
+  if (!value) {
+    return null
+  }
+  const elapsed = Math.max(0, Date.now() - value.getTime())
+  if (elapsed < 60_000) {
+    return '刚刚'
+  }
+  if (elapsed < 3_600_000) {
+    return `${Math.max(1, Math.round(elapsed / 60_000))} 分钟前`
+  }
+  if (elapsed < 86_400_000) {
+    return `${Math.max(1, Math.round(elapsed / 3_600_000))} 小时前`
+  }
+  return `${Math.max(1, Math.round(elapsed / 86_400_000))} 天前`
+}
+
 export async function getEmbeddingIndexStatus(projectId: string): Promise<EmbeddingIndexStatus | null> {
-  const state = getStudioState()
   if (!(await projectExists(projectId))) {
     return null
   }
@@ -554,24 +565,14 @@ export async function getEmbeddingIndexStatus(projectId: string): Promise<Embedd
   if (!config) {
     return base
   }
-  const records = state.embeddings.filter(record =>
-    record.projectId === projectId && record.modelId === config.model.id
-  )
-  const chapters = new Set<string>()
-  const nodes = new Set<string>()
-  for (const record of records) {
-    if (record.sourceType === 'chapter') {
-      chapters.add(record.sourceId)
-    } else {
-      nodes.add(record.sourceId)
-    }
-  }
+  const { modelId } = resolveModelRef(config.model.id)
+  const stats = await getEmbeddingIndexStats(projectId, config.provider.id, modelId)
   return {
     ...base,
-    chunks: records.length,
-    chapters: chapters.size,
-    nodes: nodes.size,
-    lastIndexedAt: records[0]?.updatedAt ?? null
+    chunks: stats.chunks,
+    chapters: stats.chapters,
+    nodes: stats.nodes,
+    lastIndexedAt: formatIndexTime(stats.lastIndexedAt)
   }
 }
 
@@ -617,9 +618,8 @@ export async function searchProjectEmbeddings(
   if (!text) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
-  if (!getStudioState().embeddings.some(record =>
-    record.projectId === projectId && record.modelId === config.model.id
-  )) {
+  const { modelId } = resolveModelRef(config.model.id)
+  if (!(await hasStoredEmbeddings(projectId, config.provider.id, modelId))) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])
@@ -635,7 +635,7 @@ export async function searchProjectEmbeddings(
       config,
       queryVector,
       limit,
-      record => record.projectId === projectId
+      () => true
     )
   }
 }
@@ -661,9 +661,8 @@ export async function recallChapterContext(
   const previousChapterIds = new Set(
     orderedChapters.slice(0, Math.max(0, currentIndex)).map(item => item.id)
   )
-  if (!getStudioState().embeddings.some(record =>
-    record.projectId === chapter.projectId && record.modelId === config.model.id
-  )) {
+  const { modelId } = resolveModelRef(config.model.id)
+  if (!(await hasStoredEmbeddings(chapter.projectId, config.provider.id, modelId))) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])

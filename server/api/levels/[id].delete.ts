@@ -8,6 +8,5 @@ export default defineEventHandler(async (event) => {
   if (!result) {
     throw createError({ statusCode: 404, statusMessage: '层级不存在' })
   }
-
   return { ok: true, removedNodes: result.removedNodes }
 })

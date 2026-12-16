@@ -270,7 +270,7 @@ export const node = pgTable('node', {
 export type Node = typeof node.$inferSelect
 export type NewNode = typeof node.$inferInsert
 
-// 需要 PostgreSQL 的 vector 扩展（pgvector）；当前只有 schema 定义，未生成迁移。
+// 使用 PostgreSQL 的 vector 扩展（pgvector）；迁移 0003 已创建表与索引。
 // 向量表是显式物化索引缓存；novel_id 是高频率过滤键，并用复合外键保证来源同小说。
 export const chapterEmbedding = pgTable('chapter_embedding', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

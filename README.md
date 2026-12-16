@@ -6,7 +6,7 @@
 
 ## 功能概览
 
-- **作品管理**：工作台、项目概览、卷与章节管理，显示字数、章节数、待审批事项和任务状态。
+- **作品管理**：工作台、项目概览、卷与章节管理，显示字数、章节数；审批、任务、调用日志等尚未接入的功能保持空数据。
 - **章节写作**：正文编辑、摘要、保存状态和提交修订。
 - **章节关联**：在章节编辑页维护节点关联、前文章节和校验规则；紧邻上一章由章节顺序自动携带，其他前文章节选择后自动保存。
 - **世界观**：节点类型、层级与节点管理；节点类型支持上移/下移排序。
@@ -53,7 +53,7 @@
 
 ![节点类型](docs/images/node-types.webp)
 
-> 截图使用项目内置 mock 数据，其中包含用于验证章节分页和虚拟滚动的千章压力测试数据。
+> 截图使用项目内置种子数据，其中包含用于验证章节分页和虚拟滚动的千章压力测试数据。
 
 ## 技术栈
 
@@ -109,11 +109,11 @@ pnpm db:clean --yes
 
 ## 当前开发状态
 
-- 作品域（项目/卷/章节/世界观/校验规则）、Provider、密钥、模型目录和角色绑定已切换到 PostgreSQL；审批、任务、调用日志和向量记录仍使用 mock/内存数据。
+- 作品域（项目/卷/章节/世界观/校验规则）、Provider、密钥、模型目录、角色绑定和向量索引已切换到 PostgreSQL；审批、任务、调用日志尚未开始，接口返回 `[]`，章节洞察接口返回空结构。
 - Drizzle schema 已包含作品、卷章、章节关联、世界观、校验规则、模型接入、角色绑定和向量索引等 17 张表；运行库已应用 `0000` 到 `0005` 六条迁移，并通过 `pnpm db:seed` 导入了演示数据。
 - 校验规则用于后续 AI 审批，目前已完成规则配置和章节级开关覆盖；真实生成任务、任务创建和 AI 审批调用尚未接通。
 - Provider、密钥和模型目录接口直接读写数据库；接口不会返回密钥明文。数据库中的密钥字段保存 AES-256-GCM 密文，主密钥来自 `PROVIDER_ENCRYPTION_KEY`。模型 API 使用 `provider_id:model_id` 作为全局模型标识。
-- 向量索引当前保存在 mock state；pgvector `chapter_embedding` / `node_embedding` 已由 `0003` 创建。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
+- 向量索引直接读写 pgvector `chapter_embedding` / `node_embedding`，分块和向量在保存或重建时持久化；切换 Embedding 模型会清理该作品旧索引。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
 - 领域枚举的持久化值和 TypeScript 类型使用英文机器标识，中文只作为 `app/utils/studio.ts` 中的展示层 label 映射。
 
 数据库表和关系的当前状态、字段注释及迁移差异见 [docs/database-er.md](docs/database-er.md)。
@@ -133,7 +133,7 @@ app/
   utils/           UI 元数据与排序工具
 server/
   api/             Nitro API
-  mock/            mock state 与种子数据
+  mock/            seed.ts 种子数据生成器
   database/        Drizzle schema、校验与迁移
   utils/           请求校验和 Provider 客户端
 docs/

@@ -7,6 +7,5 @@ export default defineEventHandler(async (event) => {
   if (!(await deleteChapter(chapterId))) {
     throw createError({ statusCode: 404, statusMessage: '章节不存在' })
   }
-
   return { ok: true }
 })

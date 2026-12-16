@@ -37,13 +37,13 @@ const ROLE_BINDING_SELECT = `
   join novel n on n.id = rb.novel_id
 `
 
-const DEFAULT_ROLE_BINDINGS = [
-  { role: 'lead_editor', primary: 'claude-sonnet-4', backup: 'gpt-4.1', output: '锚点、大纲或 patch 提议', permission: '不改正文' },
-  { role: 'author', primary: 'gpt-4.1', backup: 'qwen3:32b', output: '章节草稿', permission: '只写草稿' },
-  { role: 'continuity_reviewer', primary: 'claude-sonnet-4', backup: 'gpt-4.1', output: '带证据的 issue 列表', permission: '只读' },
-  { role: 'state_extractor', primary: 'gpt-4.1-mini', backup: 'qwen3:32b', output: '状态 / 关系 change 提议', permission: '只提议' },
-  { role: 'style_editor', primary: 'qwen3:32b', backup: 'gpt-4.1', output: '修订稿', permission: '只写草稿 / 修订稿' },
-  { role: EMBEDDING_ROLE, primary: 'BAAI/bge-m3', backup: 'BAAI/bge-m3', output: '文本向量', permission: '只读' }
+const DEFAULT_ROLE_DEFINITIONS = [
+  { role: 'lead_editor', output: '锚点、大纲或 patch 提议', permission: '不改正文' },
+  { role: 'author', output: '章节草稿', permission: '只写草稿' },
+  { role: 'continuity_reviewer', output: '带证据的 issue 列表', permission: '只读' },
+  { role: 'state_extractor', output: '状态 / 关系 change 提议', permission: '只提议' },
+  { role: 'style_editor', output: '修订稿', permission: '只写草稿 / 修订稿' },
+  { role: EMBEDDING_ROLE, output: '文本向量', permission: '只读' }
 ] as const
 
 function toRoleBinding(row: RoleBindingRow): RoleBinding {
@@ -183,31 +183,31 @@ export async function createDefaultRoleBindings(
   novelId: number,
   externalId: string
 ): Promise<void> {
-  const requiredModels = [...new Set(DEFAULT_ROLE_BINDINGS.flatMap(binding => [binding.primary, binding.backup]))]
-  const models = await client.query<{ providerId: string, modelId: string }>(
-    `select provider_id as "providerId", model_id as "modelId"
-     from provider_model
-     where model_id = any($1::text[])
-     order by case provider_id
+  const models = await client.query<{ providerId: string, modelId: string, caps: string[] }>(
+    `select pm.provider_id as "providerId", pm.model_id as "modelId", pm.caps
+     from provider_model pm
+     join provider p on p.id = pm.provider_id
+     order by case p.id
        when 'openai' then 0 when 'anthropic' then 1 when 'ollama' then 2
-       when 'openrouter' then 3 when 'bge-api' then 4 else 10 end`,
-    [requiredModels]
+       when 'openrouter' then 3 when 'bge-api' then 4 else 10 end,
+       p.created_at, pm.name, pm.model_id`
   )
-  const modelByRawId = new Map<string, { providerId: string, modelId: string }>()
-  for (const model of models.rows) {
-    if (!modelByRawId.has(model.modelId)) {
-      modelByRawId.set(model.modelId, model)
-    }
-  }
+  const chatModels = models.rows.filter(model =>
+    !(Array.isArray(model.caps) && model.caps.includes('Embedding'))
+  )
+  const embeddingModels = models.rows.filter(model =>
+    Array.isArray(model.caps) && model.caps.includes('Embedding')
+  )
 
-  for (const [index, binding] of DEFAULT_ROLE_BINDINGS.entries()) {
-    const primary = modelByRawId.get(binding.primary)
+  for (const [index, binding] of DEFAULT_ROLE_DEFINITIONS.entries()) {
+    const candidates = binding.role === EMBEDDING_ROLE ? embeddingModels : chatModels
+    const primary = candidates[0]
     if (!primary) {
       continue
     }
     const backup = binding.role === EMBEDDING_ROLE
       ? primary
-      : modelByRawId.get(binding.backup)
+      : candidates[1] ?? primary
     await client.query(
       `insert into role_binding
          (id, novel_id, role, primary_provider_id, primary_model_id,

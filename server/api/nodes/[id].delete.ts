@@ -7,6 +7,5 @@ export default defineEventHandler(async (event) => {
   if (!(await deleteNode(nodeId))) {
     throw createError({ statusCode: 404, statusMessage: '节点不存在' })
   }
-
   return { ok: true }
 })
