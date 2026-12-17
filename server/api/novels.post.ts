@@ -1,4 +1,4 @@
-import { createProject } from '../utils/worksRepository'
+import { createProject } from '../utils/repository/worksRepository.ts'
 import { novelCreateSchema } from '../utils/validation'
 
 export default defineEventHandler(async (event) => {

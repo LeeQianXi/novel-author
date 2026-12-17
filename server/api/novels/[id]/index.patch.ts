@@ -1,4 +1,4 @@
-import { getProject, updateProject } from '../../../utils/worksRepository'
+import { getProject, updateProject } from '../../../utils/repository/worksRepository.ts'
 import { projectUpdateSchema, readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

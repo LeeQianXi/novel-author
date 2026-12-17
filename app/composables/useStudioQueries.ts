@@ -5,13 +5,14 @@ import type {
   CallLog,
   CanonNode,
   Chapter,
-  ChapterInsights,
   ChapterPreviousCandidate,
   ChapterRelations,
   ChapterStats,
   ChapterSummary,
   DashboardData,
   EmbeddingIndexStatus,
+  Goal,
+  GoalsData,
   Level,
   ModelInfo,
   NodeType,
@@ -22,6 +23,7 @@ import type {
   ValidationRule
 } from '~/types/studio'
 import type {
+  SchedulingConversation,
   SchedulingGraph,
   SchedulingMemberDetail,
   SchedulingSharedData
@@ -194,13 +196,24 @@ export function useNovelTasksQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Task>(projectId, queryKeys.tasks, id => `/api/novels/${id}/tasks`)
 }
 
+export function useNovelGoalsQuery(projectId: MaybeRefOrGetter<string>) {
+  const id = useProjectId(projectId)
+  return useQuery({
+    key: () => queryKeys.goals(id.value),
+    query: () => $fetch<GoalsData>(`/api/novels/${id.value}/goals`),
+    enabled: () => Boolean(id.value),
+    initialData: () => ({ goals: [] as Goal[], currentGoalId: null }),
+    initialDataUpdatedAt: 0
+  })
+}
+
 const EMPTY_SCHEDULING_GRAPH: SchedulingGraph = {
   projectId: '',
   leaderId: '',
   members: [],
   edges: [],
   updatedAt: '',
-  mode: 'memory'
+  mode: 'database'
 }
 
 export function useSchedulingQuery(projectId: MaybeRefOrGetter<string>) {
@@ -227,6 +240,30 @@ export function useSchedulingMemberQuery(
     ),
     enabled: () => Boolean(id.value && member.value),
     initialData: () => undefined,
+    initialDataUpdatedAt: 0
+  })
+}
+
+const EMPTY_SCHEDULING_CONVERSATION: SchedulingConversation = {
+  taskId: null,
+  taskTitle: null,
+  goalId: null,
+  messages: []
+}
+
+export function useSchedulingConversationQuery(
+  projectId: MaybeRefOrGetter<string>,
+  memberId: MaybeRefOrGetter<string>
+) {
+  const id = useProjectId(projectId)
+  const member = computed(() => toValue(memberId))
+  return useQuery({
+    key: () => queryKeys.schedulingConversation(id.value, member.value),
+    query: () => $fetch<SchedulingConversation>(
+      `/api/novels/${id.value}/scheduling/${member.value}/conversation`
+    ),
+    enabled: () => Boolean(id.value && member.value),
+    initialData: () => ({ ...EMPTY_SCHEDULING_CONVERSATION }),
     initialDataUpdatedAt: 0
   })
 }
@@ -290,19 +327,6 @@ export function useCallLogsQuery() {
     key: queryKeys.callLogs,
     query: () => $fetch<CallLog[]>('/api/call-logs'),
     initialData: () => [],
-    initialDataUpdatedAt: 0
-  })
-}
-
-export function useChapterInsightsQuery() {
-  return useQuery({
-    key: queryKeys.chapterInsights,
-    query: () => $fetch<ChapterInsights>('/api/chapter-insights'),
-    initialData: () => ({
-      contextItems: [],
-      assertions: [],
-      issues: []
-    }),
     initialDataUpdatedAt: 0
   })
 }

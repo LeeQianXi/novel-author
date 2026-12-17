@@ -5,7 +5,7 @@ import type {
   CanonNode,
   Chapter,
   ChapterNodeRelation,
-  ChapterOrderPosition,
+  OrderPosition,
   ChapterPage,
   ChapterPreviousCandidate,
   ChapterRelations,
@@ -17,12 +17,12 @@ import type {
   Project,
   ValidationRule,
   Volume
-} from '../../app/types/studio'
-import { COVER_KEYS } from '../../app/types/enums'
-import { nextSortOrder, SORT_ORDER_STEP } from '../../app/utils/sortOrder'
-import { countWords } from '../../app/utils/studio'
-import { pool } from '../database/client'
-import { createDefaultRoleBindings } from './roleBindingRepository'
+} from '~/types/studio.ts'
+import { COVER_KEYS } from '~/types/enums.ts'
+import { nextSortOrder, SORT_ORDER_STEP } from '~/utils/sortOrder.ts'
+import { countWords } from '~/utils/studio.ts'
+import { pool } from '../../database/client.ts'
+import { createDefaultRoleBindings } from './roleBindingRepository.ts'
 
 interface NovelRow {
   id: number
@@ -786,7 +786,7 @@ async function reorderVolumeGroup(
 export async function moveVolumeOrder(
   volumeId: string,
   targetVolumeId: string,
-  position: ChapterOrderPosition
+  position: OrderPosition
 ): Promise<boolean> {
   const sourceId = parseDbId(volumeId)
   const targetId = parseDbId(targetVolumeId)
@@ -1484,7 +1484,7 @@ export async function deleteNodeType(typeId: string): Promise<boolean> {
 export async function moveNodeTypeOrder(
   typeId: string,
   targetTypeId: string,
-  position: ChapterOrderPosition
+  position: OrderPosition
 ): Promise<boolean> {
   const sourceId = parseDbId(typeId)
   const targetId = parseDbId(targetTypeId)
@@ -2095,6 +2095,47 @@ export async function updateChapter(
   }
 }
 
+export async function saveTaskChapterDraft(
+  projectId: string,
+  taskId: string,
+  revision: string,
+  patch: { title: string, summary: string, content: string }
+): Promise<{ id: string, revision: string }> {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    const novel = await client.query<{ id: number }>(
+      'select id from novel where external_id = $1 for update', [projectId]
+    )
+    if (!novel.rows[0]) throw new Error('未找到作品')
+    const target = await client.query<{ id: number }>(
+      `select c.id from chapter c
+       join goal g on g.novel_id = c.novel_id and g.chapter_id = c.id
+       join task t on t.novel_id = g.novel_id and t.goal_id = g.id
+       where c.novel_id = $1 and t.id = $2
+         and t.role in ('author', 'style_editor') and t.status in ('queued', 'running')
+         and c.status = 'draft' and c.updated_at::text = $3
+       for update of c, t`,
+      [novel.rows[0].id, taskId, revision]
+    )
+    if (!target.rows[0]) throw new Error('草稿已变更或任务不可写入，请重新读取')
+    const saved = await client.query<{ id: number, revision: string }>(
+      `update chapter set title = $2, summary = $3, content = $4,
+         word_count = $5, updated_at = clock_timestamp()
+       where id = $1 returning id, updated_at::text as revision`,
+      [target.rows[0].id, patch.title, patch.summary, patch.content, countWords(patch.content)]
+    )
+    await refreshNovelStats(client, novel.rows[0].id)
+    await client.query('commit')
+    return { id: String(saved.rows[0]!.id), revision: saved.rows[0]!.revision }
+  } catch (error) {
+    await client.query('rollback').catch(() => {})
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
 export async function deleteChapter(chapterId: string): Promise<boolean> {
   const id = parseDbId(chapterId)
   if (id === null) {
@@ -2261,7 +2302,7 @@ async function reorderChapterVolumeGroup(
 export async function moveChapterOrder(
   chapterId: string,
   targetChapterId: string,
-  position: ChapterOrderPosition
+  position: OrderPosition
 ): Promise<boolean> {
   const sourceId = parseDbId(chapterId)
   const targetId = parseDbId(targetChapterId)

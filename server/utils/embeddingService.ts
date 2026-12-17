@@ -16,11 +16,11 @@ import {
   hasStoredEmbeddings,
   searchStoredEmbeddings,
   replaceStoredEmbeddings
-} from './embeddingRepository'
-import type { StoredEmbeddingRecord, StoredEmbeddingSearchResult } from './embeddingRepository'
+} from './repository/embeddingRepository.ts'
+import type { StoredEmbeddingRecord, StoredEmbeddingSearchResult } from './repository/embeddingRepository.ts'
 import { getModel, getProvider, getProviderCredential, resolveModelRef } from './modelCatalog'
 import { providerNeedsApiKey } from './providerClient'
-import { getRoleBindingByProjectRole } from './roleBindingRepository'
+import { getRoleBindingByProjectRole } from './repository/roleBindingRepository.ts'
 import {
   getChapterDetail,
   getNode,
@@ -28,7 +28,7 @@ import {
   listNodes,
   listNodeTypes,
   projectExists
-} from './worksRepository'
+} from './repository/worksRepository.ts'
 
 const CHUNK_SIZE = 1000
 const CHUNK_OVERLAP = 100

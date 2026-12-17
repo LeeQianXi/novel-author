@@ -1,5 +1,5 @@
 import { readIdParam, volumeMigrateSchema } from '../../../utils/validation'
-import { migrateVolumeChapters } from '../../../utils/worksRepository'
+import { migrateVolumeChapters } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const volumeId = await readIdParam(event, '卷')

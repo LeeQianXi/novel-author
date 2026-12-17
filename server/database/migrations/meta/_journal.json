@@ -43,6 +43,34 @@
       "when": 1797393362708,
       "tag": "0005_provider_works_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797408795124,
+      "tag": "0006_bumpy_misty_knight",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797483529860,
+      "tag": "0007_small_chamber",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797483588612,
+      "tag": "0008_equal_daimon_hellstrom",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797486563849,
+      "tag": "0009_task_brief",
+      "breakpoints": true
     }
   ]
 }

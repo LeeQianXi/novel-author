@@ -1,8 +1,8 @@
 import type { PoolClient } from 'pg'
-import type { RoleBinding, RoleName } from '../../app/types/studio'
-import { EMBEDDING_ROLE } from '../../app/types/enums'
-import { pool } from '../database/client'
-import { modelGlobalId, resolveModelRef } from './modelCatalog'
+import type { RoleBinding, RoleName } from '~/types/studio.ts'
+import { EMBEDDING_ROLE } from '~/types/enums.ts'
+import { pool } from '../../database/client.ts'
+import { modelGlobalId, resolveModelRef } from '../modelCatalog.ts'
 
 interface RoleBindingRow {
   id: string

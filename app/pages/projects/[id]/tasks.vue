@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
-import type { ApprovalDecision, TaskStatus } from '~/types/studio'
+import type { ApprovalDecision, Goal } from '~/types/studio'
 import {
   useCallLogsQuery,
   useNovelApprovalsQuery,
-  useNovelQuery,
-  useNovelTasksQuery
+  useNovelChaptersQuery,
+  useNovelGoalsQuery,
+  useNovelTasksQuery,
+  useNovelQuery
 } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
@@ -19,33 +21,70 @@ const novelStore = useNovelMetadataStore()
 
 const projectId = computed(() => String(route.params.id))
 const novelQuery = useNovelQuery(projectId)
+const goalsQuery = useNovelGoalsQuery(projectId)
 const tasksQuery = useNovelTasksQuery(projectId)
+const chaptersQuery = useNovelChaptersQuery(projectId)
 const approvalsQuery = useNovelApprovalsQuery(projectId)
 const callLogsQuery = useCallLogsQuery()
 await Promise.all([
   novelQuery.refresh(),
+  goalsQuery.refresh(),
   tasksQuery.refresh(),
+  chaptersQuery.refresh(),
   approvalsQuery.refresh(),
   callLogsQuery.refresh()
 ])
+const { data: goalsData } = goalsQuery
 const { data: tasks } = tasksQuery
+const { data: chapters } = chaptersQuery
 const { data: approvals } = approvalsQuery
 const { data: callLogs } = callLogsQuery
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const goals = computed(() => goalsData.value.goals)
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  refreshTimer = setInterval(() => {
+    void tasksQuery.refresh()
+  }, 5000)
+})
+onBeforeUnmount(() => {
+  if (refreshTimer) clearInterval(refreshTimer)
+})
+const tasksByOrder = computed(() => {
+  const grouped = new Map<number, typeof tasks.value>()
+  for (const task of tasks.value) {
+    if (task.goalId === undefined) continue
+    const items = grouped.get(task.goalId) ?? []
+    items.push(task)
+    grouped.set(task.goalId, items)
+  }
+  return grouped
+})
+
+function orderStatus(id: number) {
+  const items = tasksByOrder.value.get(id) ?? []
+  if (items.some(task => task.status === 'blocked' || task.status === 'failed')) return 'blocked' as const
+  if (items.some(task => task.status === 'running')) return 'running' as const
+  if (items.some(task => task.status === 'queued')) return 'queued' as const
+  if (items.some(task => task.status === 'paused')) return 'paused' as const
+  if (items.length && items.every(task => task.status === 'done')) return 'done' as const
+  return 'cancelled' as const
+}
 
 useHead({ title: () => project.value ? `${project.value.title} · 任务与审批` : '任务与审批' })
 
-const TASK_TABS = ['board', 'approvals', 'calls'] as const
-type TaskTab = typeof TASK_TABS[number]
+const PAGE_TABS = ['goals', 'approvals', 'calls'] as const
+type PageTab = typeof PAGE_TABS[number]
 
-function isTaskTab(value: unknown): value is TaskTab {
-  return typeof value === 'string' && (TASK_TABS as readonly string[]).includes(value)
+function isPageTab(value: unknown): value is PageTab {
+  return typeof value === 'string' && (PAGE_TABS as readonly string[]).includes(value)
 }
 
-const initialTab: TaskTab = isTaskTab(route.query.tab)
-  ? route.query.tab
-  : 'board'
-const activeTab = ref<TaskTab>(initialTab)
+const queryTab = route.query.tab === 'board' ? 'goals' : route.query.tab
+const initialTab: PageTab = isPageTab(queryTab)
+  ? queryTab
+  : 'goals'
+const activeTab = ref<PageTab>(initialTab)
 
 const pendingApprovals = computed(() => approvals.value.filter(item => item.status === 'pending'))
 const orderedApprovals = computed(() => [
@@ -53,43 +92,47 @@ const orderedApprovals = computed(() => [
   ...approvals.value.filter(item => item.status !== 'pending')
 ])
 
-const tabs = computed<{ label: string, value: TaskTab, icon: string, slot: TaskTab, badge?: number }[]>(() => [
-  { label: '任务流', value: 'board', icon: 'i-lucide-workflow', slot: 'board' },
+const tabs = computed<{ label: string, value: PageTab, icon: string, slot: PageTab, badge?: number }[]>(() => [
+  { label: '工单管理', value: 'goals', icon: 'i-lucide-target', slot: 'goals' },
   { label: '审批队列', value: 'approvals', icon: 'i-lucide-stamp', slot: 'approvals', badge: pendingApprovals.value.length },
   { label: '调用记录', value: 'calls', icon: 'i-lucide-activity', slot: 'calls' }
 ])
 
+const logs = computed(() => callLogs.value.filter(log => log.projectId === projectId.value))
 const stats = computed(() => [
   {
-    label: '运行中',
-    value: String(tasks.value.filter(task => task.status === 'running').length),
-    icon: 'i-lucide-play'
+    label: '工单',
+    value: String(goals.value.length),
+    icon: 'i-lucide-target'
   },
   {
-    label: '排队中',
-    value: String(tasks.value.filter(task => task.status === 'queued').length),
-    icon: 'i-lucide-list-ordered'
-  },
-  {
-    label: '待人工',
-    value: String(tasks.value.filter(task => task.status === 'blocked').length),
-    icon: 'i-lucide-hand'
+    label: '关联章节',
+    value: String(goals.value.filter(goal => goal.chapterId).length),
+    icon: 'i-lucide-book-marked'
   },
   {
     label: '待审批',
     value: String(pendingApprovals.value.length),
     icon: 'i-lucide-stamp'
+  },
+  {
+    label: '调用记录',
+    value: String(logs.value.length),
+    icon: 'i-lucide-activity'
   }
 ])
 
-const columns: { status: TaskStatus, meta: typeof TASK_STATUS_META[TaskStatus] }[] = [
-  { status: 'queued', meta: TASK_STATUS_META.queued },
-  { status: 'running', meta: TASK_STATUS_META.running },
-  { status: 'blocked', meta: TASK_STATUS_META.blocked },
-  { status: 'done', meta: TASK_STATUS_META.done }
-]
+const chapterTitleMap = computed(() => new Map(chapters.value.map(chapter => [
+  String(chapter.id),
+  chapter.title
+])))
 
-const logs = computed(() => callLogs.value.filter(log => log.projectId === projectId.value))
+function goalChapterTitle(chapterId: number | null) {
+  if (!chapterId) {
+    return '—'
+  }
+  return chapterTitleMap.value.get(String(chapterId)) ?? `章节 #${chapterId}`
+}
 
 watch(activeTab, (tab) => {
   if (route.query.tab !== tab) {
@@ -98,8 +141,9 @@ watch(activeTab, (tab) => {
 })
 
 watch(() => route.query.tab, (tab) => {
-  if (isTaskTab(tab) && tab !== activeTab.value) {
-    activeTab.value = tab
+  const nextTab = tab === 'board' ? 'goals' : tab
+  if (isPageTab(nextTab) && nextTab !== activeTab.value) {
+    activeTab.value = nextTab
   }
 })
 
@@ -117,18 +161,61 @@ const { mutateAsync: decideMutation } = useMutation({
 })
 
 async function decide(id: string, decision: ApprovalDecision) {
-  await decideMutation({ id, decision })
-  toast.add({
-    title: decision === 'approved' ? '已批准入正典' : '已驳回提议',
-    color: decision === 'approved' ? 'success' : 'neutral'
-  })
+  try {
+    await decideMutation({ id, decision })
+    toast.add({ title: decision === 'approved' ? '已批准章节' : '已驳回提议', color: decision === 'approved' ? 'success' : 'neutral' })
+  } catch (error) {
+    toast.add({
+      title: '审批未完成',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  }
 }
 
-function newTaskPlaceholder() {
-  toast.add({
-    title: '新建任务尚未接入',
-    color: 'info'
-  })
+const goalFormOpen = ref(false)
+const editingGoal = ref<Goal | null>(null)
+
+const deleteGoalOpen = ref(false)
+const deletingGoal = ref<Goal | null>(null)
+
+function openGoalForm(goal: Goal | null = null) {
+  editingGoal.value = goal
+  goalFormOpen.value = true
+}
+
+function askDeleteGoal(goal: Goal) {
+  deletingGoal.value = goal
+  deleteGoalOpen.value = true
+}
+
+const { mutateAsync: deleteGoalMutation, isLoading: deleteGoalLoading } = useMutation({
+  mutation: (goal: Goal) => $fetch(`/api/novels/${projectId.value}/goals/${goal.id}`, {
+    method: 'DELETE'
+  }),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(projectId.value) })
+})
+
+async function removeGoal() {
+  if (!deletingGoal.value) {
+    return
+  }
+  const goal = deletingGoal.value
+  try {
+    await deleteGoalMutation(goal)
+    toast.add({
+      title: `已删除目标「${goal.title}」`,
+      color: 'success'
+    })
+    deleteGoalOpen.value = false
+    deletingGoal.value = null
+  } catch (error) {
+    toast.add({
+      title: '删除目标失败',
+      description: error instanceof Error ? error.message : '请稍后重试',
+      color: 'error'
+    })
+  }
 }
 </script>
 
@@ -149,8 +236,8 @@ function newTaskPlaceholder() {
           />
           <UButton
             icon="i-lucide-plus"
-            label="新建任务"
-            @click="newTaskPlaceholder"
+            label="提交工单"
+            @click="openGoalForm()"
           />
         </template>
       </UDashboardNavbar>
@@ -175,46 +262,96 @@ function newTaskPlaceholder() {
             variant="link"
             :ui="{ list: 'w-full' }"
           >
-            <template #board>
-              <div class="task-board">
-                <section
-                  v-for="column in columns"
-                  :key="column.status"
-                  class="task-column"
-                  :class="`task-column--${column.status}`"
+            <template #goals>
+              <div class="tab-panel">
+                <div
+                  v-if="goals.length"
+                  class="goal-table"
                 >
-                  <header class="task-column__head">
-                    <UBadge
-                      :color="column.meta.color"
-                      variant="subtle"
-                      size="sm"
-                    >
-                      {{ column.meta.label }}
-                    </UBadge>
-                    <span class="task-column__count">
-                      {{ tasks.filter(task => task.status === column.status).length }}
+                  <div class="goal-table__head">
+                    <span>工单</span>
+                    <span>关联章节</span>
+                    <span>操作</span>
+                  </div>
+                  <article
+                    v-for="goal in goals"
+                    :key="goal.id"
+                    class="goal-row"
+                  >
+                    <div class="goal-row__main">
+                      <div class="goal-row__title-line">
+                        <h3 class="goal-row__title">
+                          {{ goal.title }}
+                        </h3>
+                        <UBadge
+                          v-if="tasksByOrder.has(goal.id)"
+                          :color="TASK_STATUS_META[orderStatus(goal.id)].color"
+                          variant="subtle"
+                          size="xs"
+                        >
+                          {{ TASK_STATUS_META[orderStatus(goal.id)].label }}
+                        </UBadge>
+                      </div>
+                      <p class="goal-row__description">
+                        {{ goal.description }}
+                      </p>
+                      <details v-if="tasksByOrder.has(goal.id)">
+                        <summary>任务记录</summary>
+                        <ul>
+                          <li
+                            v-for="task in tasksByOrder.get(goal.id)"
+                            :key="task.id"
+                          >
+                            {{ ROLE_LABELS[task.role] }} · {{ task.title }} · {{ TASK_STATUS_META[task.status].label }}
+                            <p v-if="task.summary">
+                              {{ task.summary }}
+                            </p>
+                          </li>
+                        </ul>
+                      </details>
+                    </div>
+                    <span class="goal-row__chapter">
+                      {{ goalChapterTitle(goal.chapterId) }}
                     </span>
-                  </header>
-
-                  <div class="task-column__body">
                     <div
-                      v-if="tasks.some(task => task.status === column.status)"
-                      class="task-column__stack"
+                      v-if="!tasksByOrder.has(goal.id)"
+                      class="goal-row__actions"
                     >
-                      <TaskCard
-                        v-for="task in tasks.filter(task => task.status === column.status)"
-                        :key="task.id"
-                        :task="task"
+                      <UButton
+                        icon="i-lucide-pencil"
+                        color="neutral"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="编辑目标"
+                        @click="openGoalForm(goal)"
+                      />
+                      <UButton
+                        icon="i-lucide-trash-2"
+                        color="error"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="删除目标"
+                        @click="askDeleteGoal(goal)"
                       />
                     </div>
-                    <p
-                      v-else
-                      class="task-column__empty"
-                    >
-                      暂无任务
-                    </p>
-                  </div>
-                </section>
+                  </article>
+                </div>
+
+                <div
+                  v-else
+                  class="goal-empty"
+                >
+                  <UIcon
+                    name="i-lucide-target"
+                    class="goal-empty__icon"
+                  />
+                  <p class="goal-empty__title">
+                    尚无工单
+                  </p>
+                  <p class="goal-empty__hint">
+                    点击右上角“提交工单”进入调度队列。
+                  </p>
+                </div>
               </div>
             </template>
 
@@ -321,84 +458,162 @@ function newTaskPlaceholder() {
           </UTabs>
         </div>
       </div>
+
+      <GoalFormSlideover
+        v-model:open="goalFormOpen"
+        :project-id="projectId"
+        :goal="editingGoal"
+        :chapters="chapters"
+      />
+
+      <UModal
+        v-model:open="deleteGoalOpen"
+        title="删除目标"
+      >
+        <template #body>
+          <p
+            v-if="deletingGoal"
+            class="text-sm leading-6 text-default"
+          >
+            删除目标「{{ deletingGoal.title }}」后，将从作品移除该目标。
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="取消"
+              :disabled="deleteGoalLoading"
+              @click="deleteGoalOpen = false"
+            />
+            <UButton
+              color="error"
+              icon="i-lucide-trash-2"
+              label="删除目标"
+              :loading="deleteGoalLoading"
+              @click="removeGoal"
+            />
+          </div>
+        </template>
+      </UModal>
     </template>
   </UDashboardPanel>
 </template>
 
 <style scoped>
-.task-board {
-  display: grid;
-  gap: 1rem;
-  padding-top: 0.75rem;
-}
-
-@media (min-width: 768px) {
-  .task-board {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1280px) {
-  .task-board {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.task-column {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 14rem;
+.goal-table {
   overflow: hidden;
-  border: 1px solid var(--ui-border-muted);
-  border-top: 2px solid var(--ui-border-accented);
+  border: 1px solid var(--ui-border);
   border-radius: 0.75rem;
-  background-color: var(--ui-bg-muted);
+  background-color: var(--ui-bg-elevated);
 }
 
-.task-column--running {
-  border-top-color: var(--ui-info);
-}
-
-.task-column--blocked {
-  border-top-color: var(--ui-warning);
-}
-
-.task-column--done {
-  border-top-color: var(--ui-success);
-}
-
-.task-column__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  border-bottom: 1px solid var(--ui-border-muted);
-}
-
-.task-column__count {
-  font-size: 0.75rem;
-  color: var(--ui-text-dimmed);
-  font-variant-numeric: tabular-nums;
-}
-
-.task-column__body {
-  padding: 0.75rem;
-}
-
-.task-column__stack {
+.goal-table__head,
+.goal-row {
   display: grid;
-  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 12rem) auto;
+  gap: 1rem;
+  align-items: start;
 }
 
-.task-column__empty {
-  padding: 1.5rem 0.75rem;
+.goal-table__head {
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--ui-border);
+  background-color: var(--ui-bg-muted);
+  font-size: 0.72rem;
+  color: var(--ui-text-dimmed);
+}
+
+.goal-row {
+  padding: 0.85rem 1rem;
+}
+
+.goal-row + .goal-row {
+  border-top: 1px solid var(--ui-border-muted);
+}
+
+.goal-row__main {
+  min-width: 0;
+}
+
+.goal-row__title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.goal-row__title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+
+.goal-row__description {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--ui-text-muted);
+  white-space: pre-wrap;
+}
+
+.goal-row__chapter {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+
+.goal-row__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.goal-empty {
+  display: grid;
+  min-height: 16rem;
+  padding: 2rem;
+  place-items: center;
+  align-content: center;
+  gap: 0.4rem;
   border: 1px dashed var(--ui-border);
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
+  color: var(--ui-text-muted);
+  text-align: center;
+}
+
+.goal-empty__icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ui-text-dimmed);
+}
+
+.goal-empty__title {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ui-text-highlighted);
+}
+
+.goal-empty__hint {
+  margin: 0;
   font-size: 0.75rem;
   color: var(--ui-text-dimmed);
-  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .goal-table__head {
+    display: none;
+  }
+
+  .goal-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .goal-row__chapter {
+    grid-column: 1 / -1;
+  }
 }
 
 .tab-panel {

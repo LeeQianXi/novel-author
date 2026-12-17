@@ -1,4 +1,5 @@
-import { projectExists } from '../../../utils/worksRepository'
+import { listApprovals } from '../../../utils/repository/approvalRepository.ts'
+import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {
@@ -6,5 +7,5 @@ export default defineEventHandler(async (event) => {
   if (!(await projectExists(projectId))) {
     throw createError({ statusCode: 404, statusMessage: '小说不存在' })
   }
-  return []
+  return listApprovals(projectId)
 })

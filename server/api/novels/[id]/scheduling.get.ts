@@ -1,5 +1,5 @@
-import { getSchedulingGraph } from '../../../mock/scheduling'
-import { projectExists } from '../../../utils/worksRepository'
+import { getSchedulingGraph } from '../../../utils/repository/schedulingRepository.ts'
+import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

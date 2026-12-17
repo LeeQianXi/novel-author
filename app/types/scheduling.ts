@@ -58,7 +58,7 @@ export interface SchedulingGraph {
   members: SchedulingMember[]
   edges: SchedulingEdge[]
   updatedAt: string
-  mode: 'memory'
+  mode: 'database'
 }
 
 export interface SchedulingIntervention {
@@ -83,6 +83,13 @@ export interface SchedulingMemberDetail extends SchedulingMember {
   messages: UIMessage[]
   interventions: SchedulingIntervention[]
   notices: SchedulingContextNotice[]
+}
+
+export interface SchedulingConversation {
+  taskId: string | null
+  taskTitle: string | null
+  goalId: number | null
+  messages: UIMessage[]
 }
 
 export interface SchedulingSharedData {

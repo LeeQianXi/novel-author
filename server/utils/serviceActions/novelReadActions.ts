@@ -1,12 +1,12 @@
 import { z } from 'zod'
-import { SCHEDULING_MEMBER_ROLES } from '../../app/types/scheduling'
-import { pool } from '../database/client'
-import { actionService } from './actionService'
+import { SCHEDULING_MEMBER_ROLES } from '~/types/scheduling.ts'
+import { pool } from '../../database/client.ts'
+import { actionService } from '../actionService.ts'
 import {
   getChapterDetail,
   getChapterRelations,
   getNode
-} from './worksRepository'
+} from '../repository/worksRepository.ts'
 
 const READ_ROLES = SCHEDULING_MEMBER_ROLES
 const pageSchema = z.number().int().min(1).default(1)

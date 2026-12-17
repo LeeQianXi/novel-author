@@ -1,6 +1,6 @@
 import type { SemanticSearchResponse } from '../../../../../app/types/studio'
 import { searchProjectEmbeddings } from '../../../../utils/embeddingService'
-import { projectExists } from '../../../../utils/worksRepository'
+import { projectExists } from '../../../../utils/repository/worksRepository.ts'
 import { readIdParam, semanticSearchSchema } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

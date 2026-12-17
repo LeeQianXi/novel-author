@@ -1,5 +1,5 @@
 import { levelMigrateSchema, readIdParam } from '../../../utils/validation'
-import { migrateLevelNodes } from '../../../utils/worksRepository'
+import { migrateLevelNodes } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const levelId = await readIdParam(event, '层级')

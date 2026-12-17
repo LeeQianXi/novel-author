@@ -1,5 +1,5 @@
 import { readIdParam, validationRuleUpdateSchema } from '../../utils/validation'
-import { updateValidationRule } from '../../utils/worksRepository'
+import { updateValidationRule } from '../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const ruleId = await readIdParam(event, '规则')

@@ -1,5 +1,5 @@
 import { readIdParam, validationRuleCreateSchema } from '../../../utils/validation'
-import { createValidationRule, projectExists } from '../../../utils/worksRepository'
+import { createValidationRule, projectExists } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')

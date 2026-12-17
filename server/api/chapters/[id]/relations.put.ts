@@ -1,5 +1,5 @@
 import { chapterRelationsSchema, readIdParam } from '../../../utils/validation'
-import { updateChapterRelations } from '../../../utils/worksRepository'
+import { updateChapterRelations } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')

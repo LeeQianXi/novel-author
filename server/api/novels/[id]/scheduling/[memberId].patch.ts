@@ -1,13 +1,10 @@
-import {
-  getSchedulingMemberDetail,
-  updateSchedulingMemberModel
-} from '../../../../mock/scheduling'
+import { getSchedulingMemberDetail } from '../../../../utils/repository/schedulingRepository.ts'
 import {
   getRoleBindingByProjectRole,
   updateRoleBinding
-} from '../../../../utils/roleBindingRepository'
+} from '../../../../utils/repository/roleBindingRepository.ts'
 import { listModels } from '../../../../utils/modelCatalog'
-import { projectExists } from '../../../../utils/worksRepository'
+import { projectExists } from '../../../../utils/repository/worksRepository.ts'
 import {
   readIdParam,
   readRouteParam,
@@ -40,7 +37,7 @@ export default defineEventHandler(async (event) => {
   if (!updatedBinding) {
     throw createError({ statusCode: 409, statusMessage: '角色绑定已不存在' })
   }
-  const member = await updateSchedulingMemberModel(projectId, memberId, model.id)
+  const member = await getSchedulingMemberDetail(projectId, memberId)
   if (!member) {
     throw createError({ statusCode: 404, statusMessage: '调度成员不存在' })
   }

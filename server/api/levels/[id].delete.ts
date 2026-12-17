@@ -1,5 +1,5 @@
 import { readIdParam } from '../../utils/validation'
-import { deleteLevel } from '../../utils/worksRepository'
+import { deleteLevel } from '../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const levelId = await readIdParam(event, '层级')

@@ -1,4 +1,4 @@
-import { getChapterStats } from '../../../../utils/worksRepository'
+import { getChapterStats } from '../../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

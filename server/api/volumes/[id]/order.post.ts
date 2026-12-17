@@ -1,5 +1,5 @@
 import { readIdParam, volumeOrderSchema } from '../../../utils/validation'
-import { moveVolumeOrder } from '../../../utils/worksRepository'
+import { moveVolumeOrder } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const volumeId = await readIdParam(event, '卷')

@@ -1,5 +1,5 @@
 import { nodeTypeOrderSchema, readIdParam } from '../../../utils/validation'
-import { moveNodeTypeOrder } from '../../../utils/worksRepository'
+import { moveNodeTypeOrder } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const typeId = await readIdParam(event, '节点类型')

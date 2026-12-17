@@ -12,7 +12,7 @@
 - **世界观**：节点类型、层级与节点管理；节点类型支持上移/下移排序。
 - **校验规则**：管理规则名称、说明、AI 判定指令、严重度和默认启用状态；章节可以按规则单独启用或停用，未覆盖时继承规则默认值。
 - **模型接入**：管理 OpenAI 兼容、Anthropic、Ollama、OpenRouter 四类 Provider，支持连接测试和模型目录同步，并可在模型目录内对单个模型发起真实对话测试；支持项目级的角色模型绑定。
-- **调度管理**：在项目内以 Leader 为中心展示成员关系图和箭头连接，右侧共享公告板展示作品、世界观和校验规则的轻量元数据（不读取章节正文）；关系图成员卡片可切换模型，切换会同步到角色绑定的主模型，点击进入成员对话页，接入成员当前配置的大模型，使用 `UChatMessages`、`UChatReasoning`、`UChatTool`、`UChatPrompt` 展示对话、思考和工具调用；服务端 Action Service 以带角色白名单的模型工具形式暴露调度查询、派发任务、中断任务，以及作品概览、卷、章节、章节关联、节点和校验规则等读取动作，模型上下文只携带当前成员可调用的动作与历史工具记录，`novelId` 和调用方 `role` 由服务端注入。当前调度状态仍使用内存 Mock API。
+- **调度管理**：在项目内以 Leader 为中心展示成员关系图和箭头连接，右侧共享公告板展示作品、世界观和校验规则的轻量元数据（不读取章节正文）；关系图成员卡片可切换模型，切换会同步到角色绑定的主模型，点击进入成员对话页，接入成员当前配置的大模型，使用 `UChatMessages`、`UChatReasoning`、`UChatTool`、`UChatPrompt` 展示对话、思考和工具调用；服务端 Action Service 以带角色白名单的模型工具形式暴露调度查询、派发任务、中断任务，以及作品概览、卷、章节、章节关联、节点和校验规则等读取动作，模型上下文只携带当前成员可调用的动作与历史工具记录，`novelId` 和调用方 `role` 由服务端注入。目标、任务、对话与调度事件写入 PostgreSQL。
 - **向量化与语义检索**：在模型管理中通过「向量化」角色选择 Embedding 模型；预置独立的 BGE-M3 API Provider（OpenAI 兼容，默认预置 SiliconFlow 地址，可修改 Base URL 和 Key），基于章节和节点建立 1024 维向量索引，支持全局语义检索、章节上下文召回、保存后自动增量索引和手动重建。
 - **排序策略**：卷、卷内章节和节点类型使用 `1024` 步长；显式上移/下移在事务内按组加锁并以两阶段更新重排，避免唯一约束冲突。
 
@@ -111,18 +111,19 @@ pnpm db:clean --yes
 ## 当前开发状态
 
 - 作品域（项目/卷/章节/世界观/校验规则）、Provider、密钥、模型目录、角色绑定和向量索引已切换到 PostgreSQL；审批、任务、调用日志尚未开始，接口返回 `[]`，章节洞察接口返回空结构，相关 schema 已预留。
-- Drizzle schema 已包含作品、卷章、章节关联、世界观、校验规则、模型接入、角色绑定、向量索引以及任务/审批/调用日志等 20 张表；工作流表的 `0006` 迁移已撤回，待 schema 调整完成后再应用，当前运行库仍为 17 张表、`0000` 到 `0005` 六条迁移，并已通过 `pnpm db:seed` 导入演示数据。
+- 工作流相关表由 `0006` 至 `0008` 迁移定义；实际数据库需执行迁移后才能使用。
 - 校验规则用于后续 AI 审批，目前已完成规则配置和章节级开关覆盖；真实生成任务、任务创建和 AI 审批调用尚未接通。
 - Provider、密钥和模型目录接口直接读写数据库；接口不会返回密钥明文。数据库中的密钥字段保存 AES-256-GCM 密文，主密钥来自 `PROVIDER_ENCRYPTION_KEY`。模型 API 使用 `provider_id:model_id` 作为全局模型标识。
 - 向量索引直接读写 pgvector `chapter_embedding` / `node_embedding`，分块和向量在保存或重建时持久化；检索使用数据库端余弦距离查询。切换 Embedding 模型、修改 Provider 的 Base URL/协议或移除模型的 Embedding 能力会清理受影响索引。BGE-M3 使用独立的 OpenAI 兼容 API Provider，需在模型管理中填写该 Provider 的 Base URL 和 API Key。
 - 领域枚举的持久化值和 TypeScript 类型使用英文机器标识，中文只作为 `app/utils/studio.ts` 中的展示层 label 映射。
-- 调度管理页目前由 `server/mock/scheduling.ts` 提供内存 Mock 数据，成员状态、任务和干预记录在服务重启后会重置，成员模型从角色绑定主模型同步；正式调度 schema、Leader 编排执行和成员消息尚未接入数据库。
+- 调度成员使用固定角色模板，模型来自角色绑定；目标、任务、对话与调度事件存储在 PostgreSQL。成员通过对话请求执行动作，后台自动执行与崩溃恢复尚未接入。
 
 数据库表和关系的当前状态、字段注释及迁移差异见 [docs/database-er.md](docs/database-er.md)。
 
 ## 文档
 
 - [数据库 ER 图](docs/database-er.md) / [渲染版 SVG](docs/database-er.svg)
+- [Agent 团队与数据表评估](docs/agent-team-review.md)
 - [文档截图](docs/images/)
 
 ## 目录结构
@@ -135,7 +136,6 @@ app/
   utils/           UI 元数据与排序工具
 server/
   api/             Nitro API
-  mock/            seed.ts 种子数据生成器
   database/        Drizzle schema、校验与迁移
   utils/           请求校验和 Provider 客户端
 docs/

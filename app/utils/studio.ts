@@ -30,6 +30,8 @@ export const TASK_STATUS_META: Record<TaskStatus, { label: string, color: Semant
   queued: { label: '排队', color: 'neutral' },
   running: { label: '运行中', color: 'info' },
   blocked: { label: '待人工', color: 'warning' },
+  paused: { label: '已暂停', color: 'warning' },
+  cancelled: { label: '已中断', color: 'neutral' },
   done: { label: '已完成', color: 'success' },
   failed: { label: '失败', color: 'error' }
 }

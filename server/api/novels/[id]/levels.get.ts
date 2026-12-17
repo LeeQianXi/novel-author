@@ -1,4 +1,4 @@
-import { listLevels } from '../../../utils/worksRepository'
+import { listLevels } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

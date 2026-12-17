@@ -1,5 +1,5 @@
-import { getSchedulingMemberDetail } from '../../../../mock/scheduling'
-import { projectExists } from '../../../../utils/worksRepository'
+import { getSchedulingMemberDetail } from '../../../../utils/repository/schedulingRepository.ts'
+import { projectExists } from '../../../../utils/repository/worksRepository.ts'
 import { readIdParam, readRouteParam } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

@@ -1,4 +1,4 @@
-import { listValidationRules } from '../../../utils/worksRepository'
+import { listValidationRules } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

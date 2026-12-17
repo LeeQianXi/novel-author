@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChapterOrderPosition, ChapterPage, ChapterSummary, Volume } from '~/types/studio'
+import type { OrderPosition, ChapterPage, ChapterSummary, Volume } from '~/types/studio'
 import { VOLUME_STATUS_META } from '~/utils/studio'
 import { queryKeys } from '~/utils/queryKeys'
 
@@ -89,7 +89,7 @@ const totalCount = computed(() => {
 })
 
 const { mutateAsync: orderMutation, isLoading: reordering } = useMutation({
-  mutation: (input: { sourceId: string, targetChapterId: string, position: ChapterOrderPosition }) =>
+  mutation: (input: { sourceId: string, targetChapterId: string, position: OrderPosition }) =>
     $fetch(`/api/chapters/${input.sourceId}/order`, {
       method: 'POST',
       body: {

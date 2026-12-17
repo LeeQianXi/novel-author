@@ -1,5 +1,5 @@
 import { levelCreateSchema } from '../../utils/validation'
-import { createLevel } from '../../utils/worksRepository'
+import { createLevel } from '../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, data => levelCreateSchema.parse(data))

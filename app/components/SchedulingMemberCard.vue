@@ -255,6 +255,13 @@ const modelValue = computed({
   gap: 0.5rem;
 }
 
+.scheduling-member__goal {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .scheduling-member__model-label {
   font-size: 0.68rem;
   color: var(--ui-text-dimmed);

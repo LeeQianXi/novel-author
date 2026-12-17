@@ -1,5 +1,5 @@
-import type { EmbeddingSourceType } from '../../app/types/studio'
-import { pool } from '../database/client'
+import type { EmbeddingSourceType } from '~/types/studio.ts'
+import { pool } from '../../database/client.ts'
 
 export interface StoredEmbeddingRecord {
   sourceType: EmbeddingSourceType

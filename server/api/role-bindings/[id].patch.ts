@@ -1,7 +1,7 @@
 import { EMBEDDING_ROLE } from '../../../app/types/enums'
-import { clearProjectEmbeddings } from '../../utils/embeddingRepository'
+import { clearProjectEmbeddings } from '../../utils/repository/embeddingRepository.ts'
 import { getModel } from '../../utils/modelCatalog'
-import { getRoleBindingRefs, updateRoleBinding } from '../../utils/roleBindingRepository'
+import { getRoleBindingRefs, updateRoleBinding } from '../../utils/repository/roleBindingRepository.ts'
 import { readIdParam, roleBindingUpdateSchema } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {

@@ -1,5 +1,5 @@
 import { chapterMoveSchema, readIdParam } from '../../../utils/validation'
-import { moveChapter } from '../../../utils/worksRepository'
+import { moveChapter } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')

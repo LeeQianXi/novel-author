@@ -1,5 +1,5 @@
 import { readIdParam } from '../../utils/validation'
-import { deleteNodeType } from '../../utils/worksRepository'
+import { deleteNodeType } from '../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const typeId = await readIdParam(event, '节点类型')

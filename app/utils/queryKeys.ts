@@ -17,13 +17,14 @@ export const queryKeys = {
   levels: (id: string) => ['novel', id, 'levels'],
   approvals: (id: string) => ['novel', id, 'approvals'],
   tasks: (id: string) => ['novel', id, 'tasks'],
+  goals: (id: string) => ['novel', id, 'goals'],
   scheduling: (id: string) => ['novel', id, 'scheduling'],
   schedulingMember: (id: string, memberId: string) => ['novel', id, 'scheduling', memberId],
+  schedulingConversation: (id: string, memberId: string) => ['novel', id, 'scheduling', memberId, 'conversation'],
   schedulingShared: (id: string) => ['novel', id, 'scheduling-shared'],
   roleBindings: () => ['role-bindings'],
   providers: () => ['providers'],
   models: () => ['models'],
   callLogs: () => ['call-logs'],
-  chapterInsights: () => ['chapter-insights'],
   embeddings: (id: string) => ['novel', id, 'embeddings']
 }

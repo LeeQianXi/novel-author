@@ -1,5 +1,5 @@
-import { listProjectTasks } from '../../../mock/tasks'
-import { projectExists } from '../../../utils/worksRepository'
+import { listProjectTasks } from '../../../utils/repository/taskRepository.ts'
+import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

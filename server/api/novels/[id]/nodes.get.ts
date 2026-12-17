@@ -1,4 +1,4 @@
-import { listNodes } from '../../../utils/worksRepository'
+import { listNodes } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

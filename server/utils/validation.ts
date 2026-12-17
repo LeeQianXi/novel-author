@@ -3,21 +3,19 @@ import { createError, getRouterParam, getValidatedRouterParams } from 'h3'
 import { z } from 'zod'
 import {
   APPROVAL_DECISIONS,
-  CHAPTER_ORDER_POSITIONS,
+  ORDER_POSITIONS,
   COVER_KEYS,
   NODE_FIELD_TYPES,
   NODE_TYPE_ICONS,
-  PROJECT_GENRES,
   PROJECT_STATUSES,
   PROVIDER_PROTOCOLS,
-  SEMANTIC_COLORS,
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
 } from '../../app/types/enums'
 import { SCHEDULING_INTERVENTION_ACTIONS } from '../../app/types/scheduling'
 
 /**
- * Mock API 的请求校验 schema（字符串 ID）。
+ * API 请求校验 schema（外部字符串 ID）。
  * 数据库行结构（数字自增 ID）的校验 schema 见 server/database/validation.ts。
  */
 
@@ -68,6 +66,23 @@ export const schedulingInterventionSchema = z.object({
   }
 })
 
+export const goalCreateSchema = z.object({
+  title: requiredText('请填写目标标题').max(200, '目标标题过长'),
+  description: requiredText('请填写目标描述'),
+  chapterId: z.number().int('请选择有效章节').positive('请选择有效章节').nullable().optional()
+})
+
+export const goalUpdateSchema = z.object({
+  title: requiredText('请填写目标标题').max(200, '目标标题过长').optional(),
+  description: requiredText('请填写目标描述').optional(),
+  chapterId: z.number().int('请选择有效章节').positive('请选择有效章节').nullable().optional()
+})
+
+export const leaderGoalSchema = z.object({
+  memberId: z.string().trim().min(1, '请选择 Leader 成员').default('lead_editor'),
+  goalId: z.number().int('请选择目标').positive('请选择目标')
+})
+
 export const approvalDecisionSchema = z.object({
   decision: z.enum(APPROVAL_DECISIONS, 'decision 只能是 approved 或 rejected')
 })
@@ -89,17 +104,17 @@ export const chapterMoveSchema = z.object({
 
 export const chapterOrderSchema = z.object({
   targetChapterId: requiredText('章节排序参数无效'),
-  position: z.enum(CHAPTER_ORDER_POSITIONS, '章节排序参数无效')
+  position: z.enum(ORDER_POSITIONS, '章节排序参数无效')
 })
 
 export const volumeOrderSchema = z.object({
   targetVolumeId: requiredText('卷排序参数无效'),
-  position: z.enum(CHAPTER_ORDER_POSITIONS, '卷排序参数无效')
+  position: z.enum(ORDER_POSITIONS, '卷排序参数无效')
 })
 
 export const nodeTypeOrderSchema = z.object({
   targetTypeId: requiredText('节点类型排序参数无效'),
-  position: z.enum(CHAPTER_ORDER_POSITIONS, '节点类型排序参数无效')
+  position: z.enum(ORDER_POSITIONS, '节点类型排序参数无效')
 })
 
 export const semanticSearchSchema = z.object({

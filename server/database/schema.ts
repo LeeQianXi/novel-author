@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import type { UIMessage } from 'ai'
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar, vector } from 'drizzle-orm/pg-core'
 import type { NodeField } from '../../app/types/studio'
 import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
@@ -438,11 +439,54 @@ export const chapterRuleRelation = pgTable('chapter_rule_relation', {
 export type ChapterRuleRelation = typeof chapterRuleRelation.$inferSelect
 export type NewChapterRuleRelation = typeof chapterRuleRelation.$inferInsert
 
-// 工作流、审批与调用日志预留表；运行时 API 尚未接入，当前没有业务数据。
+// 目标由用户写入；成员通过 read_current_goal action 读取 Leader 当前选择的目标。
+export const goal = pgTable('goal', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  title: varchar('title', { length: 200 }).notNull(),
+  description: text('description').notNull(),
+  chapterId: integer('chapter_id').references(() => chapter.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex('goal_novel_id_id_unique').on(table.novelId, table.id),
+  index('goal_novel_id_idx').on(table.novelId),
+  index('goal_chapter_id_idx').on(table.chapterId),
+  check('goal_title_not_blank', sql`btrim(${table.title}) <> ''`),
+  check('goal_description_not_blank', sql`btrim(${table.description}) <> ''`)
+])
+
+export type Goal = typeof goal.$inferSelect
+export type NewGoal = typeof goal.$inferInsert
+
+// Leader 私有当前目标：同一部小说的每个 Leader 成员保留一条当前 goal 绑定。
+export const leaderGoal = pgTable('leader_goal', {
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  memberId: varchar('member_id', { length: 64 }).notNull(),
+  goalId: integer('goal_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  primaryKey({ columns: [table.novelId, table.memberId] }),
+  index('leader_goal_novel_goal_idx').on(table.novelId, table.goalId),
+  foreignKey({
+    name: 'leader_goal_novel_goal_fk',
+    columns: [table.novelId, table.goalId],
+    foreignColumns: [goal.novelId, goal.id]
+  }).onDelete('cascade'),
+  check('leader_goal_member_id_not_blank', sql`btrim(${table.memberId}) <> ''`)
+])
+
+export type LeaderGoal = typeof leaderGoal.$inferSelect
+export type NewLeaderGoal = typeof leaderGoal.$inferInsert
+
+// 工作流、审批与调用日志表；运行时任务写入数据库。
 export const task = pgTable('task', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  goalId: integer('goal_id').notNull(),
   title: varchar('title', { length: 200 }).notNull(),
+  // 调度成员按角色标识，role 即成员 ID。
   role: varchar('role', { length: 40 }).notNull(),
   // 模型展示快照；provider/model 外键为后续真实任务执行预留。
   model: varchar('model', { length: 200 }).notNull(),
@@ -450,12 +494,20 @@ export const task = pgTable('task', {
   modelId: varchar('model_id', { length: 200 }),
   status: varchar('status', { length: 20 }).notNull().default('queued'),
   progress: integer('progress'),
+  brief: text('brief').notNull().default(''),
   summary: text('summary').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
   index('task_novel_id_idx').on(table.novelId),
+  index('task_novel_goal_idx').on(table.novelId, table.goalId),
+  index('task_role_status_idx').on(table.role, table.status),
   index('task_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'task_novel_goal_fk',
+    columns: [table.novelId, table.goalId],
+    foreignColumns: [goal.novelId, goal.id]
+  }).onDelete('restrict'),
   foreignKey({
     name: 'task_provider_model_fk',
     columns: [table.providerId, table.modelId],
@@ -464,13 +516,59 @@ export const task = pgTable('task', {
   check('task_title_not_blank', sql`btrim(${table.title}) <> ''`),
   check('task_model_not_blank', sql`btrim(${table.model}) <> ''`),
   check('task_role_valid', sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`),
-  check('task_status_valid', sql`${table.status} in ('queued', 'running', 'blocked', 'done', 'failed')`),
+  check('task_status_valid', sql`${table.status} in ('queued', 'running', 'blocked', 'paused', 'cancelled', 'done', 'failed')`),
   check('task_progress_valid', sql`${table.progress} is null or (${table.progress} >= 0 and ${table.progress} <= 100)`),
   check('task_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`)
 ])
 
 export type Task = typeof task.$inferSelect
 export type NewTask = typeof task.$inferInsert
+
+// 每个任务对应一条成员对话线程；taskId 是线程唯一键，task 自身绑定 novel、goal 与成员。
+export const schedulingEvent = pgTable('scheduling_event', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  memberId: varchar('member_id', { length: 40 }).notNull(),
+  taskId: varchar('task_id', { length: 64 }).references(() => task.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 30 }).notNull(),
+  note: text('note').notNull(),
+  fromName: varchar('from_name', { length: 200 }),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('scheduling_event_member_idx').on(table.novelId, table.memberId, table.createdAt),
+  check('scheduling_event_kind_valid', sql`${table.kind} in ('interrupt', 'pause', 'resume', 'retry', 'message', 'soft-interrupt', 'leader-report')`)
+])
+
+export const conversation = pgTable('conversation', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  taskId: varchar('task_id', { length: 64 }),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  goalId: integer('goal_id'),
+  memberId: varchar('member_id', { length: 40 }).notNull(),
+  messages: jsonb('messages').$type<UIMessage[]>().notNull().default(sql`'[]'::jsonb`),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  uniqueIndex('conversation_task_id_unique').on(table.taskId),
+  uniqueIndex('conversation_member_inbox_unique').on(table.novelId, table.memberId).where(sql`${table.taskId} is null`),
+  index('conversation_novel_id_idx').on(table.novelId),
+  index('conversation_novel_goal_idx').on(table.novelId, table.goalId),
+  foreignKey({
+    name: 'conversation_task_fk',
+    columns: [table.taskId],
+    foreignColumns: [task.id]
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'conversation_novel_goal_fk',
+    columns: [table.novelId, table.goalId],
+    foreignColumns: [goal.novelId, goal.id]
+  }).onDelete('cascade'),
+  check('conversation_member_id_not_blank', sql`btrim(${table.memberId}) <> ''`)
+])
+
+export type Conversation = typeof conversation.$inferSelect
+export type NewConversation = typeof conversation.$inferInsert
 
 export const approval = pgTable('approval', {
   id: varchar('id', { length: 64 }).primaryKey(),

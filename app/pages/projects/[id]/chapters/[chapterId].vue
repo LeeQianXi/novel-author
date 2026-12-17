@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import type { Chapter, ChapterSaveStatus } from '~/types/studio'
+import type { Chapter, SaveStatus } from '~/types/studio'
 import { useChapterQuery, useNovelQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
@@ -35,9 +35,9 @@ useHead({
 
 const pendingChapterId = ref<string | null>(null)
 const hasPendingSave = ref(false)
-const saveStatus = ref<ChapterSaveStatus>('saved')
+const saveStatus = ref<SaveStatus>('saved')
 
-const saveStatusMeta = computed<{ label: string, tone: ChapterSaveStatus }>(() => {
+const saveStatusMeta = computed<{ label: string, tone: SaveStatus }>(() => {
   switch (saveStatus.value) {
     case 'pending':
       return { label: '待保存', tone: 'pending' }

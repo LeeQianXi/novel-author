@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SchedulingMember } from '~/types/scheduling'
 import {
+  useNovelGoalsQuery,
   useModelsQuery,
   useSchedulingQuery,
   useSchedulingSharedQuery
@@ -18,15 +19,18 @@ const projectId = computed(() => String(route.params.id))
 const schedulingQuery = useSchedulingQuery(projectId)
 const sharedQuery = useSchedulingSharedQuery(projectId)
 const modelsQuery = useModelsQuery()
+const goalsQuery = useNovelGoalsQuery(projectId)
 await Promise.all([
   schedulingQuery.refresh(),
   sharedQuery.refresh(),
-  modelsQuery.refresh()
+  modelsQuery.refresh(),
+  goalsQuery.refresh()
 ])
 
 const { data: scheduling } = schedulingQuery
 const { data: shared } = sharedQuery
 const { data: models } = modelsQuery
+const { data: goalsData } = goalsQuery
 
 const members = computed(() => scheduling.value.members)
 const leader = computed(() => members.value.find(member => member.id === scheduling.value.leaderId)
@@ -43,6 +47,8 @@ const sharedStatusMeta = computed(() => PROJECT_STATUS_META[shared.value.status]
 const sharedGenreLabel = computed(() => shared.value.genre
   ? PROJECT_GENRE_LABELS[shared.value.genre]
   : '—')
+const goals = computed(() => goalsData.value.goals)
+const currentGoal = computed(() => goals.value.at(-1) ?? null)
 
 const stats = computed(() => [
   {
@@ -173,9 +179,9 @@ function changeLeaderModel(model: string) {
       <UDashboardNavbar title="调度管理">
         <template #right>
           <UBadge
-            color="warning"
+            color="success"
             variant="subtle"
-            label="内存 Mock"
+            label="数据库"
           />
           <UButton
             color="neutral"
@@ -294,6 +300,32 @@ function changeLeaderModel(model: string) {
                 不含正文
               </UBadge>
             </header>
+
+            <section class="shared-board__section">
+              <h3 class="shared-board__section-title">
+                最近工单
+              </h3>
+              <template v-if="currentGoal">
+                <h4 class="shared-board__goal-title">
+                  {{ currentGoal.title }}
+                </h4>
+                <p class="shared-board__premise">
+                  {{ currentGoal.description }}
+                </p>
+                <p
+                  v-if="currentGoal.chapterId"
+                  class="shared-board__goal-meta"
+                >
+                  关联章节 #{{ currentGoal.chapterId }}
+                </p>
+              </template>
+              <p
+                v-else
+                class="shared-board__premise"
+              >
+                尚无工单
+              </p>
+            </section>
 
             <section class="shared-board__section">
               <h3 class="shared-board__section-title">
@@ -577,5 +609,18 @@ function changeLeaderModel(model: string) {
   color: var(--ui-text-muted);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
+}
+
+.shared-board__goal-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+
+.shared-board__goal-meta {
+  margin: 0.35rem 0 0;
+  font-size: 0.68rem;
+  color: var(--ui-text-dimmed);
 }
 </style>

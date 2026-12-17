@@ -1,3 +1,3 @@
-import { listProjects } from '../utils/worksRepository'
+import { listProjects } from '../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(() => listProjects())

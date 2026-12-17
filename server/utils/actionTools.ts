@@ -1,19 +1,16 @@
 import { tool } from 'ai'
-import type { ActionContext, ActionDefinition } from './actionService'
-import { getActionService } from './actionRegistry'
+import type { ScopedActions } from './actionService'
 
 export function buildActionTools(
-  actions: readonly ActionDefinition<unknown>[],
-  context: ActionContext
+  scope: ScopedActions
 ) {
-  const actionService = getActionService()
   return Object.fromEntries(
-    actions.map(action => [
+    scope.actions.map(action => [
       action.name,
       tool({
         description: action.description,
         inputSchema: action.inputSchema,
-        execute: async (input: unknown) => actionService.execute(action.name, input, context)
+        execute: async (input: unknown) => scope.execute(action.name, input)
       })
     ])
   )

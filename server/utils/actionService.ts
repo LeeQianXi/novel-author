@@ -1,11 +1,12 @@
 import type { ZodType } from 'zod'
-import type { RoleName } from '../../app/types/studio'
+import type { RoleName } from '~/types/studio'
 
 export interface ActionContext {
-  /** 服务端按当前会话注入，模型输入只包含动作参数。 */
   novelId: string
   memberId: string
   role: RoleName
+  taskId: string | null
+  goalId: number | null
 }
 
 export interface ActionDefinition<Input = unknown> {
@@ -14,10 +15,16 @@ export interface ActionDefinition<Input = unknown> {
   description: string
   inputSchema: ZodType<Input>
   allowedRoles: readonly RoleName[]
+  endsTask?: boolean
   execute: (input: Input, context: ActionContext) => Promise<unknown> | unknown
 }
 
 export type ActionExecutionResult = { ok: true, data: unknown } | { ok: false, error: string }
+
+export interface ScopedActions {
+  readonly actions: readonly ActionDefinition<unknown>[]
+  execute: (name: string, input: unknown) => Promise<ActionExecutionResult>
+}
 
 const RESERVED_INPUT_KEYS = ['novelId', 'projectId', 'role']
 
@@ -28,20 +35,44 @@ export class ActionService {
     if (!definition.allowedRoles.length) {
       throw new Error(`action 必须声明 allowedRoles：${definition.name}`)
     }
+    if (this.actions.has(definition.name)) {
+      throw new Error(`action 已注册：${definition.name}`)
+    }
     this.actions.set(definition.name, definition as ActionDefinition<unknown>)
     return this
   }
 
-  availableTo(role: RoleName) {
-    return [...this.actions.values()].filter(action => action.allowedRoles.includes(role))
+  forContext(context: ActionContext): ScopedActions {
+    const scopedContext = { ...context }
+    const actions = [...this.actions.values()].filter(action => (
+      scopedContext.goalId !== null
+      && scopedContext.taskId !== null
+      && action.allowedRoles.includes(scopedContext.role)
+    ))
+    const byName = new Map(actions.map(action => [action.name, action]))
+    let finished = false
+    let pending = Promise.resolve()
+    return {
+      actions,
+      execute: (name, input) => {
+        const operation = pending.then(async (): Promise<ActionExecutionResult> => {
+          if (finished) return { ok: false, error: '任务已结束' }
+          const action = byName.get(name)
+          const result = await this.execute(action, input, scopedContext)
+          if (result.ok && action?.endsTask) finished = true
+          return result
+        })
+        pending = operation.then(() => undefined, () => undefined)
+        return operation
+      }
+    }
   }
 
-  async execute(
-    name: string,
+  private async execute(
+    action: ActionDefinition<unknown> | undefined,
     input: unknown,
     context: ActionContext
   ): Promise<ActionExecutionResult> {
-    const action = this.actions.get(name)
     // 未注册与当前 role 无权限时返回完全相同的结果。
     if (!action || !action.allowedRoles.includes(context.role)) {
       return { ok: false, error: '未找到 action' }

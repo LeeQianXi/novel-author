@@ -1,5 +1,5 @@
 import { readIdParam } from '../../utils/validation'
-import { deleteValidationRule } from '../../utils/worksRepository'
+import { deleteValidationRule } from '../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const ruleId = await readIdParam(event, '规则')

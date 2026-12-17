@@ -1,6 +1,6 @@
 import { scheduleSourceEmbeddingRefresh } from '../../../utils/embeddingService'
 import { chapterCreateSchema, readIdParam } from '../../../utils/validation'
-import { addChapter, getProject } from '../../../utils/worksRepository'
+import { addChapter, getProject } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const projectId = await readIdParam(event, '小说')

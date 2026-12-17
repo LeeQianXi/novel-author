@@ -1,5 +1,5 @@
 import { readIdParam } from '../../../utils/validation'
-import { getChapterRelations } from '../../../utils/worksRepository'
+import { getChapterRelations } from '../../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')

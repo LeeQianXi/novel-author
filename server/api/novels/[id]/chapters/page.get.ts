@@ -1,4 +1,4 @@
-import { getChapterPage } from '../../../../utils/worksRepository'
+import { getChapterPage } from '../../../../utils/repository/worksRepository.ts'
 import { chapterPageQuerySchema, readIdParam } from '../../../../utils/validation'
 
 export default defineEventHandler(async (event) => {

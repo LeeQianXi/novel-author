@@ -10,7 +10,10 @@ import type { UIMessage } from 'ai'
 import { useChat } from '@ai-sdk/vue'
 import { isPartStreaming, isToolStreaming } from '@nuxt/ui/utils/ai'
 import type { SchedulingInterventionAction } from '~/types/scheduling'
-import { useSchedulingMemberQuery } from '~/composables/useStudioQueries'
+import {
+  useSchedulingConversationQuery,
+  useSchedulingMemberQuery
+} from '~/composables/useStudioQueries'
 import { SCHEDULING_INTERVENTION_LABELS, SCHEDULING_MEMBER_STATUS_META } from '~/utils/scheduling'
 
 const route = useRoute()
@@ -23,7 +26,11 @@ definePageMeta({
 })
 
 const memberQuery = useSchedulingMemberQuery(projectId, memberId)
-await memberQuery.refresh().catch(() => undefined)
+const conversationQuery = useSchedulingConversationQuery(projectId, memberId)
+await Promise.all([
+  memberQuery.refresh().catch(() => undefined),
+  conversationQuery.refresh().catch(() => undefined)
+])
 
 const { data: member } = memberQuery
 
@@ -37,20 +44,10 @@ const pendingAction = ref<SchedulingInterventionAction | null>(null)
 const chatRef = ref<{ scrollToBottom: (smooth?: boolean) => void } | null>(null)
 
 const initialChatMessages = computed<UIMessage[]>(() => {
+  const conversation = conversationQuery.data.value
   const target = member.value
-  if (!target) {
-    return []
-  }
-  const statusText = target.currentTask
-    ? `我当前正在执行「${target.currentTask}」${target.progress !== null ? `，进度 ${target.progress}%` : ''}。`
-    : '我当前空闲，等待 Leader 调度。'
-  const initial: UIMessage[] = target.messages.length
-    ? target.messages
-    : [{
-        id: `${target.id}-status`,
-        role: 'assistant',
-        parts: [{ type: 'text', text: statusText }]
-      }]
+  if (!target) return []
+  const initial: UIMessage[] = conversation?.messages ?? []
   const history: UIMessage[] = [...target.interventions].reverse().map(item => ({
     id: item.id,
     role: 'user',
@@ -61,7 +58,7 @@ const initialChatMessages = computed<UIMessage[]>(() => {
         : `【${SCHEDULING_INTERVENTION_LABELS[item.action]}】${item.note}`
     }]
   }))
-  return [...initial, ...history]
+  return [...initial, ...history.filter(item => !initial.some(message => message.id === item.id))]
 })
 
 type ChatPart = UIMessage['parts'][number]
@@ -79,6 +76,7 @@ const TOOL_LABELS: Record<string, string> = {
   dispatch_member: '派发任务',
   report_to_leader: '向 Leader 汇报',
   interrupt_member: '软中断成员任务',
+  read_current_goal: '当前目标',
   call_agent: '调度成员',
   read_chapter_context: '读取章节上下文',
   check_continuity: '检查连续性',
@@ -195,7 +193,7 @@ const {
   regenerate,
   clearError
 } = useChat({
-  id: `${projectId.value}:${memberId.value}`,
+  id: `${projectId.value}:${memberId.value}:${conversationQuery.data.value?.taskId ?? 'no-task'}`,
   messages: initialChatMessages.value,
   transport: new DefaultChatTransport({
     api: `/api/novels/${projectId.value}/scheduling/${memberId.value}/chat`

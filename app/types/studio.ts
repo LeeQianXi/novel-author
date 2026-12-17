@@ -1,119 +1,110 @@
 import type {
-  APPROVAL_DECISIONS,
-  APPROVAL_KINDS,
-  APPROVAL_RISKS,
-  APPROVAL_STATUSES,
-  ASSERTION_STATES,
-  CHAPTER_CONTEXT_LEVELS,
-  CHAPTER_ORDER_POSITIONS,
-  CHAPTER_SAVE_STATUSES,
+  ORDER_POSITIONS,
+  SAVE_STATUSES,
   CHAPTER_STATUSES,
   COVER_KEYS,
   EMBEDDING_SOURCE_TYPES,
-  ISSUE_SEVERITIES,
   NODE_FIELD_TYPES,
   NODE_TYPE_ICONS,
-  PROJECT_GENRES,
   PROJECT_STATUSES,
   PROVIDER_PROTOCOLS,
   PROVIDER_STATUSES,
   ROLE_NAMES,
-  SEMANTIC_COLORS,
   TASK_STATUSES,
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
 } from './enums'
-
+// 封面颜色
 export type CoverKey = typeof COVER_KEYS[number]
-
-export type SemanticColor = typeof SEMANTIC_COLORS[number]
-
+// 小说状态
 export type ProjectStatus = typeof PROJECT_STATUSES[number]
-
-export type ProjectGenre = typeof PROJECT_GENRES[number]
-
+// 分卷状态
 export type VolumeStatus = typeof VOLUME_STATUSES[number]
-
+// 章节状态
 export type ChapterStatus = typeof CHAPTER_STATUSES[number]
-
+// 验证规则严重性
 export type ValidationRuleSeverity = typeof VALIDATION_RULE_SEVERITIES[number]
-
+// 节点字段类型
 export type NodeFieldType = typeof NODE_FIELD_TYPES[number]
-
+// 常见图标
 export type NodeTypeIcon = typeof NODE_TYPE_ICONS[number]
-
-export type ApprovalKind = typeof APPROVAL_KINDS[number]
-
-export type ApprovalRisk = typeof APPROVAL_RISKS[number]
-
-export type ApprovalDecision = typeof APPROVAL_DECISIONS[number]
-
-export type ApprovalStatus = typeof APPROVAL_STATUSES[number]
-
+// 任务状态
 export type TaskStatus = typeof TASK_STATUSES[number]
-
+// 供应方状态
 export type ProviderStatus = typeof PROVIDER_STATUSES[number]
-
+// 供应方协议
 export type ProviderProtocol = typeof PROVIDER_PROTOCOLS[number]
-
+// Embedding源类型
 export type EmbeddingSourceType = typeof EMBEDDING_SOURCE_TYPES[number]
-
+// 模型身份
 export type RoleName = typeof ROLE_NAMES[number]
-
-export type ChapterOrderPosition = typeof CHAPTER_ORDER_POSITIONS[number]
-
-export type ChapterSaveStatus = typeof CHAPTER_SAVE_STATUSES[number]
-
-export type ChapterContextLevel = typeof CHAPTER_CONTEXT_LEVELS[number]
-
-export type ChapterAssertionState = typeof ASSERTION_STATES[number]
-
-export type ChapterIssueSeverity = typeof ISSUE_SEVERITIES[number]
-
-export interface Volume {
-  id: string
-  title: string
-  description: string | null
-  status: VolumeStatus
-  /** 运行态卷排序，对应数据库 volume.sort_order，使用 1024 间隔插入。 */
-  sortOrder: number
-}
-
+// 顺序调整方位
+export type OrderPosition = typeof ORDER_POSITIONS[number]
+// 保存状态
+export type SaveStatus = typeof SAVE_STATUSES[number]
+// 小说
 export interface Project {
+  // 小说id
   id: string
+  // 标题
   title: string
-  genre: ProjectGenre
+  // 题材
+  genre: string
+  // 前情提要
   premise: string
+  // 状态
   status: ProjectStatus
+  // 封面
   cover: CoverKey
-  targetWords: number
+  // 字数
   wordCount: number
+  // 总章节数
   chapterCount: number
-  updatedAt: string
+  // 上次更新
+  updatedAt: Date
+  // 分卷
   volumes: Volume[]
 }
-
-export interface Chapter {
+// 分卷
+export interface Volume {
+  // 分卷id
   id: string
-  projectId: string
-  volume: string
+  // 标题
   title: string
-  status: ChapterStatus
-  words: number
-  updatedAt: string
-  summary: string
-  content: string
-  /** 运行态卷内排序，对应数据库 chapter_volume.sort_order。 */
+  // 描述
+  description: string | null
+  // 分卷状态
+  status: VolumeStatus
+  // 运行态卷排序，对应数据库 volume.sort_order，使用 1024 间隔插入。
   sortOrder: number
 }
-
+// 章节
+export interface Chapter {
+  // 章节id
+  id: string
+  // 标题
+  title: string
+  // 章节状态
+  status: ChapterStatus
+  // 章节字数
+  words: number
+  // 上次更改日期
+  updatedAt: Date
+  // 章节总结
+  summary: string
+  // 章节内容
+  content: string
+  // 运行态卷内排序，对应数据库 chapter_volume.sort_order。
+  sortOrder: number
+}
+// 章节预览
 export type ChapterSummary = Omit<Chapter, 'content'>
-
-export interface ChapterPage {
-  items: ChapterSummary[]
+// 分页
+export type SplitPage<T> = {
   total: number
   page: number
   pageSize: number
+  items: T[]
 }
 
 export interface ChapterVolumeCount {
@@ -229,6 +220,7 @@ export interface Approval {
 export interface Task {
   id: string
   projectId: string
+  goalId?: number
   title: string
   role: RoleName
   model: string
@@ -236,6 +228,18 @@ export interface Task {
   progress?: number
   updatedAt: string
   summary: string
+}
+
+export interface Goal {
+  id: number
+  title: string
+  description: string
+  chapterId: number | null
+}
+
+export interface GoalsData {
+  goals: Goal[]
+  currentGoalId: number | null
 }
 
 export interface Provider {

@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { SCHEDULING_MEMBER_ROLES } from '../../app/types/scheduling'
-import { actionService } from './actionService'
-import { searchProjectEmbeddings } from './embeddingService'
+import { SCHEDULING_MEMBER_ROLES } from '~/types/scheduling.ts'
+import { actionService } from '../actionService.ts'
+import { searchProjectEmbeddings } from '../embeddingService.ts'
 
 export function registerNovelSearchActions() {
   actionService.register({

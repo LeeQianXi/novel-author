@@ -1,5 +1,5 @@
-import { applySchedulingIntervention } from '../../../../../mock/scheduling'
-import { projectExists } from '../../../../../utils/worksRepository'
+import { applySchedulingIntervention } from '../../../../../utils/repository/schedulingRepository.ts'
+import { projectExists } from '../../../../../utils/repository/worksRepository.ts'
 import {
   readIdParam,
   readRouteParam,

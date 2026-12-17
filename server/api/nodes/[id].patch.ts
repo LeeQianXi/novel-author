@@ -1,6 +1,6 @@
 import { scheduleSourceEmbeddingRefresh } from '../../utils/embeddingService'
 import { nodeUpdateSchema, readIdParam } from '../../utils/validation'
-import { updateNode } from '../../utils/worksRepository'
+import { updateNode } from '../../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async (event) => {
   const nodeId = await readIdParam(event, '节点')
