@@ -1,20 +1,30 @@
+<!-- 展示和管理卷内章节。 -->
 <script setup lang="ts">
 import type { OrderPosition, ChapterPage, ChapterSummary, Volume } from '~/types/studio'
 import { VOLUME_STATUS_META } from '~/utils/studio'
 import { queryKeys } from '~/utils/queryKeys'
 
 const props = defineProps<{
+  /** 项目ID。 */
   projectId: string
+  /** 分卷。 */
   volume: Volume
+  /** 显示名称。 */
   label: string
+  /** 总数。 */
   total: number
+  /** layoutVersion。 */
   layoutVersion: number
+  /** 只读标记。 */
   readonly?: boolean
 }>()
 
 const emit = defineEmits<{
+  /** 移动操作。 */
   move: [chapter: ChapterSummary]
+  /** 移除操作。 */
   remove: [chapter: ChapterSummary]
+  /** layoutChange。 */
   layoutChange: []
 }>()
 
@@ -34,7 +44,7 @@ const columns = computed(() => props.readonly
 
 const expanded = ref(false)
 const sectionRef = ref<HTMLElement | null>(null)
-const tableRef = ref<{ $el?: HTMLElement } | null>(null)
+const tableRef = ref<{ /** $el。 */ $el?: HTMLElement } | null>(null)
 const scrollElement = ref<HTMLElement | null>(null)
 const scrollMargin = ref(0)
 
@@ -97,6 +107,7 @@ const { mutateAsync: orderMutation, isLoading: reordering } = useMutation({
         position: input.position
       }
     }),
+  /** on是否成功。 */
   async onSuccess() {
     await pagesQuery.refresh()
   }
@@ -111,6 +122,7 @@ const virtualizeOptions = computed(() => ({
   initialOffset: () => scrollElement.value?.scrollTop ?? 0
 }))
 
+/** 更新scroll Margin。 */
 function updateScrollMargin() {
   const root = tableRef.value?.$el
   const scroll = scrollElement.value
@@ -123,12 +135,16 @@ function updateScrollMargin() {
   )
 }
 
+/** notifyLayoutChange。 */
 async function notifyLayoutChange() {
   await nextTick()
   updateScrollMargin()
   emit('layoutChange')
 }
 
+/** 处理virtualizer Change。
+ * @param instance - instance
+ */
 function handleVirtualizerChange(instance: unknown) {
   if (loading.value || !pagesQuery.hasNextPage.value) {
     return
@@ -154,6 +170,7 @@ onMounted(() => {
   emit('layoutChange')
 })
 
+/** retryLoad。 */
 function retryLoad() {
   if (loadedItems.value.length) {
     void pagesQuery.loadNextPage()
@@ -162,11 +179,16 @@ function retryLoad() {
   }
 }
 
+/** toggleExpanded。 */
 function toggleExpanded() {
   expanded.value = !expanded.value
   void notifyLayoutChange()
 }
 
+/** 启动章节 Drag。
+ * @param chapter - 章节
+ * @param event - 事件
+ */
 function startChapterDrag(chapter: ChapterSummary, event: Event) {
   if (props.readonly || reordering.value) {
     return
@@ -180,6 +202,9 @@ function startChapterDrag(chapter: ChapterSummary, event: Event) {
   }
 }
 
+/** 处理drag Over 章节。
+ * @param chapter - 章节
+ */
 function dragOverChapter(chapter: ChapterSummary) {
   if (props.readonly || !draggingChapterId.value || draggingChapterId.value === chapter.id) {
     return
@@ -187,11 +212,15 @@ function dragOverChapter(chapter: ChapterSummary) {
   dragOverChapterId.value = chapter.id
 }
 
+/** end章节Drag。 */
 function endChapterDrag() {
   draggingChapterId.value = null
   dragOverChapterId.value = null
 }
 
+/** 处理drop On 章节。
+ * @param target - target
+ */
 async function dropOnChapter(target: ChapterSummary) {
   const sourceId = draggingChapterId.value
   endChapterDrag()

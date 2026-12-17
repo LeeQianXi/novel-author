@@ -1,21 +1,35 @@
+/** 适配不同供应方的模型发现和连接探测。 */
 import type { Provider } from '../../app/types/studio'
 
+/** 供应方 模型 Sync的数据结构。 */
 export interface ProviderModelSync {
+  /** ID。 */
   id: string
+  /** 名称。 */
   name: string
+  /** 上下文Window。 */
   contextWindow: string
+  /** max输出。 */
   maxOutput: string
+  /** 模型能力。 */
   caps: string[]
+  /** 价格。 */
   price: string
 }
 
+/** 供应方 Probe 结果的数据结构。 */
 export interface ProviderProbeResult {
+  /** 模型列表。 */
   models: ProviderModelSync[]
+  /** 耗时（毫秒）。 */
   latencyMs: number
 }
 
 const REQUEST_TIMEOUT = 15_000
 
+/** 处理供应方 Needs API 键。
+ * @param provider - 供应方
+ */
 export function providerNeedsApiKey(provider: Pick<Provider, 'protocol' | 'baseUrl'>) {
   if (provider.protocol === 'ollama') {
     return false
@@ -31,10 +45,16 @@ export function providerNeedsApiKey(provider: Pick<Provider, 'protocol' | 'baseU
   return true
 }
 
+/** 去除首尾空白基础 地址。
+ * @param url - 地址
+ */
 function trimBaseUrl(url: string) {
   return url.trim().replace(/\/+$/, '')
 }
 
+/** 处理模型 Endpoint。
+ * @param provider - 供应方
+ */
 function modelEndpoint(provider: Provider) {
   const baseUrl = trimBaseUrl(provider.baseUrl)
   switch (provider.protocol) {
@@ -47,6 +67,10 @@ function modelEndpoint(provider: Provider) {
   }
 }
 
+/** 处理request Headers。
+ * @param provider - 供应方
+ * @param apiKey - API 键
+ */
 function requestHeaders(provider: Provider, apiKey: string | null) {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (provider.protocol === 'anthropic') {
@@ -60,18 +84,30 @@ function requestHeaders(provider: Provider, apiKey: string | null) {
   return headers
 }
 
+/** 记录of。
+ * @param value - 值
+ */
 function recordOf(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? value as Record<string, unknown> : null
 }
 
+/** 处理string 值。
+ * @param value - 值
+ */
 function stringValue(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/** 处理array Of Strings。
+ * @param value - 值
+ */
 function arrayOfStrings(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
+/** 格式化数量上限。
+ * @param value - 值
+ */
 function formatLimit(value: unknown) {
   if (typeof value === 'string' && value.trim()) {
     return value.trim()
@@ -89,10 +125,16 @@ function formatLimit(value: unknown) {
   return String(number)
 }
 
+/** 格式化price。
+ * @param value - 值
+ */
 function formatPrice(value: number) {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)))
 }
 
+/** 格式化pricing。
+ * @param value - 值
+ */
 function formatPricing(value: unknown) {
   const pricing = recordOf(value)
   if (!pricing) {
@@ -106,6 +148,9 @@ function formatPricing(value: unknown) {
   return `$${formatPrice(prompt * 1_000_000)} / $${formatPrice(completion * 1_000_000)} 每百万 token`
 }
 
+/** 处理capability Supported。
+ * @param value - 值
+ */
 function capabilitySupported(value: unknown) {
   if (typeof value === 'boolean') {
     return value
@@ -117,10 +162,17 @@ function capabilitySupported(value: unknown) {
   return capability.supported === true
 }
 
+/** 处理looks Like 向量 模型。
+ * @param modelId - 模型 ID
+ */
 function looksLikeEmbeddingModel(modelId: string) {
   return /(embed|bge|e5|nomic|mxbai)/i.test(modelId)
 }
 
+/** 推断caps。
+ * @param record - record
+ * @param provider - 供应方
+ */
 function inferCaps(record: Record<string, unknown>, provider: Provider) {
   const caps = new Set<string>()
   const supportedParameters = new Set(arrayOfStrings(record.supported_parameters))
@@ -154,6 +206,10 @@ function inferCaps(record: Record<string, unknown>, provider: Provider) {
   return [...caps]
 }
 
+/** 规范化open Ai 模型。
+ * @param record - record
+ * @param provider - 供应方
+ */
 function normalizeOpenAiModel(record: Record<string, unknown>, provider: Provider): ProviderModelSync | null {
   const id = stringValue(record.id)
   if (!id) {
@@ -176,6 +232,9 @@ function normalizeOpenAiModel(record: Record<string, unknown>, provider: Provide
   }
 }
 
+/** 规范化anthropic 模型。
+ * @param record - record
+ */
 function normalizeAnthropicModel(record: Record<string, unknown>): ProviderModelSync | null {
   const id = stringValue(record.id)
   if (!id) {
@@ -199,6 +258,9 @@ function normalizeAnthropicModel(record: Record<string, unknown>): ProviderModel
   }
 }
 
+/** 规范化ollama 模型。
+ * @param record - record
+ */
 function normalizeOllamaModel(record: Record<string, unknown>): ProviderModelSync | null {
   const id = stringValue(record.model) || stringValue(record.name)
   if (!id) {
@@ -225,6 +287,10 @@ function normalizeOllamaModel(record: Record<string, unknown>): ProviderModelSyn
   }
 }
 
+/** 处理response 错误信息 消息。
+ * @param text - 文本
+ * @param status - 状态
+ */
 function responseErrorMessage(text: string, status: number) {
   try {
     const payload = JSON.parse(text) as Record<string, unknown>
@@ -238,6 +304,10 @@ function responseErrorMessage(text: string, status: number) {
   }
 }
 
+/** 请求供应方 模型列表。
+ * @param provider - 供应方
+ * @param apiKey - API 键
+ */
 export async function fetchProviderModels(
   provider: Provider,
   apiKey: string | null

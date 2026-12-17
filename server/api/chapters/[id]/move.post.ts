@@ -1,3 +1,4 @@
+/** 提交章节的移动。 */
 import { chapterMoveSchema, readIdParam } from '../../../utils/validation'
 import { moveChapter } from '../../../utils/repository/worksRepository.ts'
 

@@ -1,3 +1,4 @@
+/** 提交小说的向量索引的语义检索。 */
 import type { SemanticSearchResponse } from '../../../../../app/types/studio'
 import { searchProjectEmbeddings } from '../../../../utils/embeddingService'
 import { projectExists } from '../../../../utils/repository/worksRepository.ts'

@@ -1,3 +1,4 @@
+/** 读取小说的调度共享信息。 */
 import { getSchedulingSharedData } from '../../../utils/schedulingShared'
 import { readIdParam } from '../../../utils/validation'
 

@@ -1,3 +1,4 @@
+/** 配置项目运行与开发工具。 */
 export default defineAppConfig({
   ui: {
     colors: {

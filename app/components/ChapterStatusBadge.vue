@@ -1,3 +1,4 @@
+<!-- 展示章节状态。 -->
 <script setup lang="ts">
 import type { ChapterStatus } from '~/types/studio'
 import { CHAPTER_STATUS_META } from '~/utils/studio'

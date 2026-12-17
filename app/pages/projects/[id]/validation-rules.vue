@@ -1,3 +1,4 @@
+<!-- 管理章节校验规则。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -38,14 +39,21 @@ const severityMeta: Record<ValidationRuleSeverity, { label: string, color: Seman
   suggestion: { label: '建议', color: 'info' }
 }
 
+/** 规则 Form的数据结构。 */
 interface RuleForm {
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string
+  /** 执行指令。 */
   instruction: string
+  /** 严重程度。 */
   severity: ValidationRuleSeverity
+  /** 是否启用。 */
   enabled: boolean
 }
 
+/** emptyForm。 */
 function emptyForm(): RuleForm {
   return {
     name: '',
@@ -93,16 +101,21 @@ const { mutateAsync: removeRuleMutation, isLoading: deleting } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(projectId.value) })
 })
 
+/** resetForm。 */
 function resetForm() {
   editingRuleId.value = null
   Object.assign(form, emptyForm())
 }
 
+/** 创建规则。 */
 function createRule() {
   resetForm()
   formOpen.value = true
 }
 
+/** 处理edit 规则。
+ * @param rule - 规则
+ */
 function editRule(rule: ValidationRule) {
   editingRuleId.value = rule.id
   Object.assign(form, {
@@ -115,11 +128,15 @@ function editRule(rule: ValidationRule) {
   formOpen.value = true
 }
 
+/** 打开delete。
+ * @param rule - 规则
+ */
 function openDelete(rule: ValidationRule) {
   deletingRule.value = rule
   deleteOpen.value = true
 }
 
+/** 保存规则。 */
 async function saveRule() {
   const body = {
     name: form.name.trim(),
@@ -145,6 +162,10 @@ async function saveRule() {
   }
 }
 
+/** 处理toggle 规则。
+ * @param rule - 规则
+ * @param enabled - 是否启用
+ */
 async function toggleRule(rule: ValidationRule, enabled: boolean) {
   const previousEnabled = rule.enabled
   queryCache.setQueryData<ValidationRule[]>(
@@ -166,6 +187,7 @@ async function toggleRule(rule: ValidationRule, enabled: boolean) {
   }
 }
 
+/** 移除规则。 */
 async function removeRule() {
   const rule = deletingRule.value
   if (!rule) {

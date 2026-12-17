@@ -1,3 +1,4 @@
+/** 读取章节。 */
 import { getChapterDetail } from '../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../utils/validation'
 

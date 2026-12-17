@@ -1,3 +1,4 @@
+/** 删除校验规则。 */
 import { readIdParam } from '../../utils/validation'
 import { deleteValidationRule } from '../../utils/repository/worksRepository.ts'
 

@@ -1,3 +1,4 @@
+<!-- 应用顶部导航。 -->
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 

@@ -1,3 +1,4 @@
+<!-- 管理小说分卷。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -9,8 +10,11 @@ import { nextSortOrder } from '~/utils/sortOrder'
 import { formatVolumeNumber, formatVolumeTitle, VOLUME_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 项目ID。 */
   projectId: string
+  /** 分卷列表。 */
   volumes: Volume[]
+  /** 章节Counts。 */
   chapterCounts: Record<string, number>
 }>()
 
@@ -31,8 +35,11 @@ const dragOverIndex = ref<number | null>(null)
 const volumeKeySequence = ref(0)
 
 const editForm = reactive<{
+  /** 标题。 */
   title: string
+  /** 描述。 */
   description: string
+  /** 状态。 */
   status: VolumeStatus
 }>({
   title: '',
@@ -87,14 +94,23 @@ const migratingChapterCount = computed(() => {
   return migratingVolume.value ? volumeChapterCount(migratingVolume.value) : 0
 })
 
+/** 处理分卷 章节 数量。
+ * @param volume - 分卷
+ */
 function volumeChapterCount(volume: Volume) {
   return props.chapterCounts[volume.title] ?? 0
 }
 
+/** 处理分卷 Delete Disabled。
+ * @param volume - 分卷
+ */
 function volumeDeleteDisabled(volume: Volume) {
   return props.volumes.length === 1 || volumeChapterCount(volume) > 0
 }
 
+/** 处理分卷 Delete 标题。
+ * @param volume - 分卷
+ */
 function volumeDeleteTitle(volume: Volume) {
   if (props.volumes.length === 1) {
     return '至少保留一个卷'
@@ -103,11 +119,15 @@ function volumeDeleteTitle(volume: Volume) {
   return count > 0 ? `该卷仍有 ${count} 章，请先迁移章节` : '删除卷'
 }
 
+/** 处理分卷 Display 标题。
+ * @param volume - 分卷
+ */
 function volumeDisplayTitle(volume: Volume) {
   const index = props.volumes.findIndex(item => item.id === volume.id)
   return index >= 0 ? formatVolumeTitle(index, volume.title) : volume.title
 }
 
+/** 下一个分卷ID。 */
 function nextVolumeId() {
   while (true) {
     volumeKeySequence.value += 1
@@ -118,6 +138,7 @@ function nextVolumeId() {
   }
 }
 
+/** invalidate分卷Queries。 */
 async function invalidateVolumeQueries() {
   await Promise.all([
     queryCache.invalidateQueries({ key: queryKeys.novels() }),
@@ -134,6 +155,9 @@ const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutat
     method: 'PATCH',
     body: { volumes }
   }),
+  /** 处理on 是否成功。
+   * @param updated - 更新时间
+   */
   async onSuccess(updated) {
     novelStore.upsert(updated)
     await invalidateVolumeQueries()
@@ -142,8 +166,11 @@ const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutat
 
 const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = useMutation({
   mutation: (input: {
+    /** 分卷ID。 */
     volumeId: string
+    /** target分卷ID。 */
     targetVolumeId: string
+    /** 位置。 */
     position: 'before' | 'after'
   }) => $fetch(`/api/volumes/${input.volumeId}/order`, {
     method: 'POST',
@@ -163,6 +190,7 @@ const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
       body: { targetVolumeId: input.targetVolumeId }
     }
   ),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
@@ -174,6 +202,10 @@ const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
 
 const saving = computed(() => savingVolumes.value || migrating.value || reorderingVolumes.value)
 
+/** 处理persist 分卷列表。
+ * @param volumes - 分卷列表
+ * @param success - 是否成功
+ */
 async function persistVolumes(volumes: Volume[], success: string) {
   try {
     await patchVolumesMutation(volumes)
@@ -189,6 +221,9 @@ async function persistVolumes(volumes: Volume[], success: string) {
   }
 }
 
+/** 启动edit。
+ * @param volume - 分卷
+ */
 function startEdit(volume: Volume) {
   if (saving.value || editingId.value) {
     return
@@ -199,6 +234,7 @@ function startEdit(volume: Volume) {
   editForm.status = volume.status
 }
 
+/** 启动add。 */
 function startAdd() {
   if (saving.value || editingId.value) {
     return
@@ -209,6 +245,9 @@ function startAdd() {
   editForm.status = 'planned'
 }
 
+/** 打开migrate。
+ * @param volume - 分卷
+ */
 function openMigrate(volume: Volume) {
   if (saving.value || editingId.value || props.volumes.length < 2 || volumeChapterCount(volume) === 0) {
     return
@@ -218,6 +257,7 @@ function openMigrate(volume: Volume) {
   migrateOpen.value = true
 }
 
+/** 迁移章节列表。 */
 async function migrateChapters() {
   const source = migratingVolume.value
   const target = props.volumes.find(volume => volume.id === migrateForm.targetVolumeId)
@@ -241,10 +281,12 @@ async function migrateChapters() {
   }
 }
 
+/** cancelEdit。 */
 function cancelEdit() {
   editingId.value = null
 }
 
+/** 保存edit。 */
 async function saveEdit() {
   if (!editingId.value) {
     return
@@ -274,6 +316,9 @@ async function saveEdit() {
   }
 }
 
+/** 删除分卷。
+ * @param volume - 分卷
+ */
 async function deleteVolume(volume: Volume) {
   if (saving.value || editingId.value || volumeDeleteDisabled(volume)) {
     return
@@ -282,6 +327,10 @@ async function deleteVolume(volume: Volume) {
   await persistVolumes(next, `已删除卷「${volume.title}」`)
 }
 
+/** 处理drag Start。
+ * @param index - 索引
+ * @param event - 事件
+ */
 function dragStart(index: number, event: Event) {
   if (saving.value || editingId.value) {
     return
@@ -295,17 +344,24 @@ function dragStart(index: number, event: Event) {
   }
 }
 
+/** 处理drag Over。
+ * @param index - 索引
+ */
 function dragOver(index: number) {
   if (dragIndex.value !== null) {
     dragOverIndex.value = index
   }
 }
 
+/** dragEnd。 */
 function dragEnd() {
   dragIndex.value = null
   dragOverIndex.value = null
 }
 
+/** 处理drop 分卷。
+ * @param index - 索引
+ */
 async function dropVolume(index: number) {
   const from = dragIndex.value
   dragEnd()

@@ -1,3 +1,4 @@
+/** 配置项目运行与开发工具。 */
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: [

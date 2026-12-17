@@ -1,10 +1,14 @@
+<!-- 展示设定节点。 -->
 <script setup lang="ts">
 import type { CanonNode, Level, NodeType } from '~/types/studio'
 import { getNodeFieldRows } from '~/utils/nodeFields'
 
 const props = defineProps<{
+  /** 节点。 */
   node: CanonNode
+  /** 节点类型。 */
   nodeType?: NodeType
+  /** 层级。 */
   level?: Level
 }>()
 

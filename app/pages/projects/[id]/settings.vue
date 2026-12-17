@@ -1,3 +1,4 @@
+<!-- 管理小说项目设置。 -->
 <script setup lang="ts">
 import {
   useNovelChapterStatsQuery,

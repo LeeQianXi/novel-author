@@ -1,3 +1,4 @@
+/** 配置项目运行与开发工具。 */
 import 'dotenv/config'
 import { defineConfig } from 'drizzle-kit'
 

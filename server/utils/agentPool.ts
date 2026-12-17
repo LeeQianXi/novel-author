@@ -1,3 +1,4 @@
+/** 按角色维护跨小说共享的 Agent 槽位并领取队列任务。 */
 import { randomUUID } from 'node:crypto'
 import { Client } from 'pg'
 import { generateText, hasToolCall, stepCountIs } from 'ai'
@@ -11,23 +12,37 @@ import { resolveLanguageModel } from './languageModel'
 import { getRolePrompt } from './rolePrompts'
 import { findProjectTask } from './repository/taskRepository.ts'
 
+/** 可以由 Agent 池处理任务的角色。 */
 type AgentRole = typeof SCHEDULING_MEMBER_ROLES[number]
 
 // 每个角色的槽位跨进程共享；槽位空闲后清除本次运行状态。
 const SLOTS_PER_ROLE = 2
 const POLL_INTERVAL = 2000
 
+/** 已由 Agent 池领取的任务及其所属小说和模型。 */
 interface ClaimedTask {
+  /** ID。 */
   id: string
+  /** 小说ID。 */
   novelId: string
+  /** 工单ID。 */
   goalId: number
+  /** 标题。 */
   title: string
+  /** 角色。 */
   role: AgentRole
+  /** 模型。 */
   model: string
+  /** 任务交接说明。 */
   brief: string
 }
 
+/** 领取任务。
+ * @param role - 角色
+ * @param slot - 池槽位
+ */
 async function claimTask(role: AgentRole, slot: number) {
+  // 会话锁占用期间保留独立连接；连接关闭时 PostgreSQL 自动释放槽位和任务锁。
   const connection = new Client({ connectionString: process.env.DATABASE_URL })
   await connection.connect()
   let claimed = false
@@ -38,6 +53,7 @@ async function claimTask(role: AgentRole, slot: number) {
     )
     if (!lock.rows[0]?.locked) return null
     await connection.query('begin')
+    // 按角色从所有小说的队列中领取任务，跳过其他调度器已锁定的行。
     const candidate = await connection.query<{ id: string }>(
       `select id from task where role = $1 and status = 'queued'
        order by created_at, id for update skip locked limit 1`, [role]
@@ -62,12 +78,18 @@ async function claimTask(role: AgentRole, slot: number) {
   }
 }
 
+/** 执行任务。
+ * @param task - 任务
+ * @param signal - 取消信号
+ */
 async function runTask(task: ClaimedTask, signal: AbortSignal) {
+  // 每次领取都创建独立动作范围，只注入本任务所属小说和工单的标识。
   const scope = getActionService().forContext({
     novelId: task.novelId, memberId: task.role, role: task.role,
     taskId: task.id, goalId: task.goalId
   })
   const assignment = task.brief ? `${task.title}\n\n${task.brief}` : task.title
+  // 对话从当前任务开始，资料由 Agent 按需通过动作读取。
   const messages: UIMessage[] = [{
     id: randomUUID(), role: 'user', parts: [{ type: 'text', text: assignment }]
   }]
@@ -82,6 +104,7 @@ async function runTask(task: ClaimedTask, signal: AbortSignal) {
     abortSignal: signal
   })
   const current = await findProjectTask(task.novelId, task.id)
+  // 只有完成动作已写入任务状态，才将本次运行视为成功。
   if (current?.status === 'done') {
     messages.push({
       id: randomUUID(), role: 'assistant',
@@ -93,7 +116,9 @@ async function runTask(task: ClaimedTask, signal: AbortSignal) {
   }
 }
 
+/** 将失去执行锁的运行中任务转为待人工处理。 */
 async function recoverOrphanTasks() {
+  // 锁已释放但仍在运行的任务可能产生过副作用，转待人工检查后再重试。
   const running = await pool.query<{ id: string }>(`select id from task where status = 'running'`)
   if (!running.rows.length) return
   const connection = new Client({ connectionString: process.env.DATABASE_URL })
@@ -119,12 +144,15 @@ async function recoverOrphanTasks() {
   }
 }
 
+/** 启动各角色队列轮询，返回服务关闭时的清理函数。 */
 export function startAgentPools() {
+  // 活跃槽位只保存本次运行的取消信号和执行过程，结束后移除。
   const active = new Map<string, { controller: AbortController, promise: Promise<void> }>()
   let stopped = false
   let polling = false
   let lastRecovery = 0
 
+  /** poll。 */
   async function poll() {
     if (stopped || polling) return
     polling = true
@@ -145,6 +173,7 @@ export function startAgentPools() {
           const promise = (async () => {
             const claim = await claimTask(role, slot)
             if (!claim) return
+            /** 处理on Disconnect。 */
             const onDisconnect = () => controller.abort()
             claim.connection.on('error', onDisconnect)
             try {
@@ -157,6 +186,7 @@ export function startAgentPools() {
                 [claim.task.id, message.slice(0, 10000)]
               )
             } finally {
+              // 关闭连接释放跨进程锁，槽位可领取下一项任务。
               await claim.connection.end().catch(() => {})
             }
           })().catch(error => console.error('[agent-pool]', error))

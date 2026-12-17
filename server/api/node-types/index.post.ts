@@ -1,3 +1,4 @@
+/** 提交节点类型。 */
 import { nodeTypeCreateSchema } from '../../utils/validation'
 import { createNodeType } from '../../utils/repository/worksRepository.ts'
 

@@ -1,3 +1,4 @@
+/** 组装交互对话的角色提示词、任务范围和消息。 */
 import {
   convertToModelMessages,
   getToolName,
@@ -13,21 +14,36 @@ import { buildActionTools } from './actionTools'
 import { getRolePrompt } from './rolePrompts'
 import { findActiveTaskForRole } from './repository/taskRepository.ts'
 
+/** Build Agent 上下文 输入的数据结构。 */
 export interface BuildAgentContextInput {
+  /** 小说ID。 */
   novelId: string
+  /** 成员ID。 */
   memberId: string
+  /** 界面消息列表。 */
   uiMessages: UIMessage[]
 }
 
+/** Agent 上下文的数据结构。 */
 export interface AgentContext {
+  /** 成员。 */
   member: SchedulingMemberDetail
+  /** 动作集合。 */
   actions: readonly ActionDefinition<unknown>[]
+  /** 工具集合。 */
   tools: ToolSet
+  /** instructions。 */
   instructions: string
+  /** 消息列表。 */
   messages: ModelMessage[]
+  /** 界面消息列表。 */
   uiMessages: UIMessage[]
+  /** 任务ID。 */
   taskId: string | null
 }
+/** 构建instructions。
+ * @param member - 成员
+ */
 function buildInstructions(member: SchedulingMemberDetail) {
   const task = member.currentTask
     ? `${member.currentTask}${member.progress !== null ? `（${member.progress}%）` : ''}`
@@ -41,6 +57,11 @@ function buildInstructions(member: SchedulingMemberDetail) {
   return sections.filter(Boolean).join('\n\n')
 }
 
+/** 构建模型 消息列表。
+ * @param uiMessages - ui 消息列表
+ * @param tools - 工具集合
+ * @param allowedActionNames - 允许的动作Names
+ */
 async function buildModelMessages(
   uiMessages: UIMessage[],
   tools: ToolSet,
@@ -63,6 +84,9 @@ async function buildModelMessages(
   })
 }
 
+/** 构建Agent 上下文。
+ * @param input - 输入
+ */
 export async function buildAgentContext(
   input: BuildAgentContextInput
 ): Promise<AgentContext | null> {

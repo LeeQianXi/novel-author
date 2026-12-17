@@ -1,3 +1,4 @@
+/** 读取小说。 */
 import { getProject } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 

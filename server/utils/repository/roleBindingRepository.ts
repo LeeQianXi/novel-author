@@ -1,30 +1,51 @@
+/** 管理角色与模型的配置关系。 */
 import type { PoolClient } from 'pg'
 import type { RoleBinding, RoleName } from '~/types/studio.ts'
 import { EMBEDDING_ROLE } from '~/types/enums.ts'
 import { pool } from '../../database/client.ts'
 import { modelGlobalId, resolveModelRef } from '../modelCatalog.ts'
 
+/** 角色模型配置的数据库记录。 */
 interface RoleBindingRow {
+  /** ID。 */
   id: string
+  /** 项目ID。 */
   projectId: string
+  /** 角色。 */
   role: string
+  /** 主用供应方ID。 */
   primaryProviderId: string
+  /** 主用模型ID。 */
   primaryModelId: string
+  /** 备用供应方ID。 */
   backupProviderId: string | null
+  /** 备用模型ID。 */
   backupModelId: string | null
+  /** 输出。 */
   output: string
+  /** 权限范围。 */
   permission: string
 }
 
+/** 角色绑定的主用与备用模型引用。 */
 export interface RoleBindingModelRefs {
+  /** ID。 */
   id: string
+  /** 项目ID。 */
   projectId: string
+  /** 角色。 */
   role: RoleName
+  /** 主用供应方ID。 */
   primaryProviderId: string
+  /** 主用模型ID。 */
   primaryModelId: string
+  /** 备用供应方ID。 */
   backupProviderId: string | null
+  /** 备用模型ID。 */
   backupModelId: string | null
+  /** 输出。 */
   output: string
+  /** 权限范围。 */
   permission: string
 }
 
@@ -47,6 +68,9 @@ const DEFAULT_ROLE_DEFINITIONS = [
   { role: 'worldbuilding_manager', output: '世界观节点与关系维护', permission: '只写设定草稿' }
 ] as const
 
+/** 转换为角色绑定。
+ * @param row - 数据库记录
+ */
 function toRoleBinding(row: RoleBindingRow): RoleBinding {
   return {
     id: row.id,
@@ -61,6 +85,7 @@ function toRoleBinding(row: RoleBindingRow): RoleBinding {
   }
 }
 
+/** 列出角色 绑定列表。 */
 export async function listRoleBindings(): Promise<RoleBinding[]> {
   await ensureDefaultRoleBindings()
   const result = await pool.query<RoleBindingRow>(
@@ -69,6 +94,9 @@ export async function listRoleBindings(): Promise<RoleBinding[]> {
   return result.rows.map(toRoleBinding)
 }
 
+/** 获取角色绑定。
+ * @param id - ID
+ */
 export async function getRoleBinding(id: string): Promise<RoleBinding | null> {
   const result = await pool.query<RoleBindingRow>(
     `${ROLE_BINDING_SELECT} where rb.id = $1 limit 1`,
@@ -77,6 +105,9 @@ export async function getRoleBinding(id: string): Promise<RoleBinding | null> {
   return result.rows[0] ? toRoleBinding(result.rows[0]) : null
 }
 
+/** 获取角色 绑定 Refs。
+ * @param id - ID
+ */
 export async function getRoleBindingRefs(id: string): Promise<RoleBindingModelRefs | null> {
   const result = await pool.query<RoleBindingRow>(
     `${ROLE_BINDING_SELECT} where rb.id = $1 limit 1`,
@@ -99,6 +130,10 @@ export async function getRoleBindingRefs(id: string): Promise<RoleBindingModelRe
   }
 }
 
+/** 获取角色 绑定 By 项目 角色。
+ * @param projectId - 项目 ID
+ * @param role - 角色
+ */
 export async function getRoleBindingByProjectRole(
   projectId: string,
   role: RoleName
@@ -124,6 +159,10 @@ export async function getRoleBindingByProjectRole(
   }
 }
 
+/** 更新角色绑定。
+ * @param id - ID
+ * @param patch - 更新内容
+ */
 export async function updateRoleBinding(
   id: string,
   patch: { primary?: string, backup?: string }
@@ -180,6 +219,11 @@ export async function updateRoleBinding(
   }
 }
 
+/** 处理ensure 默认 角色 绑定列表 For 小说。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param externalId - 对外ID
+ */
 async function ensureDefaultRoleBindingsForNovel(
   client: PoolClient,
   novelId: number,
@@ -239,6 +283,11 @@ async function ensureDefaultRoleBindingsForNovel(
   }
 }
 
+/** 创建默认 角色 绑定列表。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param externalId - 对外ID
+ */
 export async function createDefaultRoleBindings(
   client: PoolClient,
   novelId: number,
@@ -247,6 +296,7 @@ export async function createDefaultRoleBindings(
   await ensureDefaultRoleBindingsForNovel(client, novelId, externalId)
 }
 
+/** ensure默认角色绑定列表。 */
 export async function ensureDefaultRoleBindings(): Promise<void> {
   const client = await pool.connect()
   try {

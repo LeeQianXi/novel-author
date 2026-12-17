@@ -1,3 +1,4 @@
+/** 删除节点类型。 */
 import { readIdParam } from '../../utils/validation'
 import { deleteNodeType } from '../../utils/repository/worksRepository.ts'
 

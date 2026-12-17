@@ -1,3 +1,4 @@
+<!-- 编辑节点类型和字段。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -11,14 +12,19 @@ import {
 } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 项目ID。 */
   projectId: string
+  /** 类型列表。 */
   types: NodeType[]
+  /** 类型。 */
   type?: NodeType | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
+  /** 是否已保存。 */
   saved: [slug: string, previousSlug?: string]
+  /** 是否已移除。 */
   removed: [slug: string]
 }>()
 
@@ -26,11 +32,17 @@ const toast = useToast()
 const queryCache = useQueryCache()
 
 const typeForm = reactive<{
+  /** 类型。 */
   type: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string
+  /** 图标。 */
   icon: NodeTypeIcon
+  /** 颜色。 */
   color: SemanticColor
+  /** 字段列表。 */
   fields: NodeTypeField[]
 }>({
   type: '',
@@ -78,6 +90,7 @@ const typeSchema = z.object({
   }
 })
 
+/** reset类型Form。 */
 function resetTypeForm() {
   typeForm.type = ''
   typeForm.name = ''
@@ -87,6 +100,9 @@ function resetTypeForm() {
   typeForm.fields = []
 }
 
+/** 加载类型 Form。
+ * @param type - 类型
+ */
 function loadTypeForm(type: NodeType) {
   typeForm.type = type.type
   typeForm.name = type.name
@@ -110,6 +126,7 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
+/** 添加类型 字段。 */
 function addTypeField() {
   typeForm.fields.push({
     key: `field_${typeForm.fields.length + 1}`,
@@ -119,20 +136,34 @@ function addTypeField() {
   })
 }
 
+/** 移除类型 字段。
+ * @param index - 索引
+ */
 function removeTypeField(index: number) {
   typeForm.fields.splice(index, 1)
 }
 
+/** 设置字段 类型。
+ * @param field - 字段
+ * @param value - 值
+ */
 function setFieldType(field: NodeTypeField, value: unknown) {
   field.type = value as NodeFieldType
   field.options = undefined
   field.default = undefined
 }
 
+/** 处理字段 选项 Text。
+ * @param field - 字段
+ */
 function fieldOptionsText(field: NodeTypeField) {
   return field.options?.join('、') ?? ''
 }
 
+/** 设置字段 选项。
+ * @param field - 字段
+ * @param value - 值
+ */
 function setFieldOptions(field: NodeTypeField, value: unknown) {
   const options = String(value)
     .split(/[,，、]/)
@@ -141,12 +172,19 @@ function setFieldOptions(field: NodeTypeField, value: unknown) {
   field.options = options.length ? options : undefined
 }
 
+/** 节点 类型 Payload的数据结构。 */
 interface NodeTypePayload {
+  /** 类型。 */
   type: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string | null
+  /** 图标。 */
   icon: NodeTypeIcon
+  /** 颜色。 */
   color: SemanticColor
+  /** 字段列表。 */
   fields: NodeTypeField[]
 }
 
@@ -166,6 +204,7 @@ const { mutateAsync: removeTypeMutation, isLoading: removing } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.projectId) })
 })
 
+/** 保存类型。 */
 async function saveType() {
   const fields = typeForm.fields.map(field => ({
     ...field,
@@ -199,6 +238,7 @@ async function saveType() {
   }
 }
 
+/** 移除editing 类型。 */
 async function removeEditingType() {
   if (!props.type) {
     return

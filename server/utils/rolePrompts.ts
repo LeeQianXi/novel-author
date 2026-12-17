@@ -1,6 +1,8 @@
+/** 维护各角色独立的系统提示词。 */
 import type { RoleName } from '../../app/types/studio'
 import type { SCHEDULING_MEMBER_ROLES } from '../../app/types/scheduling'
 
+/** 可以由 Agent 池处理任务的角色。 */
 type AgentRole = typeof SCHEDULING_MEMBER_ROLES[number]
 
 const ROLE_PROMPTS: Record<AgentRole, string> = {
@@ -24,6 +26,9 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
 提交设定变更提议，列出涉及的节点、关系和待确认事项。`
 }
 
+/** 获取角色 Prompt。
+ * @param role - 角色
+ */
 export function getRolePrompt(role: RoleName): string {
   if (!Object.hasOwn(ROLE_PROMPTS, role)) {
     throw new Error(`未配置角色提示词：${role}`)

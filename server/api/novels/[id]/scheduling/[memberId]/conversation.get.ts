@@ -1,3 +1,4 @@
+/** 读取小说的调度的对话。 */
 import type { SchedulingConversation } from '../../../../../../app/types/scheduling'
 import { getConversationForMember } from '../../../../../utils/agentConversation'
 import { readIdParam, readRouteParam } from '../../../../../utils/validation'

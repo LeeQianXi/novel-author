@@ -1,3 +1,4 @@
+/** 读取小说的任务。 */
 import { listProjectTasks } from '../../../utils/repository/taskRepository.ts'
 import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'

@@ -1,14 +1,15 @@
-// 封面颜色
+/** 集中定义工作台使用的枚举值。 */
+/** 封面颜色 */
 export const COVER_KEYS = ['amber', 'jade', 'indigo', 'rose'] as const
-// 小说状态
+/** 小说状态 */
 export const PROJECT_STATUSES = ['draft', 'serializing', 'completed'] as const
-// 分卷状态
+/** 分卷状态 */
 export const VOLUME_STATUSES = ['planned', 'writing', 'completed'] as const
-// 章节状态
+/** 章节状态 */
 export const CHAPTER_STATUSES = ['canon', 'draft', 'review', 'planned'] as const
-// 节点字段类型
+/** 节点字段类型 */
 export const NODE_FIELD_TYPES = ['string', 'text', 'number', 'boolean', 'date', 'enum', 'json'] as const
-// 常见图标
+/** 常见图标 */
 export const NODE_TYPE_ICONS = [
   'i-lucide-user-round',
   'i-lucide-globe-2',
@@ -24,17 +25,17 @@ export const NODE_TYPE_ICONS = [
   'i-lucide-package',
   'i-lucide-shapes'
 ] as const
-// 任务状态
+/** 任务状态 */
 export const TASK_STATUSES = ['queued', 'running', 'blocked', 'paused', 'cancelled', 'done', 'failed'] as const
-// 供应方状态
+/** 供应方状态 */
 export const PROVIDER_STATUSES = ['configured', 'connected', 'unconfigured'] as const
-// 供应方协议
+/** 供应方协议 */
 export const PROVIDER_PROTOCOLS = ['openai', 'anthropic', 'ollama', 'openrouter'] as const
-// 验证规则严重性
+/** 验证规则严重性 */
 export const VALIDATION_RULE_SEVERITIES = ['blocker', 'warning', 'suggestion'] as const
-// Embedding
+/** Embedding */
 export const EMBEDDING_ROLE = 'embedding' as const
-// 模型身份
+/** 模型身份 */
 export const ROLE_NAMES = [
   'lead_editor',
   'author',
@@ -44,10 +45,11 @@ export const ROLE_NAMES = [
   'worldbuilding_manager',
   EMBEDDING_ROLE
 ] as const
+/** 向量 DIMENSIONS。 */
 export const EMBEDDING_DIMENSIONS = 1024
-// Embedding源类型
+/** Embedding源类型 */
 export const EMBEDDING_SOURCE_TYPES = ['chapter', 'node'] as const
-// 顺序调整方位
+/** 顺序调整方位 */
 export const ORDER_POSITIONS = ['before', 'after'] as const
-// 保存状态
+/** 保存状态 */
 export const SAVE_STATUSES = ['saved', 'pending', 'saving', 'error'] as const

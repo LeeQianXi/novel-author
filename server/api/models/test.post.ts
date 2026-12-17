@@ -1,3 +1,4 @@
+/** 提交模型的连接测试。 */
 import { generateText } from 'ai'
 import { z } from 'zod'
 import { resolveLanguageModel } from '../../utils/languageModel'

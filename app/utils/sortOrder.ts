@@ -1,3 +1,5 @@
+/** 计算列表插入和重排时的排序值。 */
+/** 排序 顺序 STEP。 */
 export const SORT_ORDER_STEP = 1024
 
 /**
@@ -36,6 +38,7 @@ export function sortOrderForInsertion<T extends { sortOrder: number }>(
   items: T[],
   insertIndex: number
 ): number {
+  /** 读取顺序。 */
   const readOrder = () => sortOrderBetween(
     insertIndex > 0 ? items[insertIndex - 1]!.sortOrder : null,
     insertIndex < items.length ? items[insertIndex]!.sortOrder : null

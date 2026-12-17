@@ -1,3 +1,4 @@
+/** 读取小说的章节的章节统计。 */
 import { getChapterStats } from '../../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../../utils/validation'
 

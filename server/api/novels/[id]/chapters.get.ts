@@ -1,3 +1,4 @@
+/** 读取小说的章节。 */
 import { getProjectChapters } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 

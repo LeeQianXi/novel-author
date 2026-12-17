@@ -1,3 +1,4 @@
+/** 提交分卷的migrate。 */
 import { readIdParam, volumeMigrateSchema } from '../../../utils/validation'
 import { migrateVolumeChapters } from '../../../utils/repository/worksRepository.ts'
 

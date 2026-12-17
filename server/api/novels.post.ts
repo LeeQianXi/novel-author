@@ -1,3 +1,4 @@
+/** 提交小说。 */
 import { createProject } from '../utils/repository/worksRepository.ts'
 import { novelCreateSchema } from '../utils/validation'
 

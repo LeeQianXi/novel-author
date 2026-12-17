@@ -1,3 +1,4 @@
+/** 读取小说的校验规则。 */
 import { listValidationRules } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 

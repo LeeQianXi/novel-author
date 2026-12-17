@@ -1,17 +1,27 @@
+/** 管理工单及其关联章节。 */
 import { createError } from 'h3'
 import { randomUUID } from 'node:crypto'
 import type { Goal, GoalsData } from '~/types/studio.ts'
 import { pool } from '../../database/client.ts'
 
+/** 工单 Row的数据结构。 */
 interface GoalRow {
+  /** ID。 */
   id: number
+  /** 标题。 */
   title: string
+  /** 描述。 */
   description: string
+  /** 章节ID。 */
   chapterId: number | null
 }
+/** 工单 输入的数据结构。 */
 interface GoalInput {
+  /** 标题。 */
   title: string
+  /** 描述。 */
   description: string
+  /** 章节ID。 */
   chapterId: number | null
 }
 
@@ -21,6 +31,9 @@ const GOAL_SELECT = `
   join novel n on n.id = g.novel_id
 `
 
+/** 转换为工单。
+ * @param row - 数据库记录
+ */
 function toGoal(row: GoalRow): Goal {
   return {
     id: row.id,
@@ -30,6 +43,10 @@ function toGoal(row: GoalRow): Goal {
   }
 }
 
+/** 处理章节 Belongs To 项目。
+ * @param projectId - 项目 ID
+ * @param chapterId - 章节 ID
+ */
 async function chapterBelongsToProject(projectId: string, chapterId: number): Promise<boolean> {
   const result = await pool.query(
     `select 1
@@ -42,6 +59,9 @@ async function chapterBelongsToProject(projectId: string, chapterId: number): Pr
   return Boolean(result.rowCount)
 }
 
+/** 列出工单列表。
+ * @param projectId - 项目 ID
+ */
 export async function listGoals(projectId: string): Promise<Goal[]> {
   const result = await pool.query<GoalRow>(
     `${GOAL_SELECT} where n.external_id = $1 order by g.id asc`,
@@ -50,6 +70,10 @@ export async function listGoals(projectId: string): Promise<Goal[]> {
   return result.rows.map(toGoal)
 }
 
+/** 获取工单。
+ * @param projectId - 项目 ID
+ * @param goalId - 工单 ID
+ */
 export async function getGoal(projectId: string, goalId: number): Promise<Goal | null> {
   const result = await pool.query<GoalRow>(
     `${GOAL_SELECT} where n.external_id = $1 and g.id = $2 limit 1`,
@@ -58,6 +82,9 @@ export async function getGoal(projectId: string, goalId: number): Promise<Goal |
   return result.rows[0] ? toGoal(result.rows[0]) : null
 }
 
+/** 获取工单列表 数据。
+ * @param projectId - 项目 ID
+ */
 export async function getGoalsData(
   projectId: string
 ): Promise<GoalsData> {
@@ -67,6 +94,10 @@ export async function getGoalsData(
   }
 }
 
+/** 创建工单。
+ * @param projectId - 项目 ID
+ * @param input - 输入
+ */
 export async function createGoal(projectId: string, input: GoalInput): Promise<Goal> {
   if (input.chapterId !== null && !(await chapterBelongsToProject(projectId, input.chapterId))) {
     throw createError({ statusCode: 400, statusMessage: '请选择当前作品内的章节' })
@@ -105,6 +136,11 @@ export async function createGoal(projectId: string, input: GoalInput): Promise<G
   }
 }
 
+/** 更新工单。
+ * @param projectId - 项目 ID
+ * @param goalId - 工单 ID
+ * @param input - 输入
+ */
 export async function updateGoal(
   projectId: string,
   goalId: number,
@@ -140,6 +176,10 @@ export async function updateGoal(
   return result.rows[0] ? toGoal(result.rows[0]) : null
 }
 
+/** 删除工单。
+ * @param projectId - 项目 ID
+ * @param goalId - 工单 ID
+ */
 export async function deleteGoal(projectId: string, goalId: number): Promise<boolean> {
   try {
     const result = await pool.query(

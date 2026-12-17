@@ -1,3 +1,4 @@
+<!-- 展示代码或结构化内容。 -->
 <script setup lang="ts">
 const KEYWORD = 'text-(--code-keyword)'
 const FUNCTION = 'text-(--code-function)'

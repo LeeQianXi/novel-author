@@ -1,3 +1,4 @@
+/** 更新小说的调度。 */
 import { getSchedulingMemberDetail } from '../../../../utils/repository/schedulingRepository.ts'
 import {
   getRoleBindingByProjectRole,

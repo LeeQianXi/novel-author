@@ -1,3 +1,4 @@
+/** 读取小说的审批。 */
 import { listApprovals } from '../../../utils/repository/approvalRepository.ts'
 import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'

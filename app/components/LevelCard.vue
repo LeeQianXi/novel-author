@@ -1,17 +1,24 @@
+<!-- 展示设定层级。 -->
 <script setup lang="ts">
 import type { Level } from '~/types/studio'
 
 withDefaults(defineProps<{
+  /** 层级。 */
   level: Level
+  /** 节点数量。 */
   nodeCount: number
+  /** canMigrate。 */
   canMigrate?: boolean
 }>(), {
   canMigrate: true
 })
 
 const emit = defineEmits<{
+  /** 编辑操作。 */
   edit: [level: Level]
+  /** migrate。 */
   migrate: [level: Level]
+  /** 移除操作。 */
   remove: [level: Level]
 }>()
 </script>

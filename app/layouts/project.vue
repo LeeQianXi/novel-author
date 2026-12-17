@@ -1,3 +1,4 @@
+<!-- 提供小说项目导航布局。 -->
 <script setup lang="ts">
 import { useNovelMetadataStore } from '~/stores/novels'
 import { useNovelQuery, useNovelsQuery } from '~/composables/useStudioQueries'

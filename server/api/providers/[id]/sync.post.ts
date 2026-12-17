@@ -1,3 +1,4 @@
+/** 提交模型供应方的同步。 */
 import {
   getProvider,
   getProviderCredential,

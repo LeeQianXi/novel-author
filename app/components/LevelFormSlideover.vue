@@ -1,11 +1,15 @@
+<!-- 编辑设定层级。 -->
 <script setup lang="ts">
 import { z } from 'zod'
 import type { Level } from '~/types/studio'
 import { queryKeys } from '~/utils/queryKeys'
 
 const props = defineProps<{
+  /** 项目ID。 */
   projectId: string
+  /** 层级列表。 */
   levels: Level[]
+  /** 层级。 */
   level?: Level | null
 }>()
 
@@ -30,16 +34,21 @@ const levelSchema = z.object({
   }
 })
 
+/** 下一个层级。 */
 function nextLevel() {
   return Math.max(-1, ...props.levels.map(level => level.level)) + 1
 }
 
+/** resetForm。 */
 function resetForm() {
   levelForm.name = ''
   levelForm.level = nextLevel()
   levelForm.description = ''
 }
 
+/** 加载form。
+ * @param level - 层级
+ */
 function loadForm(level: Level) {
   levelForm.name = level.name
   levelForm.level = level.level
@@ -57,9 +66,13 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
+/** 层级 Payload的数据结构。 */
 interface LevelPayload {
+  /** 名称。 */
   name: string
+  /** 层级。 */
   level: number
+  /** 描述。 */
   description: string | null
 }
 
@@ -70,6 +83,7 @@ const { mutateAsync: saveLevelMutation, isLoading: saving } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.levels(props.projectId) })
 })
 
+/** 保存层级。 */
 async function saveLevel() {
   const payload = {
     name: levelForm.name.trim(),

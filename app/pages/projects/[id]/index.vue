@@ -1,3 +1,4 @@
+<!-- 展示小说项目概览。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import type { Chapter } from '~/types/studio'
@@ -58,6 +59,9 @@ const volumeSummaries = computed(() => {
   }))
 })
 
+/** 处理节点 数量 Of 类型。
+ * @param typeId - 类型 ID
+ */
 function nodeCountOfType(typeId: string) {
   return allNodes.value.filter(node => node.nodeTypeId === typeId).length
 }
@@ -102,6 +106,7 @@ const stats = computed(() => {
 
 const { mutateAsync: createChapterMutation, isLoading: creatingChapter } = useMutation({
   mutation: () => $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, { method: 'POST' }),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
@@ -113,6 +118,7 @@ const { mutateAsync: createChapterMutation, isLoading: creatingChapter } = useMu
   }
 })
 
+/** new章节。 */
 async function newChapter() {
   const chapter = await createChapterMutation()
   router.push(`/projects/${projectId.value}/chapters/${chapter.id}`)
@@ -120,6 +126,7 @@ async function newChapter() {
 
 const layoutVersion = ref(0)
 
+/** handleLayoutChange。 */
 function handleLayoutChange() {
   layoutVersion.value += 1
 }

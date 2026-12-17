@@ -1,3 +1,4 @@
+<!-- 提供小说资料检索界面。 -->
 <script setup lang="ts">
 import type {
   EmbeddingIndexStatus,
@@ -43,6 +44,7 @@ const searched = ref(false)
 const searching = ref(false)
 const rebuilding = ref(false)
 
+/** 执行检索。 */
 async function runSearch() {
   const query = searchQuery.value.trim()
   if (!query || !selectedProjectId.value) {
@@ -78,6 +80,7 @@ async function runSearch() {
   }
 }
 
+/** 重建索引。 */
 async function rebuildIndex() {
   if (!selectedProjectId.value) {
     return
@@ -118,6 +121,9 @@ watch(selectedProjectId, async (projectId) => {
   }
 })
 
+/** 处理match Percent。
+ * @param score - 匹配分数
+ */
 function matchPercent(score: number) {
   return `${Math.max(0, Math.round(score * 100))}%`
 }

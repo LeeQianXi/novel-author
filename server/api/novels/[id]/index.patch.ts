@@ -1,3 +1,4 @@
+/** 更新小说。 */
 import { getProject, updateProject } from '../../../utils/repository/worksRepository.ts'
 import { projectUpdateSchema, readIdParam } from '../../../utils/validation'
 

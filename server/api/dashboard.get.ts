@@ -1,3 +1,4 @@
+/** 读取工作台。 */
 import { getNodeStats, listProjects } from '../utils/repository/worksRepository.ts'
 
 export default defineEventHandler(async () => {

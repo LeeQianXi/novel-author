@@ -1,3 +1,4 @@
+/** 读取小说的调度。 */
 import { getSchedulingGraph } from '../../../utils/repository/schedulingRepository.ts'
 import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'

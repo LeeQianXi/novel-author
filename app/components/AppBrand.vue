@@ -1,3 +1,4 @@
+<!-- 应用品牌标识。 -->
 <template>
   <NuxtLink
     to="/"

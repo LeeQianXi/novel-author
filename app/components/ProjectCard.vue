@@ -1,3 +1,4 @@
+<!-- 展示小说项目。 -->
 <script setup lang="ts">
 import type { Project } from '~/types/studio'
 import { COVER_CLASS, PROJECT_GENRE_LABELS, PROJECT_STATUS_META, formatWordCount } from '~/utils/studio'

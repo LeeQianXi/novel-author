@@ -1,3 +1,4 @@
+/** 更新角色模型配置。 */
 import { EMBEDDING_ROLE } from '../../../app/types/enums'
 import { clearProjectEmbeddings } from '../../utils/repository/embeddingRepository.ts'
 import { getModel } from '../../utils/modelCatalog'

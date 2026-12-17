@@ -1,3 +1,4 @@
+/** 提交小说的章节。 */
 import { scheduleSourceEmbeddingRefresh } from '../../../utils/embeddingService'
 import { chapterCreateSchema, readIdParam } from '../../../utils/validation'
 import { addChapter, getProject } from '../../../utils/repository/worksRepository.ts'

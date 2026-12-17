@@ -1,3 +1,4 @@
+<!-- 展示角色调度视图。 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SchedulingMember } from '~/types/scheduling'
@@ -79,6 +80,7 @@ const graphSize = ref({ width: 0, height: 0 })
 const linkPaths = ref<Array<{ id: string, status: SchedulingMember['status'], d: string }>>([])
 let graphObserver: ResizeObserver | null = null
 
+/** measureLinks。 */
 function measureLinks() {
   const container = graphEl.value
   if (!container) {
@@ -135,10 +137,17 @@ onBeforeUnmount(() => {
   graphObserver?.disconnect()
 })
 
+/** 打开成员。
+ * @param member - 成员
+ */
 async function openMember(member: SchedulingMember) {
   await router.push(`/projects/${projectId.value}/scheduling/${member.id}`)
 }
 
+/** 切换成员 模型。
+ * @param memberId - 成员 ID
+ * @param model - 模型
+ */
 async function changeMemberModel(memberId: string, model: string) {
   if (savingMemberId.value) {
     return
@@ -166,6 +175,9 @@ async function changeMemberModel(memberId: string, model: string) {
   }
 }
 
+/** 切换leader 模型。
+ * @param model - 模型
+ */
 function changeLeaderModel(model: string) {
   if (leader.value) {
     void changeMemberModel(leader.value.id, model)

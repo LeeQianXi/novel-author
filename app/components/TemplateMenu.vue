@@ -1,3 +1,4 @@
+<!-- 展示模板选项。 -->
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 

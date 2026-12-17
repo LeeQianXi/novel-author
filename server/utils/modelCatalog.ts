@@ -1,3 +1,4 @@
+/** 管理供应方、模型目录及其凭据引用。 */
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { ModelInfo, Provider, ProviderProtocol, ProviderStatus } from '../../app/types/studio'
@@ -6,26 +7,45 @@ import type { ProviderModelSync } from './providerClient'
 import { providerNeedsApiKey } from './providerClient'
 import { decryptProviderApiKey, encryptProviderApiKey } from './providerEncryption'
 
+/** 供应方 Row的数据结构。 */
 interface ProviderRow {
+  /** ID。 */
   id: string
+  /** 名称。 */
   name: string
+  /** 协议。 */
   protocol: string
+  /** baseURL。 */
   baseUrl: string
+  /** 状态。 */
   status: string
+  /** 键Hint。 */
   keyHint: string
+  /** 最后一个Synced时间。 */
   lastSyncedAt: Date | null
+  /** has键。 */
   hasKey: boolean
+  /** 模型数量。 */
   modelCount: number
 }
 
+/** 供应方 模型 Row的数据结构。 */
 interface ProviderModelRow {
+  /** 供应方ID。 */
   providerId: string
+  /** 供应方名称。 */
   providerName: string
+  /** 模型ID。 */
   modelId: string
+  /** 名称。 */
   name: string
+  /** 上下文Window。 */
   contextWindow: string
+  /** max输出。 */
   maxOutput: string
+  /** 模型能力。 */
   caps: string[]
+  /** 价格。 */
   price: string
 }
 
@@ -57,6 +77,10 @@ const MODEL_SELECT = `
   join provider p on p.id = pm.provider_id
 `
 
+/** 处理键 Hint For。
+ * @param protocol - 协议
+ * @param apiKey - API 键
+ */
 function keyHintFor(protocol: ProviderProtocol, apiKey: string) {
   const key = apiKey.trim()
   if (!key) {
@@ -70,6 +94,11 @@ function keyHintFor(protocol: ProviderProtocol, apiKey: string) {
   return `${prefix}••••${key.slice(-4)}`
 }
 
+/** 处理configured 状态。
+ * @param hasKey - has 键
+ * @param protocol - 协议
+ * @param baseUrl - 基础 地址
+ */
 function configuredStatus(
   hasKey: boolean,
   protocol: ProviderProtocol,
@@ -80,6 +109,9 @@ function configuredStatus(
     : 'unconfigured'
 }
 
+/** 格式化最后一个 Sync。
+ * @param value - 值
+ */
 function formatLastSync(value: Date | string | null) {
   if (!value) {
     return '—'
@@ -98,6 +130,9 @@ function formatLastSync(value: Date | string | null) {
   return `${Math.max(1, Math.round(elapsed / 86_400_000))} 天前`
 }
 
+/** 转换为供应方。
+ * @param row - 数据库记录
+ */
 function toProvider(row: ProviderRow): Provider {
   return {
     id: row.id,
@@ -112,10 +147,17 @@ function toProvider(row: ProviderRow): Provider {
   }
 }
 
+/** 处理模型 全局 ID。
+ * @param providerId - 供应方 ID
+ * @param modelId - 模型 ID
+ */
 export function modelGlobalId(providerId: string, modelId: string) {
   return `${providerId}:${modelId}`
 }
 
+/** 解析模型 Ref。
+ * @param value - 值
+ */
 export function resolveModelRef(value: string) {
   const separator = value.indexOf(':')
   if (separator <= 0 || separator === value.length - 1) {
@@ -127,6 +169,9 @@ export function resolveModelRef(value: string) {
   }
 }
 
+/** 转换为模型 Info。
+ * @param row - 数据库记录
+ */
 function toModelInfo(row: ProviderModelRow): ModelInfo {
   return {
     id: modelGlobalId(row.providerId, row.modelId),
@@ -140,6 +185,10 @@ function toModelInfo(row: ProviderModelRow): ModelInfo {
   }
 }
 
+/** 获取供应方 Row。
+ * @param client - client
+ * @param providerId - 供应方 ID
+ */
 async function getProviderRow(client: PoolClient | typeof pool, providerId: string) {
   const result = await client.query<ProviderRow>(
     `${PROVIDER_SELECT} where p.id = $1 limit 1`,
@@ -148,11 +197,19 @@ async function getProviderRow(client: PoolClient | typeof pool, providerId: stri
   return result.rows[0] ?? null
 }
 
+/** 获取凭据 Row。
+ * @param providerId - 供应方 ID
+ * @param client - client
+ */
 async function getCredentialRow(providerId: string, client: PoolClient | typeof pool) {
   const result = await client.query<{
+    /** 密文。 */
     ciphertext: string
+    /** 初始化向量。 */
     iv: string
+    /** 认证标签。 */
     authTag: string
+    /** 键Version。 */
     keyVersion: number
   }>(
     `select api_key_ciphertext as ciphertext, api_key_iv as "iv",
@@ -163,16 +220,23 @@ async function getCredentialRow(providerId: string, client: PoolClient | typeof 
   return result.rows[0] ?? null
 }
 
+/** 列出供应方列表。 */
 export async function listProviders(): Promise<Provider[]> {
   const result = await pool.query<ProviderRow>(`${PROVIDER_SELECT} ${PROVIDER_ORDER}`)
   return result.rows.map(toProvider)
 }
 
+/** 获取供应方。
+ * @param providerId - 供应方 ID
+ */
 export async function getProvider(providerId: string): Promise<Provider | null> {
   const row = await getProviderRow(pool, providerId)
   return row ? toProvider(row) : null
 }
 
+/** 获取供应方 凭据。
+ * @param providerId - 供应方 ID
+ */
 export async function getProviderCredential(providerId: string): Promise<string | null> {
   const credential = await getCredentialRow(providerId, pool)
   if (!credential) {
@@ -181,10 +245,17 @@ export async function getProviderCredential(providerId: string): Promise<string 
   return decryptProviderApiKey(credential)
 }
 
+/** 创建供应方。
+ * @param input - 输入
+ */
 export async function createProvider(input: {
+  /** 名称。 */
   name: string
+  /** 协议。 */
   protocol: ProviderProtocol
+  /** baseURL。 */
   baseUrl: string
+  /** API键。 */
   apiKey?: string
 }): Promise<Provider> {
   const client = await pool.connect()
@@ -223,6 +294,11 @@ export async function createProvider(input: {
   }
 }
 
+/** 处理insert 凭据。
+ * @param client - client
+ * @param providerId - 供应方 ID
+ * @param apiKey - API 键
+ */
 async function insertCredential(client: PoolClient, providerId: string, apiKey: string) {
   const encrypted = encryptProviderApiKey(apiKey)
   await client.query(
@@ -233,13 +309,22 @@ async function insertCredential(client: PoolClient, providerId: string, apiKey: 
   )
 }
 
+/** 更新供应方。
+ * @param providerId - 供应方 ID
+ * @param patch - 更新内容
+ */
 export async function updateProvider(
   providerId: string,
   patch: {
+    /** 名称。 */
     name?: string
+    /** 协议。 */
     protocol?: ProviderProtocol
+    /** baseURL。 */
     baseUrl?: string
+    /** API键。 */
     apiKey?: string
+    /** clearAPI键。 */
     clearApiKey?: boolean
   }
 ): Promise<Provider | null> {
@@ -305,6 +390,9 @@ export async function updateProvider(
   }
 }
 
+/** 移除供应方。
+ * @param providerId - 供应方 ID
+ */
 export async function removeProvider(providerId: string): Promise<{ removed: boolean, inUse: boolean }> {
   const existing = await pool.query<{ id: string }>('select id from provider where id = $1', [providerId])
   if (!existing.rows[0]) {
@@ -323,6 +411,10 @@ export async function removeProvider(providerId: string): Promise<{ removed: boo
   return { removed: true, inUse: false }
 }
 
+/** 设置供应方 Connection 状态。
+ * @param providerId - 供应方 ID
+ * @param connected - connected
+ */
 export async function setProviderConnectionStatus(providerId: string, connected: boolean): Promise<Provider | null> {
   const current = await getProviderRow(pool, providerId)
   if (!current) {
@@ -338,6 +430,10 @@ export async function setProviderConnectionStatus(providerId: string, connected:
   return getProvider(providerId)
 }
 
+/** 替换供应方 模型列表。
+ * @param providerId - 供应方 ID
+ * @param incoming - incoming
+ */
 export async function replaceProviderModels(
   providerId: string,
   incoming: ProviderModelSync[]
@@ -442,6 +538,9 @@ export async function replaceProviderModels(
   }
 }
 
+/** 列出供应方 模型列表。
+ * @param providerId - 供应方 ID
+ */
 async function listProviderModels(providerId: string): Promise<ModelInfo[]> {
   const result = await pool.query<ProviderModelRow>(
     `${MODEL_SELECT} where pm.provider_id = $1 order by pm.name, pm.model_id`,
@@ -450,6 +549,7 @@ async function listProviderModels(providerId: string): Promise<ModelInfo[]> {
   return result.rows.map(toModelInfo)
 }
 
+/** 列出模型列表。 */
 export async function listModels(): Promise<ModelInfo[]> {
   const result = await pool.query<ProviderModelRow>(
     `${MODEL_SELECT}
@@ -461,6 +561,9 @@ export async function listModels(): Promise<ModelInfo[]> {
   return result.rows.map(toModelInfo)
 }
 
+/** 获取模型。
+ * @param modelId - 模型 ID
+ */
 export async function getModel(modelId: string): Promise<ModelInfo | null> {
   let ref: { providerId: string, modelId: string }
   try {

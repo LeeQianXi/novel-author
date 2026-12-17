@@ -1,3 +1,4 @@
+/** 提交章节的提交审查。 */
 import { readIdParam } from '../../../utils/validation'
 import { submitChapter } from '../../../utils/repository/worksRepository.ts'
 

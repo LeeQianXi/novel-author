@@ -1,3 +1,4 @@
+/** 更新审批。 */
 import { decideApproval } from '../../utils/repository/approvalRepository.ts'
 import { approvalDecisionSchema, readIdParam } from '../../utils/validation'
 

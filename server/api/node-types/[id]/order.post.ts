@@ -1,3 +1,4 @@
+/** 提交节点类型的顺序。 */
 import { nodeTypeOrderSchema, readIdParam } from '../../../utils/validation'
 import { moveNodeTypeOrder } from '../../../utils/repository/worksRepository.ts'
 

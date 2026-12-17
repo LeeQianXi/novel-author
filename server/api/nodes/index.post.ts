@@ -1,3 +1,4 @@
+/** 提交设定节点。 */
 import { scheduleSourceEmbeddingRefresh } from '../../utils/embeddingService'
 import { nodeCreateSchema } from '../../utils/validation'
 import { createNode } from '../../utils/repository/worksRepository.ts'

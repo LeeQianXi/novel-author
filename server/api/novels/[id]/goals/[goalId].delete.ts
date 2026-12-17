@@ -1,3 +1,4 @@
+/** 删除小说的工单。 */
 import { deleteGoal } from '../../../../utils/repository/goalRepository.ts'
 import { readIdParam, readRouteParam } from '../../../../utils/validation'
 

@@ -1,3 +1,4 @@
+<!-- 编辑章节关联。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -21,7 +22,9 @@ import {
 } from '~/composables/useStudioQueries'
 
 const props = defineProps<{
+  /** 章节ID。 */
   chapterId: string
+  /** 项目ID。 */
   projectId: string
 }>()
 
@@ -45,6 +48,7 @@ await Promise.all([
 ])
 
 const RELATION_TABS = ['nodes', 'previous', 'validation', 'recall'] as const
+/** 关系 Tab的类型定义。 */
 type RelationTab = typeof RELATION_TABS[number]
 
 const relationTabMeta: Record<RelationTab, { label: string, icon: string }> = {
@@ -86,17 +90,26 @@ const nodeById = computed(() => new Map(nodes.value.map(node => [node.id, node])
 const nodeTypeById = computed(() => new Map(nodeTypes.value.map(type => [type.id, type])))
 const levelById = computed(() => new Map(levels.value.map(level => [level.id, level])))
 
+/** 处理节点 类型 名称。
+ * @param nodeId - 节点 ID
+ */
 function nodeTypeName(nodeId: string) {
   const node = nodeById.value.get(nodeId)
   return nodeTypeById.value.get(node?.nodeTypeId ?? '')?.name ?? '未分类'
 }
 
+/** 处理节点 层级 显示名称。
+ * @param nodeId - 节点 ID
+ */
 function nodeLevelLabel(nodeId: string) {
   const node = nodeById.value.get(nodeId)
   const level = levelById.value.get(node?.levelId ?? '')
   return level ? `L${level.level} · ${level.name}` : ''
 }
 
+/** 处理节点 名称。
+ * @param nodeId - 节点 ID
+ */
 function nodeName(nodeId: string) {
   return nodeById.value.get(nodeId)?.name ?? nodeId
 }
@@ -125,6 +138,7 @@ const availableNodeOptions = computed(() => nodeOptions.value.filter(option =>
   || !nodeRelations.value.some(relation => relation.nodeId === option.value)
 ))
 
+/** reset节点Form。 */
 function resetNodeForm() {
   editingNodeId.value = null
   relationForm.nodeId = ''
@@ -132,16 +146,21 @@ function resetNodeForm() {
   relationForm.note = ''
 }
 
+/** 创建节点 关系。 */
 function createNodeRelation() {
   resetNodeForm()
   nodeFormOpen.value = true
 }
 
+/** 关闭节点 Form。 */
 function closeNodeForm() {
   nodeFormOpen.value = false
   resetNodeForm()
 }
 
+/** 处理edit 节点 关系。
+ * @param relation - 关系
+ */
 function editNodeRelation(relation: ChapterNodeRelation) {
   editingNodeId.value = relation.nodeId
   relationForm.nodeId = relation.nodeId
@@ -195,13 +214,19 @@ const ruleSeverityMeta: Record<ValidationRuleSeverity, { label: string, color: S
 
 const { mutateAsync: saveRelationsMutation, isLoading: saving } = useMutation({
   mutation: (input: {
+    /** 节点关联关系。 */
     nodeRelations: ChapterNodeRelation[]
+    /** 前文章节ID 列表。 */
     previousChapterIds: string[]
+    /** 规则关联关系。 */
     ruleRelations: ChapterRuleRelation[]
   }) => $fetch<ChapterRelations>(`/api/chapters/${props.chapterId}/relations`, {
     method: 'PUT',
     body: input
   }),
+  /** 处理on 是否成功。
+   * @param next - 下一个
+   */
   onSuccess(next) {
     queryCache.setQueryData<ChapterRelations>(
       queryKeys.chapterRelations(props.chapterId),
@@ -210,9 +235,15 @@ const { mutateAsync: saveRelationsMutation, isLoading: saving } = useMutation({
   }
 })
 
+/** 处理persist 关系集合。
+ * @param input - 输入
+ */
 async function persistRelations(input: {
+  /** 节点关联关系。 */
   nodeRelations: ChapterNodeRelation[]
+  /** 前文章节ID 列表。 */
   previousChapterIds: string[]
+  /** 规则关联关系。 */
   ruleRelations: ChapterRuleRelation[]
 }) {
   try {
@@ -228,6 +259,7 @@ async function persistRelations(input: {
   }
 }
 
+/** 保存节点 关系。 */
 async function saveNodeRelation() {
   const nextRelation: ChapterNodeRelation = {
     nodeId: relationForm.nodeId,
@@ -251,6 +283,9 @@ async function saveNodeRelation() {
   }
 }
 
+/** 移除节点 关系。
+ * @param nodeId - 节点 ID
+ */
 async function removeNodeRelation(nodeId: string) {
   const saved = await persistRelations({
     nodeRelations: nodeRelations.value.filter(relation => relation.nodeId !== nodeId),
@@ -262,6 +297,9 @@ async function removeNodeRelation(nodeId: string) {
   }
 }
 
+/** 更新前文 Selection。
+ * @param ids - ID 列表
+ */
 async function updatePreviousSelection(ids: string[]) {
   const next = ids.filter(id => id !== immediatePreviousId.value)
   const previous = previousSelection.value
@@ -276,6 +314,9 @@ async function updatePreviousSelection(ids: string[]) {
   }
 }
 
+/** 移除前文 章节。
+ * @param id - ID
+ */
 async function removePreviousChapter(id: string) {
   if (id === immediatePreviousId.value) {
     return
@@ -283,10 +324,17 @@ async function removePreviousChapter(id: string) {
   await updatePreviousSelection(previousSelection.value.filter(item => item !== id))
 }
 
+/** 判断是否为规则 是否启用。
+ * @param rule - 规则
+ */
 function isRuleEnabled(rule: ValidationRule) {
   return ruleRelations.value.find(relation => relation.ruleId === rule.id)?.enabled ?? rule.enabled
 }
 
+/** 处理toggle 规则 关系。
+ * @param rule - 规则
+ * @param enabled - 是否启用
+ */
 async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
   const exists = ruleRelations.value.some(relation => relation.ruleId === rule.id)
   let nextRelations: ChapterRuleRelation[]

@@ -1,15 +1,21 @@
+<!-- 展示调度角色状态和模型。 -->
 <script setup lang="ts">
 import type { SchedulingMember } from '~/types/scheduling'
 import { SCHEDULING_MEMBER_STATUS_META } from '~/utils/scheduling'
 
 const props = defineProps<{
+  /** 成员。 */
   member: SchedulingMember
+  /** 模型选项。 */
   modelOptions: Array<{ label: string, value: string }>
+  /** 是否忙碌。 */
   busy?: boolean
 }>()
 
 const emit = defineEmits<{
+  /** 'open'。 */
   'open': []
+  /** 'model change'。 */
   'model-change': [value: string]
 }>()
 

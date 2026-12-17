@@ -1,3 +1,4 @@
+<!-- 编辑章节正文和关联资料。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
@@ -23,6 +24,9 @@ await Promise.all([
 const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
 const chapter = computed(() => chapterQuery.data.value ?? null)
 
+/** 处理分卷 显示名称。
+ * @param title - 标题
+ */
 function volumeLabel(title: string) {
   const volumes = project.value?.volumes ?? []
   const index = volumes.findIndex(volume => volume.title === title)
@@ -67,6 +71,9 @@ const { mutateAsync: submitChapterMutation } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
 })
 
+/** 保存章节。
+ * @param id - ID
+ */
 async function saveChapter(id: string) {
   const target = chapter.value
   if (!target || target.id !== id) {
@@ -100,6 +107,9 @@ const debouncedSave = useDebounceFn(() => {
   void saveChapter(id)
 }, 500)
 
+/** 安排章节 Save。
+ * @param id - ID
+ */
 function scheduleChapterSave(id: string) {
   saveStatus.value = 'pending'
   pendingChapterId.value = id
@@ -107,6 +117,7 @@ function scheduleChapterSave(id: string) {
   debouncedSave()
 }
 
+/** flush章节Saves。 */
 async function flushChapterSaves() {
   if (!hasPendingSave.value || !pendingChapterId.value) {
     return
@@ -170,6 +181,10 @@ const summary = computed({
   }
 })
 
+/** 更新章节 In Cache。
+ * @param id - ID
+ * @param patch - 更新内容
+ */
 function updateChapterInCache(id: string, patch: Partial<Chapter>) {
   queryCache.setQueryData<Chapter | undefined>(queryKeys.chapter(id), (current) => {
     return current ? { ...current, ...patch } : current
@@ -178,6 +193,7 @@ function updateChapterInCache(id: string, patch: Partial<Chapter>) {
 
 const contextOpen = ref(false)
 
+/** submit。 */
 async function submit() {
   if (!chapter.value) {
     return
@@ -198,6 +214,7 @@ async function submit() {
   })
 }
 
+/** generate。 */
 function generate() {
   toast.add({
     title: '生成草稿尚未接入',

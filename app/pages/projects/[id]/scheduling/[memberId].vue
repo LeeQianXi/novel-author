@@ -1,3 +1,4 @@
+<!-- 展示角色对话和调度记录。 -->
 <script setup lang="ts">
 import {
   DefaultChatTransport,
@@ -61,6 +62,7 @@ const initialChatMessages = computed<UIMessage[]>(() => {
   return [...initial, ...history.filter(item => !initial.some(message => message.id === item.id))]
 })
 
+/** Chat Part的类型定义。 */
 type ChatPart = UIMessage['parts'][number]
 
 const TOOL_LABELS: Record<string, string> = {
@@ -85,6 +87,9 @@ const TOOL_LABELS: Record<string, string> = {
   sync_worldbuilding: '同步设定'
 }
 
+/** 处理tool 显示名称。
+ * @param part - part
+ */
 function toolLabel(part: ChatPart) {
   if (!isToolUIPart(part)) {
     return ''
@@ -93,6 +98,9 @@ function toolLabel(part: ChatPart) {
   return part.title || TOOL_LABELS[name] || name
 }
 
+/** 处理tool State 显示名称。
+ * @param part - part
+ */
 function toolStateLabel(part: ChatPart) {
   if (!isToolUIPart(part)) {
     return ''
@@ -115,32 +123,50 @@ function toolStateLabel(part: ChatPart) {
   }
 }
 
+/** 处理tool 加载状态。
+ * @param part - part
+ */
 function toolLoading(part: ChatPart) {
   return isToolUIPart(part)
     && (part.state === 'input-streaming' || part.state === 'input-available')
 }
 
+/** 处理tool Failed。
+ * @param part - part
+ */
 function toolFailed(part: ChatPart) {
   return isToolUIPart(part)
     && (part.state === 'output-error' || part.state === 'output-denied')
 }
 
+/** 处理tool 输入。
+ * @param part - part
+ */
 function toolInput(part: ChatPart) {
   return isToolUIPart(part) && 'input' in part ? part.input : undefined
 }
 
+/** 处理tool 输出。
+ * @param part - part
+ */
 function toolOutput(part: ChatPart) {
   return isToolUIPart(part) && part.state === 'output-available'
     ? part.output
     : undefined
 }
 
+/** 处理tool 错误信息 Text。
+ * @param part - part
+ */
 function toolErrorText(part: ChatPart) {
   return isToolUIPart(part) && part.state === 'output-error'
     ? part.errorText
     : ''
 }
 
+/** 格式化tool 数据。
+ * @param value - 值
+ */
 function formatToolData(value: unknown) {
   if (typeof value === 'string') {
     return value
@@ -152,10 +178,15 @@ function formatToolData(value: unknown) {
   }
 }
 
+/** 刷新成员。 */
 async function refreshMember() {
   await memberQuery.refresh()
 }
 
+/** 处理intervene。
+ * @param action - 动作
+ * @param note - 备注
+ */
 async function intervene(action: SchedulingInterventionAction, note?: string) {
   if (!member.value || pendingAction.value) {
     return false
@@ -198,6 +229,9 @@ const {
   transport: new DefaultChatTransport({
     api: `/api/novels/${projectId.value}/scheduling/${memberId.value}/chat`
   }),
+  /** 处理on 错误信息。
+   * @param modelError - 模型 错误信息
+   */
   onError(modelError) {
     toast.add({
       title: '模型调用失败',
@@ -205,6 +239,7 @@ const {
       color: 'error'
     })
   },
+  /** onFinish。 */
   onFinish() {
     refreshMember().catch(() => undefined)
   }
@@ -215,6 +250,7 @@ watch(() => messages.value.length, async () => {
   chatRef.value?.scrollToBottom()
 })
 
+/** 提交prompt。 */
 async function submitPrompt() {
   const note = interventionNote.value.trim()
   if (!note) {

@@ -1,3 +1,4 @@
+/** 更新节点类型。 */
 import { nodeTypeUpdateSchema, readIdParam } from '../../utils/validation'
 import { updateNodeType } from '../../utils/repository/worksRepository.ts'
 

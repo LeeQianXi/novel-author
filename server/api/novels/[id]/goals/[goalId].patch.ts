@@ -1,6 +1,10 @@
+/** 更新小说的工单。 */
 import { updateGoal } from '../../../../utils/repository/goalRepository.ts'
 import { goalUpdateSchema, readIdParam, readRouteParam } from '../../../../utils/validation'
 
+/** 读取工单 ID。
+ * @param event - 事件
+ */
 function readGoalId(event: Parameters<typeof readRouteParam>[0]) {
   const value = Number(readRouteParam(event, 'goalId', '目标'))
   if (!Number.isInteger(value) || value <= 0) {
@@ -14,8 +18,11 @@ export default defineEventHandler(async (event) => {
   const goalId = readGoalId(event)
   const body = await readValidatedBody(event, data => goalUpdateSchema.parse(data ?? {}))
   const patch: {
+    /** 标题。 */
     title?: string
+    /** 描述。 */
     description?: string
+    /** 章节ID。 */
     chapterId?: number | null
   } = {}
   if (body.title !== undefined) {

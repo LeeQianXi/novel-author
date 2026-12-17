@@ -1,3 +1,4 @@
+/** 提交小说的向量索引的重建。 */
 import {
   getEmbeddingIndexStatus,
   rebuildProjectEmbeddings

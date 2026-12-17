@@ -1,10 +1,13 @@
+<!-- 切换小说项目。 -->
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Project } from '~/types/studio'
 import { PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 项目。 */
   project: Project
+  /** 项目列表。 */
   projects: Project[]
 }>()
 

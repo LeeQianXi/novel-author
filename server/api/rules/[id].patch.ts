@@ -1,3 +1,4 @@
+/** 更新校验规则。 */
 import { readIdParam, validationRuleUpdateSchema } from '../../utils/validation'
 import { updateValidationRule } from '../../utils/repository/worksRepository.ts'
 

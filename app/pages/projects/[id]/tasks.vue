@@ -1,3 +1,4 @@
+<!-- 展示工单、审批和模型调用记录。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import type { ApprovalDecision, Goal } from '~/types/studio'
@@ -61,6 +62,9 @@ const tasksByOrder = computed(() => {
   return grouped
 })
 
+/** 处理顺序 状态。
+ * @param id - ID
+ */
 function orderStatus(id: number) {
   const items = tasksByOrder.value.get(id) ?? []
   if (items.some(task => task.status === 'blocked' || task.status === 'failed')) return 'blocked' as const
@@ -74,8 +78,12 @@ function orderStatus(id: number) {
 useHead({ title: () => project.value ? `${project.value.title} · 任务与审批` : '任务与审批' })
 
 const PAGE_TABS = ['goals', 'approvals', 'calls'] as const
+/** 页码 Tab的类型定义。 */
 type PageTab = typeof PAGE_TABS[number]
 
+/** 判断是否为页码 Tab。
+ * @param value - 值
+ */
 function isPageTab(value: unknown): value is PageTab {
   return typeof value === 'string' && (PAGE_TABS as readonly string[]).includes(value)
 }
@@ -127,6 +135,9 @@ const chapterTitleMap = computed(() => new Map(chapters.value.map(chapter => [
   chapter.title
 ])))
 
+/** 处理工单 章节 标题。
+ * @param chapterId - 章节 ID
+ */
 function goalChapterTitle(chapterId: number | null) {
   if (!chapterId) {
     return '—'
@@ -152,6 +163,7 @@ const { mutateAsync: decideMutation } = useMutation({
     method: 'PATCH',
     body: { decision: input.decision }
   }),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.approvals(projectId.value) }),
@@ -160,6 +172,10 @@ const { mutateAsync: decideMutation } = useMutation({
   }
 })
 
+/** 处理decide。
+ * @param id - ID
+ * @param decision - decision
+ */
 async function decide(id: string, decision: ApprovalDecision) {
   try {
     await decideMutation({ id, decision })
@@ -179,11 +195,17 @@ const editingGoal = ref<Goal | null>(null)
 const deleteGoalOpen = ref(false)
 const deletingGoal = ref<Goal | null>(null)
 
+/** 打开工单 Form。
+ * @param goal - 工单
+ */
 function openGoalForm(goal: Goal | null = null) {
   editingGoal.value = goal
   goalFormOpen.value = true
 }
 
+/** 处理ask Delete 工单。
+ * @param goal - 工单
+ */
 function askDeleteGoal(goal: Goal) {
   deletingGoal.value = goal
   deleteGoalOpen.value = true
@@ -196,6 +218,7 @@ const { mutateAsync: deleteGoalMutation, isLoading: deleteGoalLoading } = useMut
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(projectId.value) })
 })
 
+/** 移除工单。 */
 async function removeGoal() {
   if (!deletingGoal.value) {
     return

@@ -1,3 +1,4 @@
+<!-- 展示任务状态与结果。 -->
 <script setup lang="ts">
 import type { Task } from '~/types/studio'
 import { ROLE_LABELS } from '~/utils/studio'

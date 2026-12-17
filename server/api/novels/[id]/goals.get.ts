@@ -1,3 +1,4 @@
+/** 读取小说的工单。 */
 import { getGoalsData } from '../../../utils/repository/goalRepository.ts'
 import { projectExists } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'

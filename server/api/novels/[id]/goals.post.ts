@@ -1,3 +1,4 @@
+/** 提交小说的工单。 */
 import { createGoal } from '../../../utils/repository/goalRepository.ts'
 import { goalCreateSchema, readIdParam } from '../../../utils/validation'
 import { projectExists } from '../../../utils/repository/worksRepository.ts'

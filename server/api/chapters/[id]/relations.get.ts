@@ -1,3 +1,4 @@
+/** 读取章节的关联关系。 */
 import { readIdParam } from '../../../utils/validation'
 import { getChapterRelations } from '../../../utils/repository/worksRepository.ts'
 

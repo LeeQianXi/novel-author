@@ -1,3 +1,4 @@
+/** 提交小说的调度的人工干预。 */
 import { applySchedulingIntervention } from '../../../../../utils/repository/schedulingRepository.ts'
 import { projectExists } from '../../../../../utils/repository/worksRepository.ts'
 import {

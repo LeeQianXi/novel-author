@@ -1,8 +1,11 @@
+<!-- 展示章节召回的参考资料。 -->
 <script setup lang="ts">
 import type { SemanticSearchResponse } from '~/types/studio'
 
 const props = defineProps<{
+  /** 章节ID。 */
   chapterId: string
+  /** 项目ID。 */
   projectId: string
 }>()
 
@@ -10,6 +13,7 @@ const loading = ref(false)
 const result = ref<SemanticSearchResponse | null>(null)
 const errorMessage = ref('')
 
+/** 加载recall。 */
 async function loadRecall() {
   loading.value = true
   errorMessage.value = ''

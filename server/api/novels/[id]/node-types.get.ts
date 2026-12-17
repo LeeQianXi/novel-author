@@ -1,3 +1,4 @@
+/** 读取小说的节点类型。 */
 import { listNodeTypes } from '../../../utils/repository/worksRepository.ts'
 import { readIdParam } from '../../../utils/validation'
 

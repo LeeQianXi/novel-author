@@ -1,3 +1,4 @@
+/** 注册任务资料读取、草稿保存与完成动作。 */
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { SCHEDULING_MEMBER_ROLES } from '~/types/scheduling.ts'
@@ -8,6 +9,7 @@ import { saveTaskChapterDraft } from '../repository/worksRepository.ts'
 import { completeMemberTask, listProjectTasks } from '../repository/taskRepository.ts'
 import { clearSchedulingNotices } from '../repository/schedulingRepository.ts'
 
+/** 注册workflow Actions。 */
 export function registerWorkflowActions() {
   actionService.register({
     name: 'request_chapter_review',
@@ -18,6 +20,10 @@ export function registerWorkflowActions() {
       evidence: z.string().trim().min(1)
     }),
     allowedRoles: ['author', 'style_editor'],
+    /** 为当前任务绑定的已保存草稿创建章节审查申请，等待用户处理。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const id = `approval-${randomUUID()}`
@@ -46,6 +52,10 @@ export function registerWorkflowActions() {
     description: '读取当前任务尚未处理的通知；主编读取当前目标的汇报。读取后标记为已处理。',
     inputSchema: z.strictObject({}),
     allowedRoles: SCHEDULING_MEMBER_ROLES,
+    /** 读取当前任务尚未处理的通知；主编读取当前目标的汇报。读取后标记为已处理。
+     * @param _input - 输入
+     * @param context - 上下文
+     */
     async execute(_input, context) {
       const result = await pool.query<{ id: string, kind: string, note: string, taskId: string }>(
         `select e.id, e.kind, e.note, e.task_id as "taskId"
@@ -73,6 +83,10 @@ export function registerWorkflowActions() {
     }),
     allowedRoles: SCHEDULING_MEMBER_ROLES,
     endsTask: true,
+    /** 将当前运行中的任务标记完成，保存最终交接结果。提交前确保所需草稿或提议已保存。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       if (!context.taskId || !(await completeMemberTask(context.novelId, context.taskId, context.role, input.summary))) {
         throw new Error('当前任务不可完成')
@@ -90,6 +104,10 @@ export function registerWorkflowActions() {
       id: z.string().min(1).optional()
     }),
     allowedRoles: SCHEDULING_MEMBER_ROLES,
+    /** 查看当前任务章节关联的前文、设定或规则目录；指定目录中的 ID 后读取详情。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const chapter = await pool.query<{ id: number, novelId: number }>(
@@ -139,6 +157,10 @@ export function registerWorkflowActions() {
     description: '读取当前任务绑定的章节正文、摘要和版本。保存草稿前使用返回的 revision。',
     inputSchema: z.strictObject({}),
     allowedRoles: SCHEDULING_MEMBER_ROLES,
+    /** 读取当前任务绑定的章节正文、摘要和版本。保存草稿前使用返回的 revision。
+     * @param _input - 输入
+     * @param context - 上下文
+     */
     async execute(_input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const result = await pool.query(
@@ -166,6 +188,10 @@ export function registerWorkflowActions() {
       content: z.string().min(1)
     }),
     allowedRoles: ['author', 'style_editor'],
+    /** 保存当前任务绑定章节的标题、摘要和正文。使用读取章节时获得的 revision；版本变化后需重新读取。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const saved = await saveTaskChapterDraft(context.novelId, context.taskId, input.revision, input)
@@ -180,6 +206,10 @@ export function registerWorkflowActions() {
     description: '读取当前目标下的任务角色、状态、进度和汇报，供主编检查交接。',
     inputSchema: z.strictObject({}),
     allowedRoles: ['lead_editor'],
+    /** 读取当前目标下的任务角色、状态、进度和汇报，供主编检查交接。
+     * @param _input - 输入
+     * @param context - 上下文
+     */
     async execute(_input, context) {
       if (context.goalId === null) throw new Error('当前没有目标')
       const tasks = (await listProjectTasks(context.novelId)).filter(task => task.goalId === context.goalId)
@@ -203,6 +233,10 @@ export function registerWorkflowActions() {
       })).min(1).max(100)
     }),
     allowedRoles: ['state_extractor', 'worldbuilding_manager'],
+    /** 将有证据的状态或设定变更写入待审批列表。每项包含对象、变更前后值及来源。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const id = `approval-${randomUUID()}`

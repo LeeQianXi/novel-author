@@ -1,3 +1,4 @@
+<!-- 管理设定层级。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -66,6 +67,7 @@ const { mutateAsync: migrateLevelMutation, isLoading: migrating } = useMutation(
 
 const { mutateAsync: removeLevelMutation, isLoading: removing } = useMutation({
   mutation: (id: string) => $fetch<{ removedNodes: number }>(`/api/levels/${id}`, { method: 'DELETE' }),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.levels(projectId.value) }),
@@ -75,10 +77,16 @@ const { mutateAsync: removeLevelMutation, isLoading: removing } = useMutation({
   }
 })
 
+/** 处理层级 节点 数量。
+ * @param levelId - 层级 ID
+ */
 function levelNodeCount(levelId: string) {
   return nodes.value.filter(node => node.levelId === levelId).length
 }
 
+/** 处理节点 Percent。
+ * @param levelId - 层级 ID
+ */
 function nodePercent(levelId: string) {
   if (!nodes.value.length) {
     return 0
@@ -95,28 +103,39 @@ const migrateTargetItems = computed(() => levels.value
 )
 
 const removingNodeCount = computed(() => removingLevel.value ? levelNodeCount(removingLevel.value.id) : 0)
+/** 打开create。 */
 function openCreate() {
   editingLevel.value = null
   formOpen.value = true
 }
 
+/** 打开edit。
+ * @param level - 层级
+ */
 function openEdit(level: Level) {
   editingLevel.value = level
   formOpen.value = true
 }
 
+/** 打开migrate。
+ * @param level - 层级
+ */
 function openMigrate(level: Level) {
   migratingLevel.value = level
   migrateForm.targetLevelId = ''
   migrateOpen.value = true
 }
 
+/** 打开remove。
+ * @param level - 层级
+ */
 function openRemove(level: Level) {
   removingLevel.value = level
   removeForm.confirm = ''
   removeOpen.value = true
 }
 
+/** 迁移节点列表。 */
 async function migrateNodes() {
   const source = migratingLevel.value
   if (!source) {
@@ -145,6 +164,7 @@ async function migrateNodes() {
   }
 }
 
+/** 移除层级。 */
 async function removeLevel() {
   const level = removingLevel.value
   if (!level) {

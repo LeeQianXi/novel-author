@@ -1,10 +1,14 @@
+<!-- 展示模型供应方。 -->
 <script setup lang="ts">
 import type { Provider } from '~/types/studio'
 import { PROVIDER_PROTOCOL_META, PROVIDER_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 供应方。 */
   provider: Provider
+  /** 测试状态。 */
   testing?: boolean
+  /** 同步状态。 */
   syncing?: boolean
 }>()
 const emit = defineEmits<{ sync: [], test: [], edit: [] }>()

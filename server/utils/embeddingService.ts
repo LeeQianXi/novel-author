@@ -1,3 +1,4 @@
+/** 构建、刷新和检索小说内容的向量索引。 */
 import { createHash } from 'node:crypto'
 import type {
   CanonNode,
@@ -36,41 +37,68 @@ const EMBEDDING_BATCH_SIZE = 32
 const EMBEDDING_REQUEST_TIMEOUT = 30_000
 const AUTO_INDEX_DELAY = 1500
 
+/** 向量 配置的数据结构。 */
 interface EmbeddingConfig {
+  /** 供应方。 */
   provider: Provider
+  /** 模型。 */
   model: ModelInfo
+  /** API键。 */
   apiKey: string | null
 }
 
+/** Planned Chunk的数据结构。 */
 interface PlannedChunk {
+  /** 索引。 */
   index: number
+  /** 文本。 */
   text: string
+  /** 摘要。 */
   hash: string
 }
 
+/** 来源 Plan的数据结构。 */
 interface SourcePlan {
+  /** 来源类型。 */
   sourceType: EmbeddingSourceType
+  /** 来源ID。 */
   sourceId: string
+  /** 项目ID。 */
   projectId: string
+  /** 标题。 */
   title: string
+  /** 来源摘要。 */
   sourceHash: string
+  /** 文本分块。 */
   chunks: PlannedChunk[]
 }
 
+/** 来源 Ref的数据结构。 */
 interface SourceRef {
+  /** 来源类型。 */
   sourceType: EmbeddingSourceType
+  /** 来源ID。 */
   sourceId: string
 }
 
+/** 向量 配置 结果的数据结构。 */
 interface EmbeddingConfigResult {
+  /** 配置。 */
   config: EmbeddingConfig | null
+  /** 原因。 */
   reason: string | null
 }
 
+/** 计算摘要text。
+ * @param value - 值
+ */
 function hashText(value: string) {
   return createHash('sha256').update(value).digest('hex')
 }
 
+/** 处理chunk Text。
+ * @param text - 文本
+ */
 function chunkText(text: string) {
   const normalized = text.replace(/\r\n/g, '\n').trim()
   if (!normalized) {
@@ -80,6 +108,7 @@ function chunkText(text: string) {
   const chunks: string[] = []
   let buffer = ''
 
+  /** flush。 */
   function flush() {
     const value = buffer.trim()
     if (value) {
@@ -118,6 +147,9 @@ function chunkText(text: string) {
   return chunks
 }
 
+/** 处理章节 向量 Text。
+ * @param chapter - 章节
+ */
 function chapterEmbeddingText(chapter: Chapter) {
   return [chapter.title, chapter.summary, chapter.content]
     .map(part => part.trim())
@@ -125,6 +157,9 @@ function chapterEmbeddingText(chapter: Chapter) {
     .join('\n\n')
 }
 
+/** 处理章节 Recall 查询 Text。
+ * @param chapter - 章节
+ */
 function chapterRecallQueryText(chapter: Chapter) {
   return [chapter.title, chapter.summary, chapter.content.slice(0, 2000)]
     .map(part => part.trim())
@@ -132,6 +167,9 @@ function chapterRecallQueryText(chapter: Chapter) {
     .join('\n\n')
 }
 
+/** 处理节点 向量 Text。
+ * @param node - 节点
+ */
 function nodeEmbeddingText(node: CanonNode) {
   const dataLines = Object.entries(node.data)
     .map(([key, value]) => {
@@ -147,6 +185,13 @@ function nodeEmbeddingText(node: CanonNode) {
     .join('\n\n')
 }
 
+/** 处理来源 Plan From Text。
+ * @param sourceType - 来源类型
+ * @param sourceId - 来源 ID
+ * @param projectId - 项目 ID
+ * @param title - 标题
+ * @param text - 文本
+ */
 function sourcePlanFromText(
   sourceType: EmbeddingSourceType,
   sourceId: string,
@@ -169,6 +214,9 @@ function sourcePlanFromText(
   }
 }
 
+/** 构建来源 Plan。
+ * @param ref - 引用
+ */
 async function buildSourcePlan(ref: SourceRef): Promise<SourcePlan | null> {
   if (ref.sourceType === 'chapter') {
     const chapter = await getChapterDetail(ref.sourceId)
@@ -196,6 +244,9 @@ async function buildSourcePlan(ref: SourceRef): Promise<SourcePlan | null> {
   )
 }
 
+/** 处理try Resolve 向量 配置。
+ * @param projectId - 项目 ID
+ */
 async function tryResolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfigResult> {
   try {
     return { config: await resolveEmbeddingConfig(projectId), reason: null }
@@ -207,6 +258,9 @@ async function tryResolveEmbeddingConfig(projectId: string): Promise<EmbeddingCo
   }
 }
 
+/** 解析向量 配置。
+ * @param projectId - 项目 ID
+ */
 async function resolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfig> {
   const binding = await getRoleBindingByProjectRole(projectId, EMBEDDING_ROLE)
   if (!binding) {
@@ -236,6 +290,9 @@ async function resolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfi
   return { provider, model, apiKey }
 }
 
+/** 处理向量 Endpoint。
+ * @param provider - 供应方
+ */
 function embeddingEndpoint(provider: Provider) {
   const baseUrl = provider.baseUrl.trim().replace(/\/+$/, '')
   if (provider.protocol === 'ollama') {
@@ -244,6 +301,10 @@ function embeddingEndpoint(provider: Provider) {
   return `${baseUrl}/embeddings`
 }
 
+/** 处理向量 Headers。
+ * @param provider - 供应方
+ * @param apiKey - API 键
+ */
 function embeddingHeaders(provider: Provider, apiKey: string | null) {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (provider.protocol === 'ollama') {
@@ -255,6 +316,10 @@ function embeddingHeaders(provider: Provider, apiKey: string | null) {
   return headers
 }
 
+/** 处理向量 错误信息 消息。
+ * @param text - 文本
+ * @param status - 状态
+ */
 function embeddingErrorMessage(text: string, status: number) {
   try {
     const payload = JSON.parse(text) as Record<string, unknown>
@@ -277,6 +342,10 @@ function embeddingErrorMessage(text: string, status: number) {
   return text.trim().slice(0, 300) || `HTTP ${status}`
 }
 
+/** 处理request 向量列表。
+ * @param config - 配置
+ * @param texts - texts
+ */
 async function requestEmbeddings(
   config: EmbeddingConfig,
   texts: string[]
@@ -284,6 +353,7 @@ async function requestEmbeddings(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), EMBEDDING_REQUEST_TIMEOUT)
   const modelId = resolveModelRef(config.model.id).modelId
+  /** 处理body。 */
   const body = (includeDimensions: boolean) => config.provider.protocol === 'ollama'
     ? {
         model: modelId,
@@ -296,6 +366,7 @@ async function requestEmbeddings(
       }
 
   try {
+    /** 处理request。 */
     const request = (includeDimensions: boolean) => fetch(embeddingEndpoint(config.provider), {
       method: 'POST',
       headers: embeddingHeaders(config.provider, config.apiKey),
@@ -377,6 +448,10 @@ async function requestEmbeddings(
   }
 }
 
+/** 创建向量列表。
+ * @param config - 配置
+ * @param texts - texts
+ */
 async function createEmbeddings(config: EmbeddingConfig, texts: string[]) {
   const embeddings: number[][] = []
   for (let start = 0; start < texts.length; start += EMBEDDING_BATCH_SIZE) {
@@ -386,10 +461,20 @@ async function createEmbeddings(config: EmbeddingConfig, texts: string[]) {
   return embeddings
 }
 
+/** 处理来源 键。
+ * @param sourceType - 来源类型
+ * @param sourceId - 来源 ID
+ */
 function sourceKey(sourceType: EmbeddingSourceType, sourceId: string) {
   return `${sourceType}:${sourceId}`
 }
 
+/** 刷新sources。
+ * @param projectId - 项目 ID
+ * @param refs - 引用列表
+ * @param config - 配置
+ * @param replaceProject - replace 项目
+ */
 async function refreshSources(
   projectId: string,
   refs: SourceRef[],
@@ -455,11 +540,19 @@ async function refreshSources(
   return records
 }
 
+/** 处理snippet。
+ * @param text - 文本
+ */
 function snippet(text: string) {
   const normalized = text.replace(/\s+/g, ' ').trim()
   return normalized.length > 240 ? `${normalized.slice(0, 240)}…` : normalized
 }
 
+/** 处理结果 Href。
+ * @param projectId - 项目 ID
+ * @param sourceType - 来源类型
+ * @param sourceId - 来源 ID
+ */
 async function resultHref(projectId: string, sourceType: EmbeddingSourceType, sourceId: string) {
   if (sourceType === 'chapter') {
     return `/projects/${projectId}/chapters/${sourceId}`
@@ -472,6 +565,13 @@ async function resultHref(projectId: string, sourceType: EmbeddingSourceType, so
     : `/projects/${projectId}/nodes`
 }
 
+/** 检索vector Records。
+ * @param projectId - 项目 ID
+ * @param config - 配置
+ * @param queryVector - 查询 Vector
+ * @param limit - 数量上限
+ * @param options - 选项
+ */
 async function searchVectorRecords(
   projectId: string,
   config: EmbeddingConfig,
@@ -510,6 +610,9 @@ async function searchVectorRecords(
     })))
 }
 
+/** 格式化索引 时间。
+ * @param value - 值
+ */
 function formatIndexTime(value: Date | null) {
   if (!value) {
     return null
@@ -527,6 +630,9 @@ function formatIndexTime(value: Date | null) {
   return `${Math.max(1, Math.round(elapsed / 86_400_000))} 天前`
 }
 
+/** 获取向量 索引 状态。
+ * @param projectId - 项目 ID
+ */
 export async function getEmbeddingIndexStatus(projectId: string): Promise<EmbeddingIndexStatus | null> {
   if (!(await projectExists(projectId))) {
     return null
@@ -558,6 +664,10 @@ export async function getEmbeddingIndexStatus(projectId: string): Promise<Embedd
   }
 }
 
+/** 刷新向量 来源。
+ * @param sourceType - 来源类型
+ * @param sourceId - 来源 ID
+ */
 export async function refreshEmbeddingSource(
   sourceType: EmbeddingSourceType,
   sourceId: string
@@ -572,6 +682,9 @@ export async function refreshEmbeddingSource(
   return { chunks: records.length }
 }
 
+/** 重建项目 向量列表。
+ * @param projectId - 项目 ID
+ */
 export async function rebuildProjectEmbeddings(projectId: string) {
   if (!(await projectExists(projectId))) {
     return null
@@ -587,6 +700,11 @@ export async function rebuildProjectEmbeddings(projectId: string) {
   return getEmbeddingIndexStatus(projectId)
 }
 
+/** 检索项目 向量列表。
+ * @param projectId - 项目 ID
+ * @param query - 查询
+ * @param limit - 数量上限
+ */
 export async function searchProjectEmbeddings(
   projectId: string,
   query: string,
@@ -621,6 +739,10 @@ export async function searchProjectEmbeddings(
   }
 }
 
+/** 处理recall 章节 上下文。
+ * @param chapterId - 章节 ID
+ * @param limit - 数量上限
+ */
 export async function recallChapterContext(
   chapterId: string,
   limit = 8
@@ -662,6 +784,10 @@ export async function recallChapterContext(
 
 const pendingRefreshes = new Map<string, ReturnType<typeof setTimeout>>()
 
+/** 安排来源 向量 Refresh。
+ * @param sourceType - 来源类型
+ * @param sourceId - 来源 ID
+ */
 export function scheduleSourceEmbeddingRefresh(
   sourceType: EmbeddingSourceType,
   sourceId: string

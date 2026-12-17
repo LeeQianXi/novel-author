@@ -1,23 +1,41 @@
+/** 汇总调度页面使用的小说统计信息。 */
 import type { SchedulingSharedData } from '../../app/types/scheduling'
 import type { ProjectGenre, ProjectStatus } from '../../app/types/studio'
 import { pool } from '../database/client'
 
+/** Shared 数据 Row的数据结构。 */
 interface SharedDataRow {
+  /** 项目ID。 */
   projectId: string
+  /** 标题。 */
   title: string
+  /** 题材。 */
   genre: string | null
+  /** 状态。 */
   status: string
+  /** 前情提要。 */
   premise: string | null
+  /** target字数。 */
   targetWords: number
+  /** 字数。 */
   wordCount: number
+  /** 章节数。 */
   chapterCount: number
+  /** 分卷数量。 */
   volumeCount: number
+  /** 节点数量。 */
   nodeCount: number
+  /** 节点类型数量。 */
   nodeTypeCount: number
+  /** 层级数量。 */
   levelCount: number
+  /** 校验规则数量。 */
   validationRuleCount: number
 }
 
+/** 获取调度 Shared 数据。
+ * @param projectId - 项目 ID
+ */
 export async function getSchedulingSharedData(
   projectId: string
 ): Promise<SchedulingSharedData | null> {

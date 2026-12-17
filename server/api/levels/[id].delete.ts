@@ -1,3 +1,4 @@
+/** 删除设定层级。 */
 import { readIdParam } from '../../utils/validation'
 import { deleteLevel } from '../../utils/repository/worksRepository.ts'
 

@@ -1,11 +1,18 @@
+<!-- 展示项目导航。 -->
 <script setup lang="ts">
 import { useNovelApprovalsQuery, useNovelNodeTypesQuery } from '~/composables/useStudioQueries'
 
+/** Nav Item的数据结构。 */
 interface NavItem {
+  /** 显示名称。 */
   label: string
+  /** 图标。 */
   icon: string
+  /** 目标位置。 */
   to: string
+  /** exact。 */
   exact?: boolean
+  /** 徽标。 */
   badge?: number
 }
 
@@ -53,6 +60,9 @@ const collabItems = computed<NavItem[]>(() => [
 const currentPath = computed(() => route.path.replace(/\/$/, '') || '/')
 const nodeRootPath = computed(() => `/projects/${props.projectId}/nodes`)
 
+/** 判断是否为活跃的。
+ * @param item - item
+ */
 function isActive(item: NavItem) {
   if (item.exact) {
     return currentPath.value === item.to
@@ -66,6 +76,9 @@ function isActive(item: NavItem) {
   return currentPath.value === item.to || currentPath.value.startsWith(`${item.to}/`)
 }
 
+/** 判断是否为节点 类型 活跃的。
+ * @param typeSlug - 类型 Slug
+ */
 function isNodeTypeActive(typeSlug: string) {
   return currentPath.value === `/projects/${props.projectId}/${typeSlug}`
 }

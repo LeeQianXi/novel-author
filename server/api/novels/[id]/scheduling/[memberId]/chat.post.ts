@@ -1,3 +1,4 @@
+/** 提交小说的调度的chat。 */
 import { safeValidateUIMessages, stepCountIs, streamText } from 'ai'
 import type { UIMessage } from 'ai'
 import { buildAgentContext } from '../../../../../utils/agentContext'
@@ -60,6 +61,7 @@ export default defineEventHandler(async (event) => {
   return result.toUIMessageStreamResponse({
     sendReasoning: true,
     originalMessages: context.uiMessages,
+    /** onEnd。 */
     async onEnd({ messages, outcome }) {
       await saveMemberInbox(novelId, memberId, messages)
       const usage = await Promise.resolve(result.totalUsage).catch(() => undefined)

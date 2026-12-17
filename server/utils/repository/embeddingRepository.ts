@@ -1,35 +1,61 @@
+/** 读写向量索引及相似度检索数据。 */
 import type { EmbeddingSourceType } from '~/types/studio.ts'
 import { pool } from '../../database/client.ts'
 
+/** Stored 向量 Record的数据结构。 */
 export interface StoredEmbeddingRecord {
+  /** 来源类型。 */
   sourceType: EmbeddingSourceType
+  /** 来源ID。 */
   sourceId: string
+  /** 标题。 */
   title: string
+  /** 分块索引。 */
   chunkIndex: number
+  /** 文本。 */
   text: string
+  /** 分块内容摘要。 */
   chunkHash: string
+  /** 来源摘要。 */
   sourceHash: string
+  /** 向量。 */
   vector: number[]
 }
 
+/** 向量 Write Record的类型定义。 */
 export type EmbeddingWriteRecord = StoredEmbeddingRecord
 
+/** 向量 索引 Stats的数据结构。 */
 export interface EmbeddingIndexStats {
+  /** 文本分块。 */
   chunks: number
+  /** 章节列表。 */
   chapters: number
+  /** 节点列表。 */
   nodes: number
+  /** 最后一个Indexed时间。 */
   lastIndexedAt: Date | null
 }
 
+/** Stored 向量 检索 结果的数据结构。 */
 export interface StoredEmbeddingSearchResult {
+  /** 来源类型。 */
   sourceType: EmbeddingSourceType
+  /** 来源ID。 */
   sourceId: string
+  /** 标题。 */
   title: string
+  /** 分块索引。 */
   chunkIndex: number
+  /** 文本。 */
   text: string
+  /** 匹配分数。 */
   score: number
 }
 
+/** 解析vector。
+ * @param value - 值
+ */
 function parseVector(value: unknown): number[] {
   if (Array.isArray(value)) {
     return value.map(Number).filter(Number.isFinite)
@@ -47,10 +73,16 @@ function parseVector(value: unknown): number[] {
   }
 }
 
+/** 处理vector Literal。
+ * @param vector - 向量
+ */
 function vectorLiteral(vector: number[]) {
   return `[${vector.join(',')}]`
 }
 
+/** 解析db ID。
+ * @param value - 值
+ */
 function parseDbId(value: string) {
   if (!/^\d+$/.test(value)) {
     return null
@@ -61,26 +93,47 @@ function parseDbId(value: string) {
     : null
 }
 
+/** Stored Row的数据结构。 */
 interface StoredRow {
+  /** 来源类型。 */
   sourceType: EmbeddingSourceType
+  /** 来源ID。 */
   sourceId: number
+  /** 标题。 */
   title: string
+  /** 分块索引。 */
   chunkIndex: number
+  /** 文本。 */
   text: string
+  /** 分块内容摘要。 */
   chunkHash: string
+  /** 来源摘要。 */
   sourceHash: string
+  /** 向量。 */
   embedding: string
 }
 
+/** 检索 Row的数据结构。 */
 interface SearchRow {
+  /** 来源类型。 */
   sourceType: EmbeddingSourceType
+  /** 来源ID。 */
   sourceId: number
+  /** 标题。 */
   title: string
+  /** 分块索引。 */
   chunkIndex: number
+  /** 文本。 */
   text: string
+  /** 匹配分数。 */
   score: number
 }
 
+/** 获取stored 向量列表。
+ * @param projectId - 项目 ID
+ * @param providerId - 供应方 ID
+ * @param modelId - 模型 ID
+ */
 export async function getStoredEmbeddings(
   projectId: string,
   providerId: string,
@@ -117,6 +170,11 @@ export async function getStoredEmbeddings(
   }))
 }
 
+/** 判断是否存在stored 向量列表。
+ * @param projectId - 项目 ID
+ * @param providerId - 供应方 ID
+ * @param modelId - 模型 ID
+ */
 export async function hasStoredEmbeddings(
   projectId: string,
   providerId: string,
@@ -140,17 +198,28 @@ export async function hasStoredEmbeddings(
   return result.rows[0]?.exists ?? false
 }
 
+/** 获取向量 索引 Stats。
+ * @param projectId - 项目 ID
+ * @param providerId - 供应方 ID
+ * @param modelId - 模型 ID
+ */
 export async function getEmbeddingIndexStats(
   projectId: string,
   providerId: string,
   modelId: string
 ): Promise<EmbeddingIndexStats> {
   const result = await pool.query<{
+    /** 章节列表。 */
     chapters: number
+    /** 节点列表。 */
     nodes: number
+    /** 章节文本分块。 */
     chapterChunks: number
+    /** 节点文本分块。 */
     nodeChunks: number
+    /** 章节最后一个Indexed时间。 */
     chapterLastIndexedAt: Date | null
+    /** 节点最后一个Indexed时间。 */
     nodeLastIndexedAt: Date | null
   }>(
     `select
@@ -193,6 +262,9 @@ export async function getEmbeddingIndexStats(
   }
 }
 
+/** 清除项目 向量列表。
+ * @param projectId - 项目 ID
+ */
 export async function clearProjectEmbeddings(projectId: string) {
   const client = await pool.connect()
   try {
@@ -218,6 +290,9 @@ export async function clearProjectEmbeddings(projectId: string) {
   }
 }
 
+/** 清除供应方 向量列表。
+ * @param providerId - 供应方 ID
+ */
 export async function clearProviderEmbeddings(providerId: string) {
   const client = await pool.connect()
   try {
@@ -233,13 +308,22 @@ export async function clearProviderEmbeddings(providerId: string) {
   }
 }
 
+/** 检索stored 向量列表。
+ * @param projectId - 项目 ID
+ * @param providerId - 供应方 ID
+ * @param modelId - 模型 ID
+ * @param queryVector - 查询 Vector
+ * @param options - 选项
+ */
 export async function searchStoredEmbeddings(
   projectId: string,
   providerId: string,
   modelId: string,
   queryVector: number[],
   options: {
+    /** 数量上限。 */
     limit: number
+    /** 章节ID 列表。 */
     chapterIds?: string[]
   }
 ): Promise<StoredEmbeddingSearchResult[]> {
@@ -310,13 +394,22 @@ export async function searchStoredEmbeddings(
   return results.sort((left, right) => right.score - left.score)
 }
 
+/** 替换stored 向量列表。
+ * @param projectId - 项目 ID
+ * @param providerId - 供应方 ID
+ * @param modelId - 模型 ID
+ * @param records - records
+ * @param options - 选项
+ */
 export async function replaceStoredEmbeddings(
   projectId: string,
   providerId: string,
   modelId: string,
   records: EmbeddingWriteRecord[],
   options: {
+    /** replace项目。 */
     replaceProject: boolean
+    /** 来源引用列表。 */
     sourceRefs: Array<{ sourceType: EmbeddingSourceType, sourceId: string }>
   }
 ) {

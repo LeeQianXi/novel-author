@@ -1,3 +1,4 @@
+<!-- 展示角色模型配置。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { RoleBinding } from '~/types/studio'
@@ -5,7 +6,9 @@ import { EMBEDDING_DIMENSIONS, EMBEDDING_ROLE } from '~/types/enums'
 import { ROLE_LABELS } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 绑定。 */
   binding: RoleBinding
+  /** 模型条目列表。 */
   modelItems: { label: string, value: string }[]
 }>()
 

@@ -1,3 +1,4 @@
+<!-- 提供应用默认布局。 -->
 <template>
   <div class="min-h-dvh bg-default">
     <AppHeader />

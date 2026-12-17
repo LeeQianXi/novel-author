@@ -1,3 +1,4 @@
+/** 保存章节的关联关系。 */
 import { chapterRelationsSchema, readIdParam } from '../../../utils/validation'
 import { updateChapterRelations } from '../../../utils/repository/worksRepository.ts'
 

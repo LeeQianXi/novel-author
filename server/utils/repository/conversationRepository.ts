@@ -1,6 +1,10 @@
+/** 按任务或成员保存和读取对话。 */
 import type { UIMessage } from 'ai'
 import { pool } from '../../database/client.ts'
 
+/** 获取conversation 消息列表。
+ * @param taskId - 任务 ID
+ */
 export async function getConversationMessages(taskId: string): Promise<UIMessage[]> {
   const result = await pool.query<{ messages: UIMessage[] }>(
     `select messages
@@ -12,6 +16,10 @@ export async function getConversationMessages(taskId: string): Promise<UIMessage
   return result.rows[0]?.messages ?? []
 }
 
+/** 保存conversation 消息列表。
+ * @param taskId - 任务 ID
+ * @param messages - 消息列表
+ */
 export async function saveConversationMessages(
   taskId: string,
   messages: UIMessage[]
@@ -28,6 +36,10 @@ export async function saveConversationMessages(
   return Boolean(result.rowCount)
 }
 
+/** 获取成员 Inbox。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ */
 export async function getMemberInbox(projectId: string, memberId: string): Promise<UIMessage[]> {
   const result = await pool.query<{ messages: UIMessage[] }>(
     `select c.messages from conversation c join novel n on n.id = c.novel_id
@@ -37,6 +49,11 @@ export async function getMemberInbox(projectId: string, memberId: string): Promi
   return result.rows[0]?.messages ?? []
 }
 
+/** 保存成员 Inbox。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ * @param messages - 消息列表
+ */
 export async function saveMemberInbox(projectId: string, memberId: string, messages: UIMessage[]) {
   await pool.query(
     `insert into conversation (novel_id, member_id, messages)

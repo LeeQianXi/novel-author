@@ -1,3 +1,4 @@
+/** 读取章节的前文章节候选。 */
 import { readIdParam } from '../../../utils/validation'
 import { getPreviousChapterCandidates } from '../../../utils/repository/worksRepository.ts'
 

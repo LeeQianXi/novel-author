@@ -1,3 +1,4 @@
+/** 读取小说的向量索引。 */
 import { getEmbeddingIndexStatus } from '../../../utils/embeddingService'
 import { readIdParam } from '../../../utils/validation'
 

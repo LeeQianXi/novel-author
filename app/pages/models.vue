@@ -1,3 +1,4 @@
+<!-- 管理模型供应方和角色模型配置。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import type { ModelInfo, Provider } from '~/types/studio'
@@ -45,6 +46,9 @@ const embeddingModelItems = computed(() => models.value
     label: model.name,
     value: model.id
   })))
+/** 处理绑定 模型 条目列表。
+ * @param binding - 绑定
+ */
 function bindingModelItems(binding: { role: string }) {
   return binding.role === EMBEDDING_ROLE ? embeddingModelItems.value : chatModelItems.value
 }
@@ -69,6 +73,9 @@ const modelTestModels = computed(() => models.value.filter(model => (
   model.providerId === modelTestProviderId.value && !model.caps.includes('Embedding')
 )))
 
+/** 打开模型 Test。
+ * @param model - 模型
+ */
 function openModelTest(model: ModelInfo) {
   if (model.caps.includes('Embedding')) {
     return
@@ -86,32 +93,51 @@ const { mutateAsync: updateBindingMutation } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.roleBindings() })
 })
 
+/** 更新绑定。
+ * @param id - ID
+ * @param patch - 更新内容
+ */
 async function updateBinding(id: string, patch: { primary?: string, backup?: string }) {
   await updateBindingMutation({ id, patch })
 }
 
+/** 打开create 供应方。 */
 function openCreateProvider() {
   editingProvider.value = null
   providerFormOpen.value = true
 }
 
+/** 打开edit 供应方。
+ * @param provider - 供应方
+ */
 function openEditProvider(provider: Provider) {
   editingProvider.value = provider
   providerFormOpen.value = true
 }
 
+/** 打开remove 供应方。
+ * @param provider - 供应方
+ */
 function openRemoveProvider(provider: Provider) {
   removingProvider.value = provider
   removeProviderOpen.value = true
 }
 
+/** 供应方 Check 结果的数据结构。 */
 interface ProviderCheckResult {
+  /** 是否成功。 */
   ok: boolean
+  /** 消息。 */
   message?: string
+  /** 耗时（毫秒）。 */
   latencyMs?: number
+  /** 模型数量。 */
   modelCount?: number
 }
 
+/** 处理test 供应方。
+ * @param provider - 供应方
+ */
 async function testProvider(provider: Provider) {
   testingProviderId.value = provider.id
   try {
@@ -147,6 +173,9 @@ async function testProvider(provider: Provider) {
   }
 }
 
+/** 同步供应方。
+ * @param provider - 供应方
+ */
 async function syncProvider(provider: Provider) {
   syncingProviderId.value = provider.id
   try {
@@ -181,6 +210,7 @@ async function syncProvider(provider: Provider) {
   }
 }
 
+/** 移除供应方。 */
 async function removeProvider() {
   if (!removingProvider.value) {
     return

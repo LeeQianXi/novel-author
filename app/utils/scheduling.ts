@@ -1,9 +1,11 @@
+/** 定义调度成员的数据类型或展示映射。 */
 import type { SemanticColor } from '~/types/studio'
 import type {
   SchedulingInterventionAction,
   SchedulingMemberStatus
 } from '~/types/scheduling'
 
+/** 调度 成员 状态 元数据。 */
 export const SCHEDULING_MEMBER_STATUS_META: Record<
   SchedulingMemberStatus,
   { label: string, color: SemanticColor }
@@ -15,6 +17,7 @@ export const SCHEDULING_MEMBER_STATUS_META: Record<
   error: { label: '异常', color: 'error' }
 }
 
+/** 调度 INTERVENTION 名称映射。 */
 export const SCHEDULING_INTERVENTION_LABELS: Record<
   SchedulingInterventionAction,
   string

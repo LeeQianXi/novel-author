@@ -1,3 +1,4 @@
+<!-- 选择语义颜色。 -->
 <script setup lang="ts">
 // `--ui-primary` resolves to the 500 shade in light and the 400 shade in dark,
 // so each swatch carries both and shows the colour it would actually apply.

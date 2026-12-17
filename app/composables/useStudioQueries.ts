@@ -1,3 +1,4 @@
+/** 封装工作台各页面的服务端数据查询。 */
 import type { MaybeRefOrGetter } from 'vue'
 import { computed, toValue } from 'vue'
 import type {
@@ -33,10 +34,18 @@ import { queryKeys } from '~/utils/queryKeys'
 
 const NOVEL_STALE_TIME = 5 * 60 * 1000
 
+/** 订阅项目 ID。
+ * @param projectId - 项目 ID
+ */
 function useProjectId(projectId: MaybeRefOrGetter<string>) {
   return computed(() => toValue(projectId))
 }
 
+/** 订阅项目 List 查询。
+ * @param projectId - 项目 ID
+ * @param key - 键
+ * @param url - 地址
+ */
 function useProjectListQuery<T>(
   projectId: MaybeRefOrGetter<string>,
   key: (id: string) => string[],
@@ -52,6 +61,7 @@ function useProjectListQuery<T>(
   })
 }
 
+/** 订阅小说列表 查询。 */
 export function useNovelsQuery() {
   const novelStore = useNovelMetadataStore()
   return useQuery({
@@ -67,6 +77,9 @@ export function useNovelsQuery() {
   })
 }
 
+/** 订阅小说 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelQuery(projectId: MaybeRefOrGetter<string>) {
   const novelStore = useNovelMetadataStore()
   const id = useProjectId(projectId)
@@ -84,6 +97,7 @@ export function useNovelQuery(projectId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** 订阅dashboard 查询。 */
 export function useDashboardQuery() {
   const novelStore = useNovelMetadataStore()
   return useQuery({
@@ -106,10 +120,16 @@ export function useDashboardQuery() {
   })
 }
 
+/** 订阅小说 章节列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelChaptersQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Chapter>(projectId, queryKeys.chapters, id => `/api/novels/${id}/chapters`)
 }
 
+/** 订阅小说 章节 Stats 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelChapterStatsQuery(projectId: MaybeRefOrGetter<string>) {
   const id = useProjectId(projectId)
   return useQuery({
@@ -121,6 +141,9 @@ export function useNovelChapterStatsQuery(projectId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** 订阅小说 Continue 章节 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelContinueChapterQuery(projectId: MaybeRefOrGetter<string>) {
   const id = useProjectId(projectId)
   return useQuery({
@@ -132,6 +155,9 @@ export function useNovelContinueChapterQuery(projectId: MaybeRefOrGetter<string>
   })
 }
 
+/** 订阅小说 校验 规则列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelValidationRulesQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<ValidationRule>(
     projectId,
@@ -140,6 +166,9 @@ export function useNovelValidationRulesQuery(projectId: MaybeRefOrGetter<string>
   )
 }
 
+/** 订阅章节 查询。
+ * @param chapterId - 章节 ID
+ */
 export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
@@ -149,6 +178,9 @@ export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** 订阅章节 关系集合 查询。
+ * @param chapterId - 章节 ID
+ */
 export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
@@ -165,6 +197,9 @@ export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** 订阅章节 前文 Candidates 查询。
+ * @param chapterId - 章节 ID
+ */
 export function useChapterPreviousCandidatesQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
@@ -176,26 +211,44 @@ export function useChapterPreviousCandidatesQuery(chapterId: MaybeRefOrGetter<st
   })
 }
 
+/** 订阅小说 节点列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelNodesQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<CanonNode>(projectId, queryKeys.nodes, id => `/api/novels/${id}/nodes`)
 }
 
+/** 订阅小说 节点 类型列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelNodeTypesQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<NodeType>(projectId, queryKeys.nodeTypes, id => `/api/novels/${id}/node-types`)
 }
 
+/** 订阅小说 层级列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelLevelsQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Level>(projectId, queryKeys.levels, id => `/api/novels/${id}/levels`)
 }
 
+/** 订阅小说 审批列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelApprovalsQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Approval>(projectId, queryKeys.approvals, id => `/api/novels/${id}/approvals`)
 }
 
+/** 订阅小说 任务列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelTasksQuery(projectId: MaybeRefOrGetter<string>) {
   return useProjectListQuery<Task>(projectId, queryKeys.tasks, id => `/api/novels/${id}/tasks`)
 }
 
+/** 订阅小说 工单列表 查询。
+ * @param projectId - 项目 ID
+ */
 export function useNovelGoalsQuery(projectId: MaybeRefOrGetter<string>) {
   const id = useProjectId(projectId)
   return useQuery({
@@ -216,6 +269,9 @@ const EMPTY_SCHEDULING_GRAPH: SchedulingGraph = {
   mode: 'database'
 }
 
+/** 订阅调度 查询。
+ * @param projectId - 项目 ID
+ */
 export function useSchedulingQuery(projectId: MaybeRefOrGetter<string>) {
   const id = useProjectId(projectId)
   return useQuery({
@@ -227,6 +283,10 @@ export function useSchedulingQuery(projectId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** 订阅调度 成员 查询。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ */
 export function useSchedulingMemberQuery(
   projectId: MaybeRefOrGetter<string>,
   memberId: MaybeRefOrGetter<string>
@@ -251,6 +311,10 @@ const EMPTY_SCHEDULING_CONVERSATION: SchedulingConversation = {
   messages: []
 }
 
+/** 订阅调度 Conversation 查询。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ */
 export function useSchedulingConversationQuery(
   projectId: MaybeRefOrGetter<string>,
   memberId: MaybeRefOrGetter<string>
@@ -284,6 +348,9 @@ const EMPTY_SCHEDULING_SHARED: SchedulingSharedData = {
   validationRuleCount: 0
 }
 
+/** 订阅调度 Shared 查询。
+ * @param projectId - 项目 ID
+ */
 export function useSchedulingSharedQuery(projectId: MaybeRefOrGetter<string>) {
   const id = useProjectId(projectId)
   return useQuery({
@@ -295,6 +362,7 @@ export function useSchedulingSharedQuery(projectId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** 订阅供应方列表 查询。 */
 export function useProvidersQuery() {
   return useQuery({
     key: queryKeys.providers,
@@ -304,6 +372,7 @@ export function useProvidersQuery() {
   })
 }
 
+/** 订阅模型列表 查询。 */
 export function useModelsQuery() {
   return useQuery({
     key: queryKeys.models,
@@ -313,6 +382,7 @@ export function useModelsQuery() {
   })
 }
 
+/** 订阅角色 绑定列表 查询。 */
 export function useRoleBindingsQuery() {
   return useQuery({
     key: queryKeys.roleBindings,
@@ -322,6 +392,7 @@ export function useRoleBindingsQuery() {
   })
 }
 
+/** 订阅call Logs 查询。 */
 export function useCallLogsQuery() {
   return useQuery({
     key: queryKeys.callLogs,
@@ -344,6 +415,9 @@ const EMPTY_EMBEDDING_STATUS: EmbeddingIndexStatus = {
   lastIndexedAt: null
 }
 
+/** 订阅向量 状态 查询。
+ * @param projectId - 项目 ID
+ */
 export function useEmbeddingStatusQuery(projectId: MaybeRefOrGetter<string>) {
   const id = useProjectId(projectId)
   return useQuery({

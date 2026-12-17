@@ -1,11 +1,15 @@
+<!-- 编辑和提交工单。 -->
 <script setup lang="ts">
 import { z } from 'zod'
 import type { Chapter, Goal } from '~/types/studio'
 import { queryKeys } from '~/utils/queryKeys'
 
 const props = defineProps<{
+  /** 项目ID。 */
   projectId: string
+  /** 工单。 */
   goal?: Goal | null
+  /** 章节列表。 */
   chapters: Chapter[]
 }>()
 
@@ -34,12 +38,16 @@ const chapterOptions = computed(() => [
   }))
 ])
 
+/** resetForm。 */
 function resetForm() {
   goalForm.title = ''
   goalForm.description = ''
   goalForm.chapterId = ''
 }
 
+/** 加载form。
+ * @param goal - 工单
+ */
 function loadForm(goal: Goal) {
   goalForm.title = goal.title
   goalForm.description = goal.description
@@ -57,9 +65,13 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
+/** 工单 Payload的数据结构。 */
 interface GoalPayload {
+  /** 标题。 */
   title: string
+  /** 描述。 */
   description: string
+  /** 章节ID。 */
   chapterId: number | null
 }
 
@@ -70,6 +82,7 @@ const { mutateAsync: saveGoalMutation, isLoading: saving } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(props.projectId) })
 })
 
+/** 保存工单。 */
 async function saveGoal() {
   const payload: GoalPayload = {
     title: goalForm.title.trim(),

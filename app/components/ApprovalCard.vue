@@ -1,3 +1,4 @@
+<!-- 展示审批内容并接收审批决定。 -->
 <script setup lang="ts">
 import type { Approval, ApprovalDecision } from '~/types/studio'
 import { APPROVAL_KIND_META, APPROVAL_RISK_META } from '~/utils/studio'

@@ -1,3 +1,4 @@
+<!-- 配置应用入口和全局界面。 -->
 <script setup lang="ts">
 import { zh_cn } from '@nuxt/ui/locale'
 

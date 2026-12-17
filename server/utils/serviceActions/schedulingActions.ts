@@ -1,3 +1,4 @@
+/** 注册角色池调度、派发及汇报动作。 */
 import { z } from 'zod'
 import { pushSchedulingNotice, softInterruptSchedulingMember } from '../repository/schedulingRepository.ts'
 import { getGoal } from '../repository/goalRepository.ts'
@@ -19,6 +20,7 @@ const REPORT_ROLES = [
   'worldbuilding_manager'
 ] as const
 
+/** 注册调度 Actions。 */
 export function registerSchedulingActions() {
   actionService.register({
     name: 'list_agent_roles',
@@ -26,6 +28,7 @@ export function registerSchedulingActions() {
     description: '列出可接收任务的角色池。',
     inputSchema: z.strictObject({}),
     allowedRoles: ['lead_editor'],
+    /** 校验动作权限与参数并执行动作。 */
     execute() {
       return { roles: SCHEDULING_MEMBER_ROLES.filter(role => role !== 'lead_editor') }
     }
@@ -41,6 +44,10 @@ export function registerSchedulingActions() {
       brief: z.string().trim().min(1).max(10000).describe('任务范围、所需输入与验收条件')
     }),
     allowedRoles: ['lead_editor'],
+    /** 将当前工单拆分出的任务放入指定角色池的队列，返回任务 ID。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       const binding = await getRoleBindingByProjectRole(context.novelId, input.role)
       if (!binding) throw new Error('角色模型未配置')
@@ -70,6 +77,10 @@ export function registerSchedulingActions() {
       report: z.string().trim().min(1).max(2000).describe('汇报内容')
     }),
     allowedRoles: REPORT_ROLES,
+    /** 将当前任务的进展或需处理的问题汇报给 Leader。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       const task = context.taskId ? await findProjectTask(context.novelId, context.taskId) : null
       if (!task || task.role !== context.role) {
@@ -94,6 +105,10 @@ export function registerSchedulingActions() {
       taskId: z.string().min(1).describe('当前工单中的任务 ID')
     }),
     allowedRoles: ['lead_editor'],
+    /** 向当前工单中指定任务的执行者发送收尾通知。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       const task = await findProjectTask(context.novelId, input.taskId)
       if (!task || task.goalId !== context.goalId || task.status !== 'running' || task.role === 'lead_editor') {

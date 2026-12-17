@@ -1,3 +1,4 @@
+/** 更新设定节点。 */
 import { scheduleSourceEmbeddingRefresh } from '../../utils/embeddingService'
 import { nodeUpdateSchema, readIdParam } from '../../utils/validation'
 import { updateNode } from '../../utils/repository/worksRepository.ts'

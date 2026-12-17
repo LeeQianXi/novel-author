@@ -1,16 +1,24 @@
+<!-- 展示节点类型。 -->
 <script setup lang="ts">
 import type { NodeType } from '~/types/studio'
 
 const props = defineProps<{
+  /** 类型。 */
   type: NodeType
+  /** 节点数量。 */
   nodeCount: number
+  /** canMoveUp。 */
   canMoveUp?: boolean
+  /** canMoveDown。 */
   canMoveDown?: boolean
+  /** 移动状态。 */
   moving?: boolean
 }>()
 
 const emit = defineEmits<{
+  /** 编辑操作。 */
   edit: [type: NodeType]
+  /** 移动操作。 */
   move: [direction: 'up' | 'down']
 }>()
 </script>

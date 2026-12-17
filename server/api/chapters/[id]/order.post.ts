@@ -1,3 +1,4 @@
+/** 提交章节的顺序。 */
 import { chapterOrderSchema, readIdParam } from '../../../utils/validation'
 import { moveChapterOrder } from '../../../utils/repository/worksRepository.ts'
 

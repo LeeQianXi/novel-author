@@ -1,3 +1,4 @@
+<!-- 管理分卷和章节列表。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -54,6 +55,7 @@ const { mutateAsync: createChapterMutation, isLoading: creating } = useMutation(
     method: 'POST',
     body: input
   }),
+  /** on是否成功。 */
   async onSuccess() {
     await refreshChapterData()
   }
@@ -64,6 +66,7 @@ const { mutateAsync: moveChapterMutation, isLoading: moving } = useMutation({
     method: 'POST',
     body: { targetVolumeId: input.targetVolumeId }
   }),
+  /** on是否成功。 */
   async onSuccess() {
     await refreshChapterData()
   }
@@ -71,6 +74,7 @@ const { mutateAsync: moveChapterMutation, isLoading: moving } = useMutation({
 
 const { mutateAsync: deleteChapterMutation, isLoading: deleting } = useMutation({
   mutation: (id: string) => $fetch(`/api/chapters/${id}`, { method: 'DELETE' }),
+  /** on是否成功。 */
   async onSuccess() {
     await refreshChapterData()
   }
@@ -104,6 +108,9 @@ const moveTargetItems = computed(() => {
     .filter(item => item.value !== currentVolumeId)
 })
 
+/** 处理章节 Percent。
+ * @param count - 数量
+ */
 function chapterPercent(count: number) {
   if (!stats.value.total) {
     return 0
@@ -111,10 +118,12 @@ function chapterPercent(count: number) {
   return Math.round(count / stats.value.total * 100)
 }
 
+/** handleLayoutChange。 */
 function handleLayoutChange() {
   layoutVersion.value += 1
 }
 
+/** 刷新章节 数据。 */
 async function refreshChapterData() {
   await Promise.all([
     queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) }),
@@ -125,6 +134,7 @@ async function refreshChapterData() {
   ])
 }
 
+/** 打开create。 */
 function openCreate() {
   if (isBusy.value) {
     return
@@ -135,6 +145,9 @@ function openCreate() {
   createOpen.value = true
 }
 
+/** 打开move。
+ * @param chapter - 章节
+ */
 function openMove(chapter: ChapterSummary) {
   if (isBusy.value || (project.value?.volumes.length ?? 0) < 2) {
     return
@@ -144,6 +157,9 @@ function openMove(chapter: ChapterSummary) {
   moveOpen.value = true
 }
 
+/** 打开delete。
+ * @param chapter - 章节
+ */
 function openDelete(chapter: ChapterSummary) {
   if (isBusy.value) {
     return
@@ -152,6 +168,7 @@ function openDelete(chapter: ChapterSummary) {
   deleteOpen.value = true
 }
 
+/** 创建章节。 */
 async function createChapter() {
   try {
     const chapter = await createChapterMutation({
@@ -169,6 +186,7 @@ async function createChapter() {
   }
 }
 
+/** 移动章节。 */
 async function moveChapter() {
   const chapter = movingChapter.value
   if (!chapter) {
@@ -194,6 +212,7 @@ async function moveChapter() {
   }
 }
 
+/** 删除章节。 */
 async function deleteChapter() {
   const chapter = deletingChapter.value
   if (!chapter) {

@@ -1,3 +1,4 @@
+/** 定义数据库表、索引及约束。 */
 import { sql } from 'drizzle-orm'
 import type { UIMessage } from 'ai'
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar, vector } from 'drizzle-orm/pg-core'
@@ -5,6 +6,7 @@ import type { NodeField } from '../../app/types/studio'
 import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
 import type { NodeTypeField } from './validation'
 
+/** 小说。 */
 export const novel = pgTable('novel', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   externalId: varchar('external_id', { length: 64 }).notNull(),
@@ -33,9 +35,12 @@ export const novel = pgTable('novel', {
   check('novel_chapter_count_nonnegative', sql`${table.chapterCount} >= 0`)
 ])
 
+/** 小说的类型定义。 */
 export type Novel = typeof novel.$inferSelect
+/** New 小说的类型定义。 */
 export type NewNovel = typeof novel.$inferInsert
 
+/** 供应方。 */
 export const provider = pgTable('provider', {
   id: varchar('id', { length: 64 }).primaryKey(),
   name: varchar('name', { length: 200 }).notNull(),
@@ -53,10 +58,12 @@ export const provider = pgTable('provider', {
   check('provider_status_valid', sql`${table.status} in ('connected', 'configured', 'unconfigured')`)
 ])
 
+/** 供应方的类型定义。 */
 export type Provider = typeof provider.$inferSelect
+/** New 供应方的类型定义。 */
 export type NewProvider = typeof provider.$inferInsert
 
-// API Key 由应用层使用 AES-256-GCM 加密；主密钥来自环境变量 PROVIDER_ENCRYPTION_KEY。
+/** API Key 由应用层使用 AES-256-GCM 加密；主密钥来自环境变量 PROVIDER_ENCRYPTION_KEY。 */
 export const providerCredential = pgTable('provider_credential', {
   providerId: varchar('provider_id', { length: 64 }).primaryKey().references(() => provider.id, { onDelete: 'cascade' }),
   apiKeyCiphertext: text('api_key_ciphertext').notNull(),
@@ -68,9 +75,12 @@ export const providerCredential = pgTable('provider_credential', {
   check('provider_credential_key_version_positive', sql`${table.keyVersion} >= 1`)
 ])
 
+/** 供应方 凭据的类型定义。 */
 export type ProviderCredential = typeof providerCredential.$inferSelect
+/** New 供应方 凭据的类型定义。 */
 export type NewProviderCredential = typeof providerCredential.$inferInsert
 
+/** 供应方 模型。 */
 export const providerModel = pgTable('provider_model', {
   providerId: varchar('provider_id', { length: 64 }).notNull().references(() => provider.id, { onDelete: 'cascade' }),
   modelId: varchar('model_id', { length: 200 }).notNull(),
@@ -87,9 +97,12 @@ export const providerModel = pgTable('provider_model', {
   check('provider_model_name_not_blank', sql`btrim(${table.name}) <> ''`)
 ])
 
+/** 供应方 模型的类型定义。 */
 export type ProviderModel = typeof providerModel.$inferSelect
+/** New 供应方 模型的类型定义。 */
 export type NewProviderModel = typeof providerModel.$inferInsert
 
+/** 角色绑定。 */
 export const roleBinding = pgTable('role_binding', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -121,9 +134,12 @@ export const roleBinding = pgTable('role_binding', {
   )
 ])
 
+/** 角色 绑定的类型定义。 */
 export type RoleBinding = typeof roleBinding.$inferSelect
+/** New 角色 绑定的类型定义。 */
 export type NewRoleBinding = typeof roleBinding.$inferInsert
 
+/** 分卷。 */
 export const volume = pgTable('volume', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -143,9 +159,12 @@ export const volume = pgTable('volume', {
   check('volume_sort_order_nonnegative', sql`${table.sortOrder} >= 0`)
 ])
 
+/** 分卷的类型定义。 */
 export type Volume = typeof volume.$inferSelect
+/** New 分卷的类型定义。 */
 export type NewVolume = typeof volume.$inferInsert
 
+/** 章节。 */
 export const chapter = pgTable('chapter', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -165,9 +184,12 @@ export const chapter = pgTable('chapter', {
   check('chapter_word_count_nonnegative', sql`${table.wordCount} >= 0`)
 ])
 
+/** 章节的类型定义。 */
 export type Chapter = typeof chapter.$inferSelect
+/** New 章节的类型定义。 */
 export type NewChapter = typeof chapter.$inferInsert
 
+/** 章节 分卷。 */
 export const chapterVolume = pgTable('chapter_volume', {
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   chapterId: integer('chapter_id').notNull(),
@@ -192,9 +214,12 @@ export const chapterVolume = pgTable('chapter_volume', {
   check('chapter_volume_sort_order_nonnegative', sql`${table.sortOrder} >= 0`)
 ])
 
+/** 章节 分卷的类型定义。 */
 export type ChapterVolume = typeof chapterVolume.$inferSelect
+/** New 章节 分卷的类型定义。 */
 export type NewChapterVolume = typeof chapterVolume.$inferInsert
 
+/** 层级。 */
 export const level = pgTable('level', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -209,9 +234,12 @@ export const level = pgTable('level', {
   check('level_name_not_blank', sql`btrim(${table.name}) <> ''`)
 ])
 
+/** 层级的类型定义。 */
 export type Level = typeof level.$inferSelect
+/** New 层级的类型定义。 */
 export type NewLevel = typeof level.$inferInsert
 
+/** 节点类型。 */
 export const nodeType = pgTable('node_type', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -236,9 +264,12 @@ export const nodeType = pgTable('node_type', {
   check('node_type_sort_order_nonnegative', sql`${table.sortOrder} >= 0`)
 ])
 
+/** 节点 类型的类型定义。 */
 export type NodeType = typeof nodeType.$inferSelect
+/** New 节点 类型的类型定义。 */
 export type NewNodeType = typeof nodeType.$inferInsert
 
+/** 节点。 */
 export const node = pgTable('node', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -269,11 +300,13 @@ export const node = pgTable('node', {
   check('node_name_not_blank', sql`btrim(${table.name}) <> ''`)
 ])
 
+/** 节点的类型定义。 */
 export type Node = typeof node.$inferSelect
+/** New 节点的类型定义。 */
 export type NewNode = typeof node.$inferInsert
 
 // 使用 PostgreSQL 的 vector 扩展（pgvector）；迁移 0003 已创建表与索引。
-// 向量表是显式物化索引缓存；novel_id 是高频率过滤键，并用复合外键保证来源同小说。
+/** 向量表是显式物化索引缓存；novel_id 是高频率过滤键，并用复合外键保证来源同小说。 */
 export const chapterEmbedding = pgTable('chapter_embedding', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -306,9 +339,12 @@ export const chapterEmbedding = pgTable('chapter_embedding', {
   check('chapter_embedding_chunk_index_nonnegative', sql`${table.chunkIndex} >= 0`)
 ])
 
+/** 章节 向量的类型定义。 */
 export type ChapterEmbedding = typeof chapterEmbedding.$inferSelect
+/** New 章节 向量的类型定义。 */
 export type NewChapterEmbedding = typeof chapterEmbedding.$inferInsert
 
+/** 节点 向量。 */
 export const nodeEmbedding = pgTable('node_embedding', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -341,9 +377,12 @@ export const nodeEmbedding = pgTable('node_embedding', {
   check('node_embedding_chunk_index_nonnegative', sql`${table.chunkIndex} >= 0`)
 ])
 
+/** 节点 向量的类型定义。 */
 export type NodeEmbedding = typeof nodeEmbedding.$inferSelect
+/** New 节点 向量的类型定义。 */
 export type NewNodeEmbedding = typeof nodeEmbedding.$inferInsert
 
+/** 章节 节点 关系。 */
 export const chapterNodeRelation = pgTable('chapter_node_relation', {
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   chapterId: integer('chapter_id').notNull(),
@@ -366,10 +405,12 @@ export const chapterNodeRelation = pgTable('chapter_node_relation', {
   }).onDelete('cascade')
 ])
 
+/** 章节 节点 关系的类型定义。 */
 export type ChapterNodeRelation = typeof chapterNodeRelation.$inferSelect
+/** New 章节 节点 关系的类型定义。 */
 export type NewChapterNodeRelation = typeof chapterNodeRelation.$inferInsert
 
-// 只保存手动选择的前文章节；紧邻上一章按阅读顺序派生，不写入该表。
+/** 只保存手动选择的前文章节；紧邻上一章按阅读顺序派生，不写入该表。 */
 export const chapterPrevious = pgTable('chapter_previous', {
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   chapterId: integer('chapter_id').notNull(),
@@ -391,9 +432,12 @@ export const chapterPrevious = pgTable('chapter_previous', {
   check('chapter_previous_not_self', sql`${table.chapterId} <> ${table.previousChapterId}`)
 ])
 
+/** 章节 前文的类型定义。 */
 export type ChapterPrevious = typeof chapterPrevious.$inferSelect
+/** New 章节 前文的类型定义。 */
 export type NewChapterPrevious = typeof chapterPrevious.$inferInsert
 
+/** 校验 规则。 */
 export const validationRule = pgTable('validation_rule', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -412,9 +456,12 @@ export const validationRule = pgTable('validation_rule', {
   check('validation_rule_severity_valid', sql`${table.severity} in ('blocker', 'warning', 'suggestion')`)
 ])
 
+/** 校验 规则的类型定义。 */
 export type ValidationRule = typeof validationRule.$inferSelect
+/** New 校验 规则的类型定义。 */
 export type NewValidationRule = typeof validationRule.$inferInsert
 
+/** 章节 规则 关系。 */
 export const chapterRuleRelation = pgTable('chapter_rule_relation', {
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   chapterId: integer('chapter_id').notNull(),
@@ -436,10 +483,12 @@ export const chapterRuleRelation = pgTable('chapter_rule_relation', {
   }).onDelete('cascade')
 ])
 
+/** 章节 规则 关系的类型定义。 */
 export type ChapterRuleRelation = typeof chapterRuleRelation.$inferSelect
+/** New 章节 规则 关系的类型定义。 */
 export type NewChapterRuleRelation = typeof chapterRuleRelation.$inferInsert
 
-// 目标由用户写入；成员通过 read_current_goal action 读取 Leader 当前选择的目标。
+/** 目标由用户写入；成员通过 read_current_goal action 读取 Leader 当前选择的目标。 */
 export const goal = pgTable('goal', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -456,10 +505,12 @@ export const goal = pgTable('goal', {
   check('goal_description_not_blank', sql`btrim(${table.description}) <> ''`)
 ])
 
+/** 工单的类型定义。 */
 export type Goal = typeof goal.$inferSelect
+/** New 工单的类型定义。 */
 export type NewGoal = typeof goal.$inferInsert
 
-// Leader 私有当前目标：同一部小说的每个 Leader 成员保留一条当前 goal 绑定。
+/** Leader 私有当前目标：同一部小说的每个 Leader 成员保留一条当前 goal 绑定。 */
 export const leaderGoal = pgTable('leader_goal', {
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   memberId: varchar('member_id', { length: 64 }).notNull(),
@@ -477,10 +528,12 @@ export const leaderGoal = pgTable('leader_goal', {
   check('leader_goal_member_id_not_blank', sql`btrim(${table.memberId}) <> ''`)
 ])
 
+/** Leader 工单的类型定义。 */
 export type LeaderGoal = typeof leaderGoal.$inferSelect
+/** New Leader 工单的类型定义。 */
 export type NewLeaderGoal = typeof leaderGoal.$inferInsert
 
-// 工作流、审批与调用日志表；运行时任务写入数据库。
+/** 工作流、审批与调用日志表；运行时任务写入数据库。 */
 export const task = pgTable('task', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -521,10 +574,12 @@ export const task = pgTable('task', {
   check('task_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`)
 ])
 
+/** 任务的类型定义。 */
 export type Task = typeof task.$inferSelect
+/** New 任务的类型定义。 */
 export type NewTask = typeof task.$inferInsert
 
-// 每个任务对应一条成员对话线程；taskId 是线程唯一键，task 自身绑定 novel、goal 与成员。
+/** 每个任务对应一条成员对话线程；taskId 是线程唯一键，task 自身绑定 novel、goal 与成员。 */
 export const schedulingEvent = pgTable('scheduling_event', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -540,6 +595,7 @@ export const schedulingEvent = pgTable('scheduling_event', {
   check('scheduling_event_kind_valid', sql`${table.kind} in ('interrupt', 'pause', 'resume', 'retry', 'message', 'soft-interrupt', 'leader-report')`)
 ])
 
+/** conversation。 */
 export const conversation = pgTable('conversation', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   taskId: varchar('task_id', { length: 64 }),
@@ -567,9 +623,12 @@ export const conversation = pgTable('conversation', {
   check('conversation_member_id_not_blank', sql`btrim(${table.memberId}) <> ''`)
 ])
 
+/** Conversation的类型定义。 */
 export type Conversation = typeof conversation.$inferSelect
+/** New Conversation的类型定义。 */
 export type NewConversation = typeof conversation.$inferInsert
 
+/** 审批。 */
 export const approval = pgTable('approval', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -593,9 +652,12 @@ export const approval = pgTable('approval', {
   check('approval_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
 ])
 
+/** 审批的类型定义。 */
 export type Approval = typeof approval.$inferSelect
+/** New 审批的类型定义。 */
 export type NewApproval = typeof approval.$inferInsert
 
+/** call Log。 */
 export const callLog = pgTable('call_log', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
@@ -628,5 +690,7 @@ export const callLog = pgTable('call_log', {
   check('call_log_latency_nonnegative', sql`${table.latencyMs} >= 0`)
 ])
 
+/** Call Log的类型定义。 */
 export type CallLog = typeof callLog.$inferSelect
+/** New Call Log的类型定义。 */
 export type NewCallLog = typeof callLog.$inferInsert

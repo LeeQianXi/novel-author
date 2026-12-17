@@ -1,3 +1,4 @@
+/** 提交小说的校验规则。 */
 import { readIdParam, validationRuleCreateSchema } from '../../../utils/validation'
 import { createValidationRule, projectExists } from '../../../utils/repository/worksRepository.ts'
 

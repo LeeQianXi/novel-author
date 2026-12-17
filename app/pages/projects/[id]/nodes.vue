@@ -1,3 +1,4 @@
+<!-- 管理世界观设定节点。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import type { NodeType } from '~/types/studio'
@@ -30,20 +31,30 @@ const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuer
 const typeModalOpen = ref(false)
 const editingType = ref<NodeType | null>(null)
 
+/** 打开create 类型。 */
 function openCreateType() {
   editingType.value = null
   typeModalOpen.value = true
 }
 
+/** 打开edit 类型。
+ * @param type - 类型
+ */
 function openEditType(type: NodeType) {
   editingType.value = type
   typeModalOpen.value = true
 }
 
+/** 处理节点 数量。
+ * @param typeId - 类型 ID
+ */
 function nodeCount(typeId: string) {
   return nodes.value.filter(node => node.nodeTypeId === typeId).length
 }
 
+/** 处理节点 Percent。
+ * @param typeId - 类型 ID
+ */
 function nodePercent(typeId: string) {
   if (!nodes.value.length) {
     return 0
@@ -63,6 +74,10 @@ const { mutateAsync: moveTypeMutation, isLoading: reorderingTypes } = useMutatio
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(projectId.value) })
 })
 
+/** 移动类型。
+ * @param type - 类型
+ * @param direction - direction
+ */
 async function moveType(type: NodeType, direction: 'up' | 'down') {
   const index = nodeTypes.value.findIndex(item => item.id === type.id)
   const target = nodeTypes.value[direction === 'up' ? index - 1 : index + 1]

@@ -1,3 +1,4 @@
+<!-- 编辑小说设置。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -8,7 +9,9 @@ import { queryKeys } from '~/utils/queryKeys'
 import { COVER_LABEL, PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 项目ID。 */
   projectId: string
+  /** 项目。 */
   project: Project
 }>()
 
@@ -19,11 +22,17 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const settingsForm = reactive<{
+  /** 标题。 */
   title: string
+  /** 题材。 */
   genre: ProjectGenre
+  /** 前情提要。 */
   premise: string
+  /** 状态。 */
   status: ProjectStatus
+  /** 封面。 */
   cover: CoverKey
+  /** target字数。 */
   targetWords: number
 }>({
   title: '',
@@ -51,6 +60,7 @@ const statusItems = computed(() => (Object.entries(PROJECT_STATUS_META) as [Proj
 const coverItems = computed(() => (Object.entries(COVER_LABEL) as [CoverKey, string][])
   .map(([value, label]) => ({ label, value })))
 
+/** 加载form。 */
 function loadForm() {
   settingsForm.title = props.project.title
   settingsForm.genre = props.project.genre
@@ -68,16 +78,25 @@ watch(open, (isOpen) => {
 
 const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
   mutation: (payload: {
+    /** 标题。 */
     title: string
+    /** 题材。 */
     genre: ProjectGenre
+    /** 前情提要。 */
     premise: string
+    /** 状态。 */
     status: ProjectStatus
+    /** 封面。 */
     cover: CoverKey
+    /** target字数。 */
     targetWords: number
   }) => $fetch<Project>(`/api/novels/${props.projectId}`, {
     method: 'PATCH',
     body: payload
   }),
+  /** 处理on 是否成功。
+   * @param updated - 更新时间
+   */
   async onSuccess(updated) {
     novelStore.upsert(updated)
     await Promise.all([
@@ -88,6 +107,7 @@ const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
   }
 })
 
+/** 保存settings。 */
 async function saveSettings() {
   const payload = {
     title: settingsForm.title.trim(),

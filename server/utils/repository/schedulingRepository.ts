@@ -1,3 +1,4 @@
+/** 读取角色调度视图并记录调度事件。 */
 import { randomUUID } from 'node:crypto'
 import type {
   SchedulingGraph,
@@ -22,21 +23,37 @@ const MEMBERS = [
   { role: 'worldbuilding_manager', name: '设定管理', description: '提出世界观设定变更', kind: 'agent', icon: 'i-lucide-globe' }
 ] as const
 
+/** 事件 Row的数据结构。 */
 interface EventRow {
+  /** ID。 */
   id: string
+  /** 种类。 */
   kind: string
+  /** 备注。 */
   note: string
+  /** 任务ID。 */
   taskId: string | null
+  /** 任务标题。 */
   taskTitle: string | null
+  /** 来源名称。 */
   fromName: string | null
+  /** 创建时间时间。 */
   createdAt: Date
+  /** consumed时间。 */
   consumedAt: Date | null
 }
 
+/** 处理成员 Definition。
+ * @param id - ID
+ */
 function memberDefinition(id: string) {
   return MEMBERS.find(member => member.role === id)
 }
 
+/** 获取成员。
+ * @param projectId - 项目 ID
+ * @param id - ID
+ */
 async function getMember(projectId: string, id: string): Promise<SchedulingMember | null> {
   const definition = memberDefinition(id)
   if (!definition) return null
@@ -58,6 +75,10 @@ async function getMember(projectId: string, id: string): Promise<SchedulingMembe
   }
 }
 
+/** 列出事件列表。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ */
 async function listEvents(projectId: string, memberId: string): Promise<EventRow[]> {
   const result = await pool.query<EventRow>(
     `select e.id, e.kind, e.note, e.task_id as "taskId", t.title as "taskTitle",
@@ -70,6 +91,9 @@ async function listEvents(projectId: string, memberId: string): Promise<EventRow
   return result.rows
 }
 
+/** 获取调度 Graph。
+ * @param projectId - 项目 ID
+ */
 export async function getSchedulingGraph(projectId: string): Promise<SchedulingGraph> {
   const members = (await Promise.all(MEMBERS.map(member => getMember(projectId, member.role))))
     .filter((member): member is SchedulingMember => member !== null)
@@ -82,6 +106,10 @@ export async function getSchedulingGraph(projectId: string): Promise<SchedulingG
   }
 }
 
+/** 获取调度 成员 Detail。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ */
 export async function getSchedulingMemberDetail(projectId: string, memberId: string): Promise<SchedulingMemberDetail | null> {
   const member = await getMember(projectId, memberId)
   if (!member) return null
@@ -102,14 +130,25 @@ export async function getSchedulingMemberDetail(projectId: string, memberId: str
   }
 }
 
+/** 调度 通知 输入的数据结构。 */
 export interface SchedulingNoticeInput {
+  /** 种类。 */
   kind: SchedulingNoticeKind
+  /** 任务ID。 */
   taskId: string
+  /** 任务标题。 */
   taskTitle: string
+  /** 备注。 */
   note: string
+  /** 来源名称。 */
   fromName?: string
 }
 
+/** 写入调度 通知。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ * @param input - 输入
+ */
 export async function pushSchedulingNotice(projectId: string, memberId: string, input: SchedulingNoticeInput) {
   if (!memberDefinition(memberId)) return null
   await pool.query(
@@ -122,10 +161,22 @@ export async function pushSchedulingNotice(projectId: string, memberId: string, 
   return getSchedulingMemberDetail(projectId, memberId)
 }
 
+/** 处理soft Interrupt 调度 成员。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ * @param taskId - 任务 ID
+ * @param taskTitle - 任务 标题
+ * @param note - 备注
+ */
 export async function softInterruptSchedulingMember(projectId: string, memberId: string, taskId: string, taskTitle: string, note: string) {
   return pushSchedulingNotice(projectId, memberId, { kind: 'soft-interrupt', taskId, taskTitle, note })
 }
 
+/** 清除调度 通知列表。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ * @param ids - ID 列表
+ */
 export async function clearSchedulingNotices(projectId: string, memberId: string, ids: string[]) {
   await pool.query(
     `update scheduling_event e set consumed_at = now() from novel n
@@ -135,6 +186,12 @@ export async function clearSchedulingNotices(projectId: string, memberId: string
   )
 }
 
+/** 应用调度 Intervention。
+ * @param projectId - 项目 ID
+ * @param memberId - 成员 ID
+ * @param action - 动作
+ * @param note - 备注
+ */
 export async function applySchedulingIntervention(
   projectId: string, memberId: string, action: SchedulingInterventionAction, note?: string
 ) {

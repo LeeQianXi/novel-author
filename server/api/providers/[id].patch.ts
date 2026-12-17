@@ -1,3 +1,4 @@
+/** 更新模型供应方。 */
 import { clearProviderEmbeddings } from '../../utils/repository/embeddingRepository.ts'
 import { getProvider, updateProvider } from '../../utils/modelCatalog'
 import { providerUpdateSchema, readIdParam } from '../../utils/validation'

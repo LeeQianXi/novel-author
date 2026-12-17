@@ -1,17 +1,26 @@
+<!-- 测试模型连接。 -->
 <script setup lang="ts">
 import type { ModelInfo, Provider } from '~/types/studio'
 import { PROVIDER_PROTOCOL_META, PROVIDER_STATUS_META } from '~/utils/studio'
 
+/** 模型 Test 结果的数据结构。 */
 interface ModelTestResult {
+  /** 是否成功。 */
   ok: boolean
+  /** 输出。 */
   output?: string
+  /** 错误信息。 */
   error?: string
+  /** 耗时（毫秒）。 */
   latencyMs?: number
 }
 
 const props = defineProps<{
+  /** 供应方。 */
   provider: Provider | null
+  /** 模型列表。 */
   models: ModelInfo[]
+  /** 模型ID。 */
   modelId?: string
 }>()
 
@@ -36,6 +45,7 @@ const selectedModelRawId = computed(() => (
 ))
 const testPrompt = 'hi'
 
+/** resetTest。 */
 function resetTest() {
   selectedModelId.value = props.modelId && props.models.some(model => model.id === props.modelId)
     ? props.modelId
@@ -57,6 +67,7 @@ watch(selectedModelId, () => {
   }
 })
 
+/** 执行test。 */
 async function runTest() {
   if (!props.provider || !selectedModelId.value || testing.value) {
     return

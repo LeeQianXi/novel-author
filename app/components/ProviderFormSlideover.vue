@@ -1,3 +1,4 @@
+<!-- 编辑模型供应方配置。 -->
 <script setup lang="ts">
 import { z } from 'zod'
 import type { Provider, ProviderProtocol } from '~/types/studio'
@@ -6,12 +7,15 @@ import { queryKeys } from '~/utils/queryKeys'
 import { PROVIDER_PROTOCOL_META } from '~/utils/studio'
 
 const props = defineProps<{
+  /** 供应方。 */
   provider?: Provider | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
+  /** 是否已保存。 */
   saved: [provider: Provider]
+  /** 移除操作。 */
   remove: [provider: Provider]
 }>()
 
@@ -30,11 +34,17 @@ const protocolOptions = PROVIDER_PROTOCOLS.map(value => ({
   value
 }))
 
+/** 供应方 Form State的数据结构。 */
 interface ProviderFormState {
+  /** 名称。 */
   name: string
+  /** 协议。 */
   protocol: ProviderProtocol
+  /** baseURL。 */
   baseUrl: string
+  /** API键。 */
   apiKey: string
+  /** clearAPI键。 */
   clearApiKey: boolean
 }
 
@@ -57,6 +67,7 @@ const providerSchema = z.object({
   clearApiKey: z.boolean()
 })
 
+/** resetForm。 */
 function resetForm() {
   providerForm.name = ''
   providerForm.protocol = 'openai'
@@ -65,6 +76,9 @@ function resetForm() {
   providerForm.clearApiKey = false
 }
 
+/** 加载form。
+ * @param provider - 供应方
+ */
 function loadForm(provider: Provider) {
   providerForm.name = provider.name
   providerForm.protocol = provider.protocol
@@ -84,6 +98,9 @@ watch([open, () => props.provider?.id], ([isOpen]) => {
   }
 }, { immediate: true })
 
+/** 处理on 协议 Change。
+ * @param value - 值
+ */
 function onProtocolChange(value: unknown) {
   const protocol = value as ProviderProtocol
   providerForm.protocol = protocol
@@ -101,14 +118,20 @@ const apiKeyPlaceholder = computed(() => {
 
 const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
   mutation: (payload: {
+    /** 名称。 */
     name: string
+    /** 协议。 */
     protocol: ProviderProtocol
+    /** baseURL。 */
     baseUrl: string
+    /** API键。 */
     apiKey?: string
+    /** clearAPI键。 */
     clearApiKey?: boolean
   }) => props.provider
     ? $fetch<Provider>(`/api/providers/${props.provider.id}`, { method: 'PATCH', body: payload })
     : $fetch<Provider>('/api/providers', { method: 'POST', body: payload }),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.providers() }),
@@ -117,6 +140,7 @@ const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
   }
 })
 
+/** 保存供应方。 */
 async function saveProvider() {
   const apiKey = providerForm.apiKey.trim()
   const payload = {
@@ -144,6 +168,7 @@ async function saveProvider() {
   }
 }
 
+/** 移除供应方。 */
 function removeProvider() {
   if (props.provider) {
     emit('remove', props.provider)

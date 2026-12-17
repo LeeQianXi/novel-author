@@ -1,3 +1,4 @@
+/** 清理开发环境的种子数据。 */
 import 'dotenv/config'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
@@ -41,6 +42,11 @@ const seedRoleBindingIds = seed.roleBindings.map(binding => binding.id).sort()
 const client = new pg.Client({ connectionString })
 await client.connect()
 
+/** 处理compare Lists。
+ * @param label - 显示名称
+ * @param actual - actual
+ * @param expected - expected
+ */
 function compareLists(label, actual, expected) {
   const current = [...actual].sort()
   if (current.length === expected.length && current.every((value, index) => value === expected[index])) {
@@ -49,6 +55,7 @@ function compareLists(label, actual, expected) {
   return `${label} 与种子清单不一致`
 }
 
+/** 执行种子数据脚本。 */
 async function main() {
   const countSql = Object.keys(expectedCounts)
     .map(table => `(select count(*) from ${table})::int as ${table}`)

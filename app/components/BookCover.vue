@@ -1,10 +1,14 @@
+<!-- 展示小说封面。 -->
 <script setup lang="ts">
 import type { Project } from '~/types/studio'
 import { COVER_CLASS, PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
 
 const props = withDefaults(defineProps<{
+  /** 项目。 */
   project: Pick<Project, 'title' | 'genre' | 'cover' | 'status'>
+  /** 大小。 */
   size?: 'sm' | 'md' | 'lg'
+  /** compact。 */
   compact?: boolean
 }>(), {
   size: 'md',

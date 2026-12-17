@@ -1,8 +1,10 @@
+/** 注册小说语义检索动作。 */
 import { z } from 'zod'
 import { SCHEDULING_MEMBER_ROLES } from '~/types/scheduling.ts'
 import { actionService } from '../actionService.ts'
 import { searchProjectEmbeddings } from '../embeddingService.ts'
 
+/** 注册小说 检索 Actions。 */
 export function registerNovelSearchActions() {
   actionService.register({
     name: 'search_novel',
@@ -13,6 +15,10 @@ export function registerNovelSearchActions() {
       limit: z.number().int().min(1).max(20, 'limit 最大为 20').default(8)
     }),
     allowedRoles: SCHEDULING_MEMBER_ROLES,
+    /** 按语义检索当前作品的章节和世界观节点，返回最相关的片段，适合查找人物、设定和前文线索。
+     * @param input - 输入
+     * @param context - 上下文
+     */
     async execute(input, context) {
       const result = await searchProjectEmbeddings(
         context.novelId,

@@ -1,3 +1,5 @@
+/** 集中定义查询缓存键。 */
+/** 查询 键列表。 */
 export const queryKeys = {
   novels: () => ['novels'],
   novel: (id: string) => ['novel', id],

@@ -1,3 +1,4 @@
+<!-- 展示指定类型的设定节点。 -->
 <script setup lang="ts">
 import {
   useNovelLevelsQuery,

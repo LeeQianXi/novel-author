@@ -1,3 +1,4 @@
+/** 提交模型供应方。 */
 import { createProvider } from '../utils/modelCatalog'
 import { providerCreateSchema } from '../utils/validation'
 

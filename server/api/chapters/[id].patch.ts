@@ -1,3 +1,4 @@
+/** 更新章节。 */
 import { scheduleSourceEmbeddingRefresh } from '../../utils/embeddingService'
 import { chapterUpdateSchema, readIdParam } from '../../utils/validation'
 import { updateChapter } from '../../utils/repository/worksRepository.ts'

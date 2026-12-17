@@ -1,3 +1,4 @@
+/** 根据模型标识和供应方配置创建语言模型客户端。 */
 import type { LanguageModel } from 'ai'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
@@ -8,15 +9,24 @@ import {
   resolveModelRef
 } from './modelCatalog'
 
+/** 移除trailing Slash。
+ * @param value - 值
+ */
 function stripTrailingSlash(value: string) {
   return value.replace(/\/+$/, '')
 }
 
+/** 补充v1 Suffix。
+ * @param value - 值
+ */
 function withV1Suffix(value: string) {
   const baseUrl = stripTrailingSlash(value)
   return baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`
 }
 
+/** 解析language 模型。
+ * @param modelGlobalId - 模型 全局 ID
+ */
 export async function resolveLanguageModel(modelGlobalId: string): Promise<LanguageModel> {
   const { providerId, modelId } = resolveModelRef(modelGlobalId)
   const [model, provider] = await Promise.all([

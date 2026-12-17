@@ -1,3 +1,4 @@
+/** 删除章节。 */
 import { readIdParam } from '../../utils/validation'
 import { deleteChapter } from '../../utils/repository/worksRepository.ts'
 

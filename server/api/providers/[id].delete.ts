@@ -1,3 +1,4 @@
+/** 删除模型供应方。 */
 import { removeProvider } from '../../utils/modelCatalog'
 import { readIdParam } from '../../utils/validation'
 

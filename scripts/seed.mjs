@@ -1,3 +1,4 @@
+/** 向空数据库导入种子数据。 */
 import 'dotenv/config'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
@@ -11,6 +12,7 @@ const seed = JSON.parse(await readFile(new URL('../server/database/seed-data.jso
 const client = new pg.Client({ connectionString })
 await client.connect()
 
+/** 执行种子数据脚本。 */
 async function main() {
   const existing = await client.query('select (select count(*) from novel)::int as novels, (select count(*) from provider)::int as providers')
   if (existing.rows[0].novels > 0 || existing.rows[0].providers > 0) {

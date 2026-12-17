@@ -1,3 +1,4 @@
+/** 保存小说的调度的对话。 */
 import type { UIMessage } from 'ai'
 import { safeValidateUIMessages } from 'ai'
 import { z } from 'zod'

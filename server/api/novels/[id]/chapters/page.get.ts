@@ -1,3 +1,4 @@
+/** 读取小说的章节的分页章节。 */
 import { getChapterPage } from '../../../../utils/repository/worksRepository.ts'
 import { chapterPageQuerySchema, readIdParam } from '../../../../utils/validation'
 

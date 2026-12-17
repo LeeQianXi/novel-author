@@ -1,3 +1,4 @@
+<!-- 展示工作台首页。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -17,9 +18,13 @@ const novelStore = useNovelMetadataStore()
 
 const newOpen = ref(false)
 const form = reactive<{
+  /** 标题。 */
   title: string
+  /** 题材。 */
   genre: ProjectGenre
+  /** 前情提要。 */
   premise: string
+  /** target字数。 */
   targetWords: number
 }>({
   title: '',
@@ -54,6 +59,9 @@ const activeTasks = computed(() => dashboard.value.activeTasks)
 const totalWords = computed(() => novels.value.reduce((total, project) => total + project.wordCount, 0))
 const totalChapters = computed(() => novels.value.reduce((total, project) => total + project.chapterCount, 0))
 
+/** 处理项目 标题。
+ * @param projectId - 项目 ID
+ */
 function projectTitle(projectId: string) {
   return novels.value.find(project => project.id === projectId)?.title ?? ''
 }
@@ -96,6 +104,9 @@ const { mutateAsync: createProjectMutation, isLoading: creating } = useMutation(
     method: 'POST',
     body
   }),
+  /** 处理on 是否成功。
+   * @param project - 项目
+   */
   async onSuccess(project) {
     novelStore.upsert(project)
     await Promise.all([
@@ -105,6 +116,7 @@ const { mutateAsync: createProjectMutation, isLoading: creating } = useMutation(
   }
 })
 
+/** 创建项目。 */
 async function createProject() {
   try {
     const project = await createProjectMutation({ ...form })

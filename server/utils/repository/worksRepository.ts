@@ -1,3 +1,4 @@
+/** 持久化小说、分卷、章节和设定数据。 */
 import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 import type { PoolClient } from 'pg'
@@ -24,174 +25,309 @@ import { countWords } from '~/utils/studio.ts'
 import { pool } from '../../database/client.ts'
 import { createDefaultRoleBindings } from './roleBindingRepository.ts'
 
+/** 小说 Row的数据结构。 */
 interface NovelRow {
+  /** ID。 */
   id: number
+  /** 对外ID。 */
   externalId: string
+  /** 标题。 */
   title: string
+  /** 封面。 */
   cover: string
+  /** 摘要。 */
   summary: string | null
+  /** 题材。 */
   genre: string | null
+  /** 状态。 */
   status: string
+  /** target字数。 */
   targetWords: number
+  /** 字数。 */
   wordCount: number
+  /** 章节数。 */
   chapterCount: number
+  /** 更新时间时间。 */
   updatedAt: Date | string
 }
 
+/** 分卷 Row的数据结构。 */
 interface VolumeRow {
+  /** ID。 */
   id: number
+  /** 小说ID。 */
   novelId: number
+  /** 标题。 */
   title: string
+  /** 描述。 */
   description: string | null
+  /** 状态。 */
   status: string
+  /** 排序值。 */
   sortOrder: number
 }
 
+/** 章节 基础 Row的数据结构。 */
 interface ChapterBaseRow {
+  /** ID。 */
   id: number
+  /** 项目ID。 */
   projectId: string
+  /** 分卷。 */
   volume: string
+  /** 标题。 */
   title: string
+  /** 状态。 */
   status: string
+  /** 字数。 */
   wordCount: number
+  /** 更新时间时间。 */
   updatedAt: Date | string
+  /** 摘要。 */
   summary: string
+  /** 排序值。 */
   sortOrder: number
 }
 
+/** 章节 Row的数据结构。 */
 interface ChapterRow extends ChapterBaseRow {
+  /** 正文。 */
   content: string
 }
 
+/** 层级 Row的数据结构。 */
 interface LevelRow {
+  /** ID。 */
   id: number
+  /** 项目ID。 */
   projectId: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string | null
+  /** 层级。 */
   level: number
 }
 
+/** 节点 类型 Row的数据结构。 */
 interface NodeTypeRow {
+  /** ID。 */
   id: number
+  /** 项目ID。 */
   projectId: string
+  /** 类型。 */
   type: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string | null
+  /** 图标。 */
   icon: string | null
+  /** 颜色。 */
   color: string | null
+  /** 字段列表。 */
   fields: NodeTypeField[]
+  /** 排序值。 */
   sortOrder: number
+  /** 元数据。 */
   meta: Record<string, unknown>
 }
 
+/** 节点 Row的数据结构。 */
 interface NodeRow {
+  /** ID。 */
   id: number
+  /** 项目ID。 */
   projectId: string
+  /** 节点类型ID。 */
   nodeTypeId: number
+  /** 层级ID。 */
   levelId: number
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string | null
+  /** 数据。 */
   data: Record<string, unknown>
+  /** 元数据。 */
   meta: Record<string, unknown>
 }
 
+/** 校验 规则 Row的数据结构。 */
 interface ValidationRuleRow {
+  /** ID。 */
   id: number
+  /** 项目ID。 */
   projectId: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string
+  /** 执行指令。 */
   instruction: string
+  /** 严重程度。 */
   severity: string
+  /** 是否启用。 */
   enabled: boolean
+  /** 更新时间时间。 */
   updatedAt: Date | string
 }
 
+/** 项目 分卷 输入的数据结构。 */
 export interface ProjectVolumeInput {
+  /** ID。 */
   id: string
+  /** 标题。 */
   title: string
+  /** 描述。 */
   description?: string | null
+  /** 状态。 */
   status: Volume['status']
 }
 
+/** 项目 Update 输入的数据结构。 */
 export interface ProjectUpdateInput {
+  /** 标题。 */
   title?: string
+  /** 题材。 */
   genre?: Project['genre']
+  /** 前情提要。 */
   premise?: string
+  /** 状态。 */
   status?: Project['status']
+  /** 封面。 */
   cover?: Project['cover']
+  /** target字数。 */
   targetWords?: number
+  /** 分卷列表。 */
   volumes?: ProjectVolumeInput[]
 }
 
+/** 层级 输入的数据结构。 */
 export interface LevelInput {
+  /** 项目ID。 */
   projectId: string
+  /** 名称。 */
   name: string
+  /** 层级。 */
   level: number
+  /** 描述。 */
   description?: string | null
 }
 
+/** 节点 类型 Create 输入的数据结构。 */
 export interface NodeTypeCreateInput {
+  /** 项目ID。 */
   projectId: string
+  /** 类型。 */
   type: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description?: string | null
+  /** 图标。 */
   icon?: NodeType['icon']
+  /** 颜色。 */
   color: NodeType['color']
+  /** 字段列表。 */
   fields?: NodeTypeField[]
+  /** 排序值。 */
   sortOrder?: number
 }
 
+/** 节点 类型 Update 输入的数据结构。 */
 export interface NodeTypeUpdateInput {
+  /** 类型。 */
   type?: string
+  /** 名称。 */
   name?: string
+  /** 描述。 */
   description?: string | null
+  /** 图标。 */
   icon?: NodeType['icon']
+  /** 颜色。 */
   color?: NodeType['color']
+  /** 字段列表。 */
   fields?: NodeTypeField[]
+  /** 排序值。 */
   sortOrder?: number
+  /** 元数据。 */
   meta?: Record<string, unknown>
 }
 
+/** 节点 Create 输入的数据结构。 */
 export interface NodeCreateInput {
+  /** 项目ID。 */
   projectId: string
+  /** 节点类型ID。 */
   nodeTypeId: string
+  /** 层级ID。 */
   levelId: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description?: string | null
+  /** 数据。 */
   data?: Record<string, unknown>
+  /** 元数据。 */
   meta?: Record<string, unknown>
 }
 
+/** 节点 Update 输入的数据结构。 */
 export interface NodeUpdateInput {
+  /** 节点类型ID。 */
   nodeTypeId?: string
+  /** 层级ID。 */
   levelId?: string
+  /** 名称。 */
   name?: string
+  /** 描述。 */
   description?: string | null
+  /** 数据。 */
   data?: Record<string, unknown>
+  /** 元数据。 */
   meta?: Record<string, unknown>
 }
 
+/** 校验 规则 Create 输入的数据结构。 */
 export interface ValidationRuleCreateInput {
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description?: string
+  /** 执行指令。 */
   instruction: string
+  /** 严重程度。 */
   severity: ValidationRule['severity']
+  /** 是否启用。 */
   enabled?: boolean
 }
 
+/** 校验 规则 Update 输入的数据结构。 */
 export interface ValidationRuleUpdateInput {
+  /** 名称。 */
   name?: string
+  /** 描述。 */
   description?: string
+  /** 执行指令。 */
   instruction?: string
+  /** 严重程度。 */
   severity?: ValidationRule['severity']
+  /** 是否启用。 */
   enabled?: boolean
 }
 
+/** 章节 关系集合 更新内容的数据结构。 */
 export interface ChapterRelationsPatch {
+  /** 节点关联关系。 */
   nodeRelations?: ChapterNodeRelation[]
+  /** 前文章节ID 列表。 */
   previousChapterIds?: string[]
+  /** 规则关联关系。 */
   ruleRelations?: Array<{
+    /** 规则ID。 */
     ruleId: string
+    /** 是否启用。 */
     enabled?: boolean
   }>
 }
@@ -256,11 +392,17 @@ const RULE_SELECT = `
 `
 
 const DEFAULT_NODE_TYPES: Array<{
+  /** 类型。 */
   type: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string
+  /** 图标。 */
   icon: NodeType['icon']
+  /** 颜色。 */
   color: NodeType['color']
+  /** 字段列表。 */
   fields: NodeTypeField[]
 }> = [
   {
@@ -320,6 +462,9 @@ const DEFAULT_LEVELS = [
   { name: '主要层', description: null as string | null, level: 1 }
 ]
 
+/** 解析db ID。
+ * @param value - 值
+ */
 function parseDbId(value: string): number | null {
   if (!/^\d+$/.test(value)) {
     return null
@@ -331,6 +476,9 @@ function parseDbId(value: string): number | null {
   return parsed
 }
 
+/** 格式化relative 时间。
+ * @param value - 值
+ */
 function formatRelativeTime(value: Date | string | null): string {
   if (!value) {
     return '刚刚'
@@ -352,6 +500,9 @@ function formatRelativeTime(value: Date | string | null): string {
   return `${Math.max(1, Math.round(elapsed / 86_400_000))} 天前`
 }
 
+/** 判断是否为unique Violation。
+ * @param error - 错误信息
+ */
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object'
     && error !== null
@@ -359,6 +510,10 @@ function isUniqueViolation(error: unknown): boolean {
     && (error as { code?: string }).code === '23505'
 }
 
+/** 处理lock Groups。
+ * @param client - client
+ * @param keys - 键列表
+ */
 async function lockGroups(client: PoolClient, keys: string[]): Promise<void> {
   const unique = [...new Set(keys)].sort()
   for (const key of unique) {
@@ -366,6 +521,9 @@ async function lockGroups(client: PoolClient, keys: string[]): Promise<void> {
   }
 }
 
+/** 转换为分卷。
+ * @param row - 数据库记录
+ */
 function toVolume(row: VolumeRow): Volume {
   return {
     id: String(row.id),
@@ -376,6 +534,10 @@ function toVolume(row: VolumeRow): Volume {
   }
 }
 
+/** 转换为项目。
+ * @param row - 数据库记录
+ * @param volumes - 分卷列表
+ */
 function toProject(row: NovelRow, volumes: Volume[]): Project {
   return {
     id: row.externalId,
@@ -392,6 +554,9 @@ function toProject(row: NovelRow, volumes: Volume[]): Project {
   }
 }
 
+/** 转换为章节 摘要。
+ * @param row - 数据库记录
+ */
 function toChapterSummary(row: ChapterBaseRow): ChapterSummary {
   return {
     id: String(row.id),
@@ -406,6 +571,9 @@ function toChapterSummary(row: ChapterBaseRow): ChapterSummary {
   }
 }
 
+/** 转换为章节。
+ * @param row - 数据库记录
+ */
 function toChapter(row: ChapterRow): Chapter {
   return {
     ...toChapterSummary(row),
@@ -413,6 +581,9 @@ function toChapter(row: ChapterRow): Chapter {
   }
 }
 
+/** 转换为层级。
+ * @param row - 数据库记录
+ */
 function toLevel(row: LevelRow): Level {
   return {
     id: String(row.id),
@@ -423,6 +594,9 @@ function toLevel(row: LevelRow): Level {
   }
 }
 
+/** 转换为节点类型。
+ * @param row - 数据库记录
+ */
 function toNodeType(row: NodeTypeRow): NodeType {
   return {
     id: String(row.id),
@@ -438,6 +612,9 @@ function toNodeType(row: NodeTypeRow): NodeType {
   }
 }
 
+/** 转换为节点。
+ * @param row - 数据库记录
+ */
 function toNode(row: NodeRow): CanonNode {
   return {
     id: String(row.id),
@@ -451,6 +628,9 @@ function toNode(row: NodeRow): CanonNode {
   }
 }
 
+/** 转换为校验 规则。
+ * @param row - 数据库记录
+ */
 function toValidationRule(row: ValidationRuleRow): ValidationRule {
   return {
     id: String(row.id),
@@ -464,6 +644,9 @@ function toValidationRule(row: ValidationRuleRow): ValidationRule {
   }
 }
 
+/** 处理分卷列表 For 小说列表。
+ * @param novelIds - 小说 ID 列表
+ */
 async function volumesForNovels(novelIds: number[]): Promise<Map<number, Volume[]>> {
   const map = new Map<number, Volume[]>()
   if (!novelIds.length) {
@@ -481,12 +664,16 @@ async function volumesForNovels(novelIds: number[]): Promise<Map<number, Volume[
   return map
 }
 
+/** 列出项目列表。 */
 export async function listProjects(): Promise<Project[]> {
   const result = await pool.query<NovelRow>(`${NOVEL_SELECT} order by n.created_at desc, n.id asc`)
   const volumes = await volumesForNovels(result.rows.map(row => row.id))
   return result.rows.map(row => toProject(row, volumes.get(row.id) ?? []))
 }
 
+/** 获取项目。
+ * @param projectId - 项目 ID
+ */
 export async function getProject(projectId: string): Promise<Project | null> {
   const result = await pool.query<NovelRow>(`${NOVEL_SELECT} where n.external_id = $1 limit 1`, [projectId])
   const row = result.rows[0]
@@ -500,11 +687,15 @@ export async function getProject(projectId: string): Promise<Project | null> {
   return toProject(row, volumeResult.rows.map(toVolume))
 }
 
+/** 处理项目 Exists。
+ * @param projectId - 项目 ID
+ */
 export async function projectExists(projectId: string): Promise<boolean> {
   const result = await pool.query('select 1 from novel where external_id = $1 limit 1', [projectId])
   return Boolean(result.rows[0])
 }
 
+/** 获取节点 统计。 */
 export async function getNodeStats(): Promise<{ nodeCount: number, nodeNovelCount: number }> {
   const result = await pool.query<{ nodeCount: number, nodeNovelCount: number }>(
     `select count(*)::int as "nodeCount", count(distinct novel_id)::int as "nodeNovelCount" from node`
@@ -516,10 +707,17 @@ export async function getNodeStats(): Promise<{ nodeCount: number, nodeNovelCoun
   }
 }
 
+/** 创建项目。
+ * @param input - 输入
+ */
 export async function createProject(input: {
+  /** 标题。 */
   title: string
+  /** 题材。 */
   genre: Project['genre']
+  /** 前情提要。 */
   premise: string
+  /** target字数。 */
   targetWords: number
 }): Promise<Project> {
   const client = await pool.connect()
@@ -605,6 +803,11 @@ export async function createProject(input: {
   }
 }
 
+/** 同步项目 分卷列表。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param volumes - 分卷列表
+ */
 async function syncProjectVolumes(
   client: PoolClient,
   novelId: number,
@@ -687,6 +890,10 @@ async function syncProjectVolumes(
   }
 }
 
+/** 更新项目。
+ * @param projectId - 项目 ID
+ * @param input - 输入
+ */
 export async function updateProject(
   projectId: string,
   input: ProjectUpdateInput
@@ -716,6 +923,7 @@ export async function updateProject(
 
     const sets = ['updated_at = now()']
     const params: unknown[] = []
+    /** 添加param。 */
     const addParam = (value: unknown) => {
       params.push(value)
       return `$${params.length}`
@@ -750,6 +958,11 @@ export async function updateProject(
   }
 }
 
+/** 处理reorder 分卷 Group。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param orderedIds - ordered ID 列表
+ */
 async function reorderVolumeGroup(
   client: PoolClient,
   novelId: number,
@@ -783,6 +996,11 @@ async function reorderVolumeGroup(
   )
 }
 
+/** 移动分卷 顺序。
+ * @param volumeId - 分卷 ID
+ * @param targetVolumeId - target 分卷 ID
+ * @param position - 位置
+ */
 export async function moveVolumeOrder(
   volumeId: string,
   targetVolumeId: string,
@@ -836,6 +1054,10 @@ export async function moveVolumeOrder(
   }
 }
 
+/** 迁移分卷 章节列表。
+ * @param fromVolumeId - from 分卷 ID
+ * @param toVolumeId - to 分卷 ID
+ */
 export async function migrateVolumeChapters(fromVolumeId: string, toVolumeId: string): Promise<number> {
   const fromId = parseDbId(fromVolumeId)
   const toId = parseDbId(toVolumeId)
@@ -904,6 +1126,9 @@ export async function migrateVolumeChapters(fromVolumeId: string, toVolumeId: st
   }
 }
 
+/** 列出层级列表。
+ * @param projectId - 项目 ID
+ */
 export async function listLevels(projectId: string): Promise<Level[]> {
   const result = await pool.query<LevelRow>(
     `${LEVEL_SELECT} where n.external_id = $1 order by l.level asc, l.id asc`,
@@ -912,6 +1137,9 @@ export async function listLevels(projectId: string): Promise<Level[]> {
   return result.rows.map(toLevel)
 }
 
+/** 获取层级。
+ * @param levelId - 层级 ID
+ */
 export async function getLevel(levelId: string): Promise<Level | null> {
   const id = parseDbId(levelId)
   if (id === null) {
@@ -925,6 +1153,9 @@ export async function getLevel(levelId: string): Promise<Level | null> {
   return row ? toLevel(row) : null
 }
 
+/** 创建层级。
+ * @param input - 输入
+ */
 export async function createLevel(input: LevelInput): Promise<Level> {
   const client = await pool.connect()
   try {
@@ -948,9 +1179,13 @@ export async function createLevel(input: LevelInput): Promise<Level> {
       throw createError({ statusCode: 409, statusMessage: '同一部小说下层级已存在' })
     }
     const inserted = await client.query<{
+      /** ID。 */
       id: number
+      /** 名称。 */
       name: string
+      /** 描述。 */
       description: string | null
+      /** 层级。 */
       level: number
     }>(
       `insert into level (novel_id, name, description, level)
@@ -978,6 +1213,10 @@ export async function createLevel(input: LevelInput): Promise<Level> {
   }
 }
 
+/** 更新层级。
+ * @param levelId - 层级 ID
+ * @param patch - 更新内容
+ */
 export async function updateLevel(
   levelId: string,
   patch: Partial<Pick<Level, 'name' | 'description' | 'level'>>
@@ -1022,6 +1261,7 @@ export async function updateLevel(
     }
     const sets: string[] = []
     const params: unknown[] = []
+    /** 添加param。 */
     const addParam = (value: unknown) => {
       params.push(value)
       return `$${params.length}`
@@ -1038,9 +1278,13 @@ export async function updateLevel(
     sets.push('updated_at = now()')
     const idParam = addParam(id)
     const updated = await client.query<{
+      /** ID。 */
       id: number
+      /** 名称。 */
       name: string
+      /** 描述。 */
       description: string | null
+      /** 层级。 */
       level: number
     }>(
       `update level set ${sets.join(', ')} where id = ${idParam}
@@ -1067,6 +1311,9 @@ export async function updateLevel(
   }
 }
 
+/** 删除层级。
+ * @param levelId - 层级 ID
+ */
 export async function deleteLevel(
   levelId: string
 ): Promise<{ level: Level, removedNodes: number } | null> {
@@ -1116,6 +1363,10 @@ export async function deleteLevel(
   }
 }
 
+/** 迁移层级 节点列表。
+ * @param fromLevelId - from 层级 ID
+ * @param toLevelId - to 层级 ID
+ */
 export async function migrateLevelNodes(fromLevelId: string, toLevelId: string): Promise<number> {
   const fromId = parseDbId(fromLevelId)
   const toId = parseDbId(toLevelId)
@@ -1159,6 +1410,9 @@ export async function migrateLevelNodes(fromLevelId: string, toLevelId: string):
   }
 }
 
+/** 列出节点类型列表。
+ * @param projectId - 项目 ID
+ */
 export async function listNodeTypes(projectId: string): Promise<NodeType[]> {
   const result = await pool.query<NodeTypeRow>(
     `${NODE_TYPE_SELECT} where n.external_id = $1 order by nt.sort_order asc, nt.id asc`,
@@ -1167,6 +1421,11 @@ export async function listNodeTypes(projectId: string): Promise<NodeType[]> {
   return result.rows.map(toNodeType)
 }
 
+/** 处理reorder 节点 类型 Group。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param orderedIds - ordered ID 列表
+ */
 async function reorderNodeTypeGroup(
   client: PoolClient,
   novelId: number,
@@ -1200,6 +1459,9 @@ async function reorderNodeTypeGroup(
   )
 }
 
+/** 创建节点类型。
+ * @param input - 输入
+ */
 export async function createNodeType(input: NodeTypeCreateInput): Promise<NodeType> {
   const client = await pool.connect()
   try {
@@ -1250,14 +1512,23 @@ export async function createNodeType(input: NodeTypeCreateInput): Promise<NodeTy
     }
 
     const inserted = await client.query<{
+      /** ID。 */
       id: number
+      /** 类型。 */
       type: string
+      /** 名称。 */
       name: string
+      /** 描述。 */
       description: string | null
+      /** 图标。 */
       icon: string | null
+      /** 颜色。 */
       color: string | null
+      /** 字段列表。 */
       fields: NodeTypeField[]
+      /** 排序值。 */
       sortOrder: number
+      /** 元数据。 */
       meta: Record<string, unknown>
     }>(
       `insert into node_type
@@ -1303,6 +1574,10 @@ export async function createNodeType(input: NodeTypeCreateInput): Promise<NodeTy
   }
 }
 
+/** 更新节点类型。
+ * @param typeId - 类型 ID
+ * @param patch - 更新内容
+ */
 export async function updateNodeType(
   typeId: string,
   patch: NodeTypeUpdateInput
@@ -1348,6 +1623,7 @@ export async function updateNodeType(
 
     const sets: string[] = []
     const params: unknown[] = []
+    /** 添加param。 */
     const addParam = (value: unknown) => {
       params.push(value)
       return `$${params.length}`
@@ -1433,6 +1709,9 @@ export async function updateNodeType(
   }
 }
 
+/** 删除节点类型。
+ * @param typeId - 类型 ID
+ */
 export async function deleteNodeType(typeId: string): Promise<boolean> {
   const id = parseDbId(typeId)
   if (id === null) {
@@ -1481,6 +1760,11 @@ export async function deleteNodeType(typeId: string): Promise<boolean> {
   }
 }
 
+/** 移动节点 类型 顺序。
+ * @param typeId - 类型 ID
+ * @param targetTypeId - target 类型 ID
+ * @param position - 位置
+ */
 export async function moveNodeTypeOrder(
   typeId: string,
   targetTypeId: string,
@@ -1533,6 +1817,9 @@ export async function moveNodeTypeOrder(
   }
 }
 
+/** 列出节点列表。
+ * @param projectId - 项目 ID
+ */
 export async function listNodes(projectId: string): Promise<CanonNode[]> {
   const result = await pool.query<NodeRow>(
     `${NODE_SELECT} where n.external_id = $1 order by nd.id asc`,
@@ -1541,6 +1828,9 @@ export async function listNodes(projectId: string): Promise<CanonNode[]> {
   return result.rows.map(toNode)
 }
 
+/** 获取节点。
+ * @param nodeId - 节点 ID
+ */
 export async function getNode(nodeId: string): Promise<CanonNode | null> {
   const id = parseDbId(nodeId)
   if (id === null) {
@@ -1550,6 +1840,9 @@ export async function getNode(nodeId: string): Promise<CanonNode | null> {
   return result.rows[0] ? toNode(result.rows[0]) : null
 }
 
+/** 创建节点。
+ * @param input - 输入
+ */
 export async function createNode(input: NodeCreateInput): Promise<CanonNode> {
   const client = await pool.connect()
   try {
@@ -1605,6 +1898,10 @@ export async function createNode(input: NodeCreateInput): Promise<CanonNode> {
   }
 }
 
+/** 更新节点。
+ * @param nodeId - 节点 ID
+ * @param patch - 更新内容
+ */
 export async function updateNode(
   nodeId: string,
   patch: NodeUpdateInput
@@ -1654,6 +1951,7 @@ export async function updateNode(
     }
     const sets: string[] = []
     const params: unknown[] = []
+    /** 添加param。 */
     const addParam = (value: unknown) => {
       params.push(value)
       return `$${params.length}`
@@ -1697,6 +1995,9 @@ export async function updateNode(
   }
 }
 
+/** 删除节点。
+ * @param nodeId - 节点 ID
+ */
 export async function deleteNode(nodeId: string): Promise<boolean> {
   const id = parseDbId(nodeId)
   if (id === null) {
@@ -1706,6 +2007,9 @@ export async function deleteNode(nodeId: string): Promise<boolean> {
   return (result.rowCount ?? 0) > 0
 }
 
+/** 列出校验 规则列表。
+ * @param projectId - 项目 ID
+ */
 export async function listValidationRules(projectId: string): Promise<ValidationRule[]> {
   const result = await pool.query<ValidationRuleRow>(
     `${RULE_SELECT} where n.external_id = $1 order by r.id asc`,
@@ -1714,6 +2018,10 @@ export async function listValidationRules(projectId: string): Promise<Validation
   return result.rows.map(toValidationRule)
 }
 
+/** 创建校验 规则。
+ * @param projectId - 项目 ID
+ * @param input - 输入
+ */
 export async function createValidationRule(
   projectId: string,
   input: ValidationRuleCreateInput
@@ -1755,6 +2063,10 @@ export async function createValidationRule(
   }
 }
 
+/** 更新校验 规则。
+ * @param ruleId - 规则 ID
+ * @param patch - 更新内容
+ */
 export async function updateValidationRule(
   ruleId: string,
   patch: ValidationRuleUpdateInput
@@ -1777,6 +2089,7 @@ export async function updateValidationRule(
     }
     const sets: string[] = []
     const params: unknown[] = []
+    /** 添加param。 */
     const addParam = (value: unknown) => {
       params.push(value)
       return `$${params.length}`
@@ -1815,6 +2128,9 @@ export async function updateValidationRule(
   }
 }
 
+/** 删除校验 规则。
+ * @param ruleId - 规则 ID
+ */
 export async function deleteValidationRule(ruleId: string): Promise<boolean> {
   const id = parseDbId(ruleId)
   if (id === null) {
@@ -1824,6 +2140,9 @@ export async function deleteValidationRule(ruleId: string): Promise<boolean> {
   return (result.rowCount ?? 0) > 0
 }
 
+/** 获取项目 章节列表。
+ * @param projectId - 项目 ID
+ */
 export async function getProjectChapters(projectId: string): Promise<Chapter[]> {
   const result = await pool.query<ChapterRow>(
     `${CHAPTER_DETAIL_SELECT} where n.external_id = $1 ${CHAPTER_ORDER}`,
@@ -1832,6 +2151,9 @@ export async function getProjectChapters(projectId: string): Promise<Chapter[]> 
   return result.rows.map(toChapter)
 }
 
+/** 获取章节详情。
+ * @param chapterId - 章节 ID
+ */
 export async function getChapterDetail(chapterId: string): Promise<Chapter | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
@@ -1845,6 +2167,12 @@ export async function getChapterDetail(chapterId: string): Promise<Chapter | nul
   return row ? toChapter(row) : null
 }
 
+/** 获取章节分页。
+ * @param projectId - 项目 ID
+ * @param volumeId - 分卷 ID
+ * @param page - 页码
+ * @param pageSize - 页码 大小
+ */
 export async function getChapterPage(
   projectId: string,
   volumeId: string,
@@ -1886,6 +2214,9 @@ export async function getChapterPage(
   }
 }
 
+/** 获取章节 Stats。
+ * @param projectId - 项目 ID
+ */
 export async function getChapterStats(projectId: string): Promise<ChapterStats | null> {
   const existing = await pool.query('select 1 from novel where external_id = $1 limit 1', [projectId])
   if (!existing.rows[0]) {
@@ -1911,6 +2242,9 @@ export async function getChapterStats(projectId: string): Promise<ChapterStats |
   }
 }
 
+/** 获取continue 章节。
+ * @param projectId - 项目 ID
+ */
 export async function getContinueChapter(projectId: string): Promise<ChapterSummary | null> {
   const result = await pool.query<ChapterBaseRow>(
     `${CHAPTER_BASE_SELECT} where n.external_id = $1 ${CHAPTER_ORDER}`,
@@ -1924,6 +2258,10 @@ export async function getContinueChapter(projectId: string): Promise<ChapterSumm
   return chapter ?? null
 }
 
+/** 刷新小说 Stats。
+ * @param client - client
+ * @param novelId - 小说 ID
+ */
 async function refreshNovelStats(client: PoolClient, novelId: number): Promise<void> {
   await client.query(
     `update novel n
@@ -1935,6 +2273,10 @@ async function refreshNovelStats(client: PoolClient, novelId: number): Promise<v
   )
 }
 
+/** 添加章节。
+ * @param projectId - 项目 ID
+ * @param input - 输入
+ */
 export async function addChapter(
   projectId: string,
   input: { volumeId?: string, title?: string }
@@ -1992,12 +2334,19 @@ export async function addChapter(
     const sortOrder = (maxResult.rows[0]?.max ?? 0) + SORT_ORDER_STEP
     const title = input.title?.trim() || '未命名章节'
     const inserted = await client.query<{
+      /** ID。 */
       id: number
+      /** 标题。 */
       title: string
+      /** 摘要。 */
       summary: string
+      /** 正文。 */
       content: string
+      /** 状态。 */
       status: string
+      /** 字数。 */
       wordCount: number
+      /** 更新时间时间。 */
       updatedAt: Date | string
     }>(
       `insert into chapter (novel_id, title, summary, content, status, word_count)
@@ -2034,6 +2383,10 @@ export async function addChapter(
   }
 }
 
+/** 更新章节。
+ * @param chapterId - 章节 ID
+ * @param patch - 更新内容
+ */
 export async function updateChapter(
   chapterId: string,
   patch: { title?: string, summary?: string, content?: string }
@@ -2065,6 +2418,7 @@ export async function updateChapter(
     }
     const sets: string[] = []
     const params: unknown[] = []
+    /** 添加param。 */
     const addParam = (value: unknown) => {
       params.push(value)
       return `$${params.length}`
@@ -2095,6 +2449,12 @@ export async function updateChapter(
   }
 }
 
+/** 保存任务 章节 草稿。
+ * @param projectId - 项目 ID
+ * @param taskId - 任务 ID
+ * @param revision - 版本标识
+ * @param patch - 更新内容
+ */
 export async function saveTaskChapterDraft(
   projectId: string,
   taskId: string,
@@ -2136,6 +2496,9 @@ export async function saveTaskChapterDraft(
   }
 }
 
+/** 删除章节。
+ * @param chapterId - 章节 ID
+ */
 export async function deleteChapter(chapterId: string): Promise<boolean> {
   const id = parseDbId(chapterId)
   if (id === null) {
@@ -2170,6 +2533,9 @@ export async function deleteChapter(chapterId: string): Promise<boolean> {
   }
 }
 
+/** 提交章节。
+ * @param chapterId - 章节 ID
+ */
 export async function submitChapter(chapterId: string): Promise<boolean> {
   const id = parseDbId(chapterId)
   if (id === null) {
@@ -2182,6 +2548,10 @@ export async function submitChapter(chapterId: string): Promise<boolean> {
   return (result.rowCount ?? 0) > 0
 }
 
+/** 移动章节。
+ * @param chapterId - 章节 ID
+ * @param targetVolumeId - target 分卷 ID
+ */
 export async function moveChapter(
   chapterId: string,
   targetVolumeId: string
@@ -2195,8 +2565,11 @@ export async function moveChapter(
   try {
     await client.query('begin')
     const chapterResult = await client.query<{
+      /** ID。 */
       id: number
+      /** 小说ID。 */
       novelId: number
+      /** 分卷ID。 */
       volumeId: number | null
     }>(
       `select c.id, c.novel_id as "novelId", cv.volume_id as "volumeId"
@@ -2266,6 +2639,11 @@ export async function moveChapter(
   }
 }
 
+/** 处理reorder 章节 分卷 Group。
+ * @param client - client
+ * @param volumeId - 分卷 ID
+ * @param orderedIds - ordered ID 列表
+ */
 async function reorderChapterVolumeGroup(
   client: PoolClient,
   volumeId: number,
@@ -2299,6 +2677,11 @@ async function reorderChapterVolumeGroup(
   )
 }
 
+/** 移动章节 顺序。
+ * @param chapterId - 章节 ID
+ * @param targetChapterId - target 章节 ID
+ * @param position - 位置
+ */
 export async function moveChapterOrder(
   chapterId: string,
   targetChapterId: string,
@@ -2360,6 +2743,10 @@ export async function moveChapterOrder(
   }
 }
 
+/** 获取ordered 章节 ID 列表。
+ * @param client - client
+ * @param novelId - 小说 ID
+ */
 async function getOrderedChapterIds(
   client: PoolClient | typeof pool,
   novelId: number
@@ -2376,6 +2763,11 @@ async function getOrderedChapterIds(
   return result.rows.map(row => row.id)
 }
 
+/** 规范化前文 ID 列表。
+ * @param chapterId - 章节 ID
+ * @param ids - ID 列表
+ * @param orderedIds - ordered ID 列表
+ */
 function normalizePreviousIds(
   chapterId: number,
   ids: number[],
@@ -2409,6 +2801,9 @@ function normalizePreviousIds(
   return filtered.map(item => item.id)
 }
 
+/** 获取前文 章节 Candidates。
+ * @param chapterId - 章节 ID
+ */
 export async function getPreviousChapterCandidates(
   chapterId: string
 ): Promise<ChapterPreviousCandidate[] | null> {
@@ -2425,9 +2820,13 @@ export async function getPreviousChapterCandidates(
     return null
   }
   const result = await pool.query<{
+    /** ID。 */
     id: number
+    /** 标题。 */
     title: string
+    /** 分卷。 */
     volume: string
+    /** 摘要。 */
     summary: string
   }>(
     `select c.id, c.title, v.title as volume, c.summary
@@ -2450,6 +2849,9 @@ export async function getPreviousChapterCandidates(
   }))
 }
 
+/** 获取章节关系。
+ * @param chapterId - 章节 ID
+ */
 export async function getChapterRelations(chapterId: string): Promise<ChapterRelations | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
@@ -2506,6 +2908,12 @@ export async function getChapterRelations(chapterId: string): Promise<ChapterRel
   }
 }
 
+/** 替换章节 节点 关系集合。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param chapterId - 章节 ID
+ * @param items - 条目列表
+ */
 async function replaceChapterNodeRelations(
   client: PoolClient,
   novelId: number,
@@ -2553,6 +2961,12 @@ async function replaceChapterNodeRelations(
   }
 }
 
+/** 替换章节 规则 关系集合。
+ * @param client - client
+ * @param novelId - 小说 ID
+ * @param chapterId - 章节 ID
+ * @param items - 条目列表
+ */
 async function replaceChapterRuleRelations(
   client: PoolClient,
   novelId: number,
@@ -2598,6 +3012,10 @@ async function replaceChapterRuleRelations(
   }
 }
 
+/** 更新章节关系。
+ * @param chapterId - 章节 ID
+ * @param patch - 更新内容
+ */
 export async function updateChapterRelations(
   chapterId: string,
   patch: ChapterRelationsPatch
