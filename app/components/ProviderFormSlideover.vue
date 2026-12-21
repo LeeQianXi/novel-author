@@ -1,6 +1,7 @@
 <!-- 编辑模型供应方配置。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { ProviderVo } from '~/types/vo'
 
 const props = defineProps<{
@@ -31,28 +32,6 @@ const protocolOptions = PROVIDER_PROTOCOLS.map(value => ({
   value
 }))
 
-/** 供应方 Form State的数据结构。 */
-interface ProviderFormState {
-  /** 名称。 */
-  name: string
-  /** 协议。 */
-  protocol: ProviderProtocol
-  /** baseURL。 */
-  baseUrl: string
-  /** API键。 */
-  apiKey: string
-  /** clearAPI键。 */
-  clearApiKey: boolean
-}
-
-const providerForm = reactive<ProviderFormState>({
-  name: '',
-  protocol: 'openai',
-  baseUrl: protocolDefaults.openai,
-  apiKey: '',
-  clearApiKey: false
-})
-
 const providerSchema = z.object({
   name: z.string().trim().min(1, '请填写 Provider 名称'),
   protocol: z.enum(PROVIDER_PROTOCOLS),
@@ -60,8 +39,16 @@ const providerSchema = z.object({
     .trim()
     .min(1, '请填写 Base URL')
     .refine(value => /^https?:\/\//.test(value), 'Base URL 必须以 http:// 或 https:// 开头'),
-  apiKey: z.string(),
+  apiKey: z.string().trim(),
   clearApiKey: z.boolean()
+})
+type ProviderSchema = z.output<typeof providerSchema>
+const providerForm = reactive<Partial<ProviderSchema>>({
+  name: '',
+  protocol: 'openai',
+  baseUrl: protocolDefaults.openai,
+  apiKey: '',
+  clearApiKey: false
 })
 
 /** resetForm。 */
@@ -139,14 +126,12 @@ const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
 })
 
 /** 保存供应方。 */
-async function saveProvider() {
-  const apiKey = providerForm.apiKey.trim()
+async function saveProvider(event: FormSubmitEvent<ProviderSchema>) {
+  const { apiKey, clearApiKey, ...rest } = event.data
   const payload = {
-    name: providerForm.name.trim(),
-    protocol: providerForm.protocol,
-    baseUrl: providerForm.baseUrl.trim(),
+    ...rest,
     ...(apiKey ? { apiKey } : {}),
-    ...(props.provider && providerForm.clearApiKey ? { clearApiKey: true } : {})
+    ...(props.provider && clearApiKey ? { clearApiKey: true } : {})
   }
 
   try {
@@ -160,7 +145,7 @@ async function saveProvider() {
   } catch (error) {
     toast.add({
       title: '保存 Provider 失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

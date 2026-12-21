@@ -11,11 +11,8 @@ const props = withDefaults(defineProps<{
   collapsed: false
 })
 
-const nodeTypesQuery = useNovelNodeTypesQuery(() => props.novelId)
-const approvalsQuery = useNovelApprovalsQuery(() => props.novelId)
-await Promise.all([nodeTypesQuery.refresh(), approvalsQuery.refresh()])
-const { data: nodeTypes } = nodeTypesQuery
-const { data: approvals } = approvalsQuery
+const { data: nodeTypes } = useNovelNodeTypesQuery(() => props.novelId)
+const { data: approvals } = useNovelApprovalsQuery(() => props.novelId)
 
 const pendingCount = computed(() => approvals.value.filter(approval => approval.status === 'pending').length)
 

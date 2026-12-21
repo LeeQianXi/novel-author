@@ -1,15 +1,10 @@
 /** 提交模型的连接测试。 */
 import { generateText } from 'ai'
-import { z } from 'zod'
-
-const testSchema = z.object({
-  model: z.string().trim().min(1, '模型不能为空')
-})
 
 export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(
     event,
-    data => testSchema.parse(data ?? {})
+    data => modelTestSchema.parse(data ?? {})
   )
   const startedAt = performance.now()
   try {
@@ -20,15 +15,17 @@ export default defineEventHandler(async (event) => {
       abortSignal: AbortSignal.timeout(30_000)
     })
     return {
-      ok: true,
       output: result.text.trim() || '模型返回了空文本',
       latencyMs: Math.round(performance.now() - startedAt)
     }
   } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : '模型测试失败',
-      latencyMs: Math.round(performance.now() - startedAt)
+    if (isError(error)) {
+      throw error
     }
+    throw createError({
+      statusCode: 502,
+      message: error instanceof Error && error.message ? error.message : '模型测试失败',
+      cause: error
+    })
   }
 })

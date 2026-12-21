@@ -167,7 +167,6 @@ export interface ApprovalVo {
   risk: ApprovalRisk
   evidence: string
   diff: NodeField[]
-  model: string | null
   status: ApprovalStatus
   review: string
   /** ISO 8601 时间字符串。 */
@@ -181,7 +180,6 @@ export interface TaskVo {
   novelId: string
   goalId: number
   title: string
-  model: string | null
   status: TaskStatus
   progress?: number
   /** ISO 8601 时间字符串。 */
@@ -197,7 +195,6 @@ export interface GoalVo {
   title: string
   description: string
   chapterId: number | null
-  model: string | null
   status: TaskStatus
   summary: string
 }
@@ -305,9 +302,7 @@ export interface SemanticSearchResultVo {
 }
 
 export interface SemanticSearchResponseVo {
-  available: boolean
-  reason: string | null
-  modelId: string | null
+  modelId: string
   results: SemanticSearchResultVo[]
 }
 

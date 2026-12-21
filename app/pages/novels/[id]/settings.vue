@@ -4,9 +4,8 @@ const route = useRoute()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-await novelQuery.refresh()
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 const editOpen = ref(false)
 
 useHead({

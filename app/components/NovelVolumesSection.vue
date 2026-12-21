@@ -1,6 +1,7 @@
 <!-- 管理小说分卷。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { VolumeVo } from '~/types/vo'
 
 const props = defineProps<{
@@ -21,38 +22,31 @@ const NEW_VOLUME_ID = '__new_volume__'
 const editingId = ref<string | null>(null)
 const migrateOpen = ref(false)
 const migratingVolume = ref<VolumeVo | null>(null)
-const migrateForm = reactive({
-  targetVolumeId: ''
-})
 const dragIndex = ref<number | null>(null)
 const dragOverIndex = ref<number | null>(null)
 const volumeKeySequence = ref(0)
 
-const editForm = reactive<{
-  /** 标题。 */
-  title: string
-  /** 描述。 */
-  description: string
-  /** 状态。 */
-  status: VolumeStatus
-}>({
-  title: '',
-  description: '',
-  status: 'planned'
-})
-
 const volumeSchema = z.object({
   title: z.string().trim().min(1, '请填写卷名'),
-  description: z.string(),
+  description: z.string().trim(),
   status: z.enum(VOLUME_STATUSES, '卷状态无效')
 }).superRefine((value, ctx) => {
   if (props.volumes.some(volume => volume.title === value.title && volume.id !== editingId.value)) {
     ctx.addIssue({ code: 'custom', message: `卷名重复：${value.title}`, path: ['title'] })
   }
 })
-
+type VolumeSchema = z.output<typeof volumeSchema>
 const migrateSchema = z.object({
   targetVolumeId: z.string().min(1, '请选择目标卷')
+})
+type MigrateSchema = z.output<typeof migrateSchema>
+const migrateForm = reactive<Partial<MigrateSchema>>({
+  targetVolumeId: ''
+})
+const editForm = reactive<Partial<VolumeSchema>>({
+  title: '',
+  description: '',
+  status: 'planned'
 })
 
 const statusItems = computed(() => (Object.entries(VOLUME_STATUS_META) as [VolumeStatus, { label: string }][])
@@ -166,7 +160,7 @@ const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = us
     targetVolumeId: string
     /** 位置。 */
     position: 'before' | 'after'
-  }) => $fetch(`/api/volumes/${input.volumeId}/order`, {
+  }) => $fetch(`/api/novels/${props.novelId}/volumes/${input.volumeId}/order`, {
     method: 'POST',
     body: {
       targetVolumeId: input.targetVolumeId,
@@ -178,7 +172,7 @@ const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = us
 
 const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
   mutation: (input: { volumeId: string, targetVolumeId: string }) => $fetch<MigratedResultDto>(
-    `/api/volumes/${input.volumeId}/migrate`,
+    `/api/novels/${props.novelId}/volumes/${input.volumeId}/migrate`,
     {
       method: 'POST',
       body: { targetVolumeId: input.targetVolumeId }
@@ -208,7 +202,7 @@ async function persistVolumes(volumes: VolumeVo[], success: string) {
   } catch (error) {
     toast.add({
       title: '保存卷设置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
     return false
@@ -252,9 +246,9 @@ function openMigrate(volume: VolumeVo) {
 }
 
 /** 迁移章节列表。 */
-async function migrateChapters() {
+async function migrateChapters(event: FormSubmitEvent<MigrateSchema>) {
   const source = migratingVolume.value
-  const target = props.volumes.find(volume => volume.id === migrateForm.targetVolumeId)
+  const target = props.volumes.find(volume => volume.id === event.data.targetVolumeId)
   if (!source || !target) {
     return
   }
@@ -269,7 +263,7 @@ async function migrateChapters() {
   } catch (error) {
     toast.add({
       title: '迁移章节失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -281,7 +275,7 @@ function cancelEdit() {
 }
 
 /** 保存edit。 */
-async function saveEdit() {
+async function saveEdit(event: FormSubmitEvent<VolumeSchema>) {
   if (!editingId.value) {
     return
   }
@@ -294,12 +288,12 @@ async function saveEdit() {
     return
   }
 
-  const title = editForm.title.trim()
+  const title = event.data.title
   const volume: VolumeVo = {
     id: current?.id ?? nextVolumeId(),
     title,
-    description: editForm.description.trim() || null,
-    status: editForm.status,
+    description: event.data.description || null,
+    status: event.data.status,
     sortOrder: current?.sortOrder ?? nextSortOrder(props.volumes)
   }
   const next = current
@@ -379,7 +373,7 @@ async function dropVolume(index: number) {
   } catch (error) {
     toast.add({
       title: '调整卷顺序失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

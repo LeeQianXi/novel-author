@@ -1,5 +1,7 @@
 <!-- 配置工作台全局默认值与本地外观偏好。 -->
 <script setup lang="ts">
+import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
 useHead({ title: '工作台设置 · 通用' })
@@ -7,49 +9,46 @@ useHead({ title: '工作台设置 · 通用' })
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const settingsQuery = useWorkspaceSettingsQuery()
-await settingsQuery.refresh()
-const { data: settings } = settingsQuery
+const {
+  data: settings,
+  error: settingsQueryError,
+  refresh: refreshSettings
+} = useWorkspaceSettingsQuery()
+const settingsError = computed(() => (
+  settingsQueryError.value
+    ? getErrorMessage(settingsQueryError.value, '加载工作台设置失败')
+    : ''
+))
 
-const form = reactive({
+const settingsSchema = z.object({
+  defaultGenre: z.string()
+    .trim()
+    .min(1, `请输入不超过 ${NOVEL_GENRE_MAX_LENGTH} 字的题材`)
+    .max(NOVEL_GENRE_MAX_LENGTH, `请输入不超过 ${NOVEL_GENRE_MAX_LENGTH} 字的题材`),
+  defaultTargetWords: z.number('请输入大于 0 的整数')
+    .int('请输入大于 0 的整数')
+    .positive('请输入大于 0 的整数')
+    .max(10000000, '请输入大于 0 的整数'),
+  taskRefreshSeconds: z.number('请输入 1–60 之间的整数')
+    .int('请输入 1–60 之间的整数')
+    .min(1, '请输入 1–60 之间的整数')
+    .max(60, '请输入 1–60 之间的整数')
+})
+type SettingsSchema = z.output<typeof settingsSchema>
+const form = reactive<Partial<SettingsSchema>>({
   defaultGenre: DEFAULT_NOVEL_GENRE,
-  defaultTargetWords: '200000',
-  taskRefreshSeconds: '5'
+  defaultTargetWords: 200000,
+  taskRefreshSeconds: 5
 })
 
 watch(settings, (value) => {
   form.defaultGenre = value.defaultGenre
-  form.defaultTargetWords = String(value.defaultTargetWords)
-  form.taskRefreshSeconds = String(value.taskRefreshSeconds)
+  form.defaultTargetWords = value.defaultTargetWords
+  form.taskRefreshSeconds = value.taskRefreshSeconds
 }, { immediate: true })
 
-const defaultGenreValid = computed(() => {
-  const value = form.defaultGenre.trim()
-  return value.length > 0 && value.length <= NOVEL_GENRE_MAX_LENGTH
-})
-const targetWordsNumber = computed(() => Number(form.defaultTargetWords))
-const refreshSecondsNumber = computed(() => Number(form.taskRefreshSeconds))
-const targetWordsValid = computed(() => (
-  Number.isInteger(targetWordsNumber.value)
-  && targetWordsNumber.value > 0
-  && targetWordsNumber.value <= 10000000
-))
-const refreshSecondsValid = computed(() => (
-  Number.isInteger(refreshSecondsNumber.value)
-  && refreshSecondsNumber.value >= 1
-  && refreshSecondsNumber.value <= 60
-))
-const formValid = computed(() => defaultGenreValid.value && targetWordsValid.value && refreshSecondsValid.value)
-
 const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
-  mutation: (body: {
-    /** 新建作品默认题材。 */
-    defaultGenre: string
-    /** 新建作品默认目标字数。 */
-    defaultTargetWords: number
-    /** 任务与审批页刷新间隔（秒）。 */
-    taskRefreshSeconds: number
-  }) => $fetch<WorkspaceSettingsDto>('/api/settings', {
+  mutation: (body: SettingsSchema) => $fetch<WorkspaceSettingsDto>('/api/settings', {
     method: 'PATCH',
     body
   }),
@@ -59,21 +58,9 @@ const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
 })
 
 /** 保存工作台默认设置。 */
-async function saveSettings() {
-  if (!formValid.value) {
-    toast.add({
-      title: '请检查设置项',
-      description: '题材不能为空且不超过 50 字，目标字数需为正整数，刷新间隔需为 1–60 之间的整数',
-      color: 'warning'
-    })
-    return
-  }
+async function saveSettings(event: FormSubmitEvent<SettingsSchema>) {
   try {
-    await saveSettingsMutation({
-      defaultGenre: form.defaultGenre.trim(),
-      defaultTargetWords: targetWordsNumber.value,
-      taskRefreshSeconds: refreshSecondsNumber.value
-    })
+    await saveSettingsMutation(event.data)
     toast.add({
       title: '工作台设置已保存',
       color: 'success'
@@ -81,7 +68,7 @@ async function saveSettings() {
   } catch (error) {
     toast.add({
       title: '保存工作台设置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -100,9 +87,20 @@ async function saveSettings() {
         保存于服务端工作区设置，新建作品时会作为默认值填入，之后仍可在创建时单独调整。
       </p>
 
-      <form
+      <InlineError
+        v-if="settingsError"
+        title="加载工作台设置失败"
+        :message="settingsError"
+        @retry="refreshSettings()"
+      />
+
+      <UForm
+        v-else
+        id="settings-form"
+        :schema="settingsSchema"
+        :state="form"
         class="setting-form"
-        @submit.prevent="saveSettings"
+        @submit="saveSettings"
       >
         <div class="setting-row">
           <div class="setting-row__label">
@@ -112,19 +110,14 @@ async function saveSettings() {
             </p>
           </div>
           <div class="setting-row__control">
-            <UInput
-              v-model="form.defaultGenre"
-              :maxlength="NOVEL_GENRE_MAX_LENGTH"
-              placeholder="例如：东方悬疑"
-              class="w-full"
-              :color="defaultGenreValid ? undefined : 'error'"
-            />
-            <p
-              v-if="!defaultGenreValid"
-              class="setting-row__error"
-            >
-              请输入不超过 50 字的题材
-            </p>
+            <UFormField name="defaultGenre">
+              <UInput
+                v-model="form.defaultGenre"
+                :maxlength="NOVEL_GENRE_MAX_LENGTH"
+                placeholder="例如：东方悬疑"
+                class="w-full"
+              />
+            </UFormField>
           </div>
         </div>
 
@@ -136,21 +129,16 @@ async function saveSettings() {
             </p>
           </div>
           <div class="setting-row__control">
-            <UInput
-              v-model="form.defaultTargetWords"
-              type="number"
-              min="1"
-              max="10000000"
-              step="1"
-              class="w-full"
-              :color="targetWordsValid ? undefined : 'error'"
-            />
-            <p
-              v-if="!targetWordsValid"
-              class="setting-row__error"
-            >
-              请输入大于 0 的整数
-            </p>
+            <UFormField name="defaultTargetWords">
+              <UInput
+                v-model="form.defaultTargetWords"
+                type="number"
+                min="1"
+                max="10000000"
+                step="1"
+                class="w-full"
+              />
+            </UFormField>
           </div>
         </div>
 
@@ -162,34 +150,30 @@ async function saveSettings() {
             </p>
           </div>
           <div class="setting-row__control">
-            <UInput
-              v-model="form.taskRefreshSeconds"
-              type="number"
-              min="1"
-              max="60"
-              step="1"
-              class="w-full"
-              :color="refreshSecondsValid ? undefined : 'error'"
-            />
-            <p
-              v-if="!refreshSecondsValid"
-              class="setting-row__error"
-            >
-              请输入 1–60 之间的整数
-            </p>
+            <UFormField name="taskRefreshSeconds">
+              <UInput
+                v-model="form.taskRefreshSeconds"
+                type="number"
+                min="1"
+                max="60"
+                step="1"
+                class="w-full"
+              />
+            </UFormField>
           </div>
         </div>
 
         <div class="setting-actions">
           <UButton
             type="submit"
+            form="settings-form"
             icon="i-lucide-check"
             label="保存设置"
             :loading="saving"
-            :disabled="saving || !formValid"
+            :disabled="saving"
           />
         </div>
-      </form>
+      </UForm>
     </section>
 
     <section class="section-block">
@@ -262,12 +246,6 @@ async function saveSettings() {
 
 .setting-row__control {
   min-width: 0;
-}
-
-.setting-row__error {
-  margin-top: 0.35rem;
-  font-size: 0.75rem;
-  color: var(--ui-error);
 }
 
 .setting-actions {

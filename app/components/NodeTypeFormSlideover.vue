@@ -1,6 +1,7 @@
 <!-- 编辑节点类型和字段。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
@@ -23,28 +24,6 @@ const emit = defineEmits<{
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const typeForm = reactive<{
-  /** 类型。 */
-  type: string
-  /** 名称。 */
-  name: string
-  /** 描述。 */
-  description: string
-  /** 图标。 */
-  icon: NodeTypeIcon
-  /** 颜色。 */
-  color: SemanticColor
-  /** 字段列表。 */
-  fields: NodeTypeField[]
-}>({
-  type: '',
-  name: '',
-  description: '',
-  icon: 'i-lucide-shapes',
-  color: 'primary',
-  fields: []
-})
-
 const editingTypeId = computed(() => props.type?.id ?? null)
 
 const nodeTypeFieldSchema = z.object({
@@ -54,7 +33,7 @@ const nodeTypeFieldSchema = z.object({
   required: z.boolean(),
   default: z.unknown().optional(),
   options: z.array(z.string()).optional(),
-  description: z.string().optional()
+  description: z.string().trim().optional()
 }).superRefine((field, ctx) => {
   if (field.type === 'enum' && !field.options?.length) {
     ctx.addIssue({ code: 'custom', message: `枚举字段「${field.label}」需要至少一个选项`, path: ['options'] })
@@ -64,7 +43,7 @@ const nodeTypeFieldSchema = z.object({
 const typeSchema = z.object({
   type: z.string().regex(/^[a-z0-9]+$/, 'type 只能包含小写字母和数字'),
   name: z.string().trim().min(1, '请填写类型名称'),
-  description: z.string(),
+  description: z.string().trim(),
   icon: z.enum(NODE_TYPE_ICONS, '图标不合法'),
   color: z.enum(SEMANTIC_COLORS, '颜色不合法'),
   fields: z.array(nodeTypeFieldSchema).superRefine((fields, ctx) => {
@@ -80,6 +59,15 @@ const typeSchema = z.object({
   if (props.types.some(type => type.type === value.type && type.id !== editingTypeId.value)) {
     ctx.addIssue({ code: 'custom', message: '这个 type 已经存在', path: ['type'] })
   }
+})
+type TypeSchema = z.output<typeof typeSchema>
+const typeForm = reactive<Partial<TypeSchema>>({
+  type: '',
+  name: '',
+  description: '',
+  icon: 'i-lucide-shapes',
+  color: 'primary',
+  fields: []
 })
 
 /** reset类型Form。 */
@@ -120,8 +108,9 @@ watch(open, (isOpen) => {
 
 /** 添加类型 字段。 */
 function addTypeField() {
-  typeForm.fields.push({
-    key: `field_${typeForm.fields.length + 1}`,
+  const fields = typeForm.fields ??= []
+  fields.push({
+    key: `field_${fields.length + 1}`,
     label: '新字段',
     type: 'string',
     required: false
@@ -132,7 +121,7 @@ function addTypeField() {
  * @param index - 索引
  */
 function removeTypeField(index: number) {
-  typeForm.fields.splice(index, 1)
+  typeForm.fields?.splice(index, 1)
 }
 
 /** 设置字段 类型。
@@ -183,33 +172,28 @@ interface NodeTypePayload {
 const { mutateAsync: saveTypeMutation, isLoading: saving } = useMutation({
   mutation: async (input: { id?: string, body: NodeTypePayload }) => {
     if (input.id) {
-      await $fetch(`/api/node-types/${input.id}`, { method: 'PATCH', body: input.body })
+      await $fetch(`/api/novels/${props.novelId}/node-types/${input.id}`, { method: 'PATCH', body: input.body })
       return
     }
-    await $fetch('/api/node-types', { method: 'POST', body: { novelId: props.novelId, ...input.body } })
+    await $fetch(`/api/novels/${props.novelId}/node-types`, { method: 'POST', body: input.body })
   },
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.novelId) })
 })
 
 const { mutateAsync: removeTypeMutation, isLoading: removing } = useMutation({
-  mutation: (id: string) => $fetch(`/api/node-types/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch(`/api/novels/${props.novelId}/node-types/${id}`, { method: 'DELETE' }),
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.novelId) })
 })
 
 /** 保存类型。 */
-async function saveType() {
-  const fields = typeForm.fields.map(field => ({
-    ...field,
-    label: field.label.trim(),
-    options: field.type === 'enum' && field.options ? [...field.options] : undefined
-  }))
-  const payload = {
-    type: typeForm.type,
-    name: typeForm.name.trim(),
-    description: typeForm.description.trim() || null,
-    icon: typeForm.icon,
-    color: typeForm.color,
-    fields
+async function saveType(event: FormSubmitEvent<TypeSchema>) {
+  const payload: NodeTypePayload = {
+    ...event.data,
+    description: event.data.description || null,
+    fields: event.data.fields.map(field => ({
+      ...field,
+      options: field.type === 'enum' && field.options ? [...field.options] : undefined
+    }))
   }
 
   try {
@@ -224,7 +208,7 @@ async function saveType() {
   } catch (error) {
     toast.add({
       title: '保存类型失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -237,11 +221,19 @@ async function removeEditingType() {
   }
   try {
     await removeTypeMutation(props.type.id)
-  } catch {
+  } catch (error) {
+    if (getErrorStatusCode(error) === 409) {
+      toast.add({
+        title: '暂时不能移除类型',
+        description: getErrorMessage(error, `「${props.type.name}」下仍有节点，或类型不存在。`),
+        color: 'warning'
+      })
+      return
+    }
     toast.add({
-      title: '暂时不能移除类型',
-      description: `「${props.type.name}」下仍有节点，或类型不存在。`,
-      color: 'warning'
+      title: '移除类型失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
     })
     return
   }
@@ -342,7 +334,7 @@ async function removeEditingType() {
 
           <div class="space-y-2">
             <div
-              v-for="(field, index) in typeForm.fields"
+              v-for="(field, index) in (typeForm.fields ?? [])"
               :key="index"
               class="space-y-2 rounded-lg border border-default p-3"
             >

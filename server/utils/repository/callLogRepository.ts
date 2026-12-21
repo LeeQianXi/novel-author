@@ -1,46 +1,76 @@
 /** 记录模型调用用量和耗时。 */
 import { randomUUID } from 'node:crypto'
-import { pool } from '../../database/client.ts'
+import { and, desc, eq, sql } from 'drizzle-orm'
+import { db } from '../../database/client.ts'
+import {
+  approval,
+  checkerCallLog,
+  goal,
+  novel,
+  plannerCallLog,
+  task,
+  workerCallLog
+} from '../../database/schema.ts'
 
 /** 列出call Logs。 */
 export async function listCallLogs(): Promise<CallLogDto[]> {
-  const result = await pool.query<{
-    /** ID。 */
-    id: string
-    novelId: string
-    title: string | null
-    identity: AgentIdentity
-    model: string
-    /** 输入Tokens。 */
-    inputTokens: number
-    outputTokens: number
-    latencyMs: number
-    success: boolean
-    createdAt: Date
-  }>(`
-    select * from (
-      select l.id, n.external_id as "novelId", g.title as title, 'planner'::text as identity, l.model,
-        l.input_tokens as "inputTokens", l.output_tokens as "outputTokens",
-        l.latency_ms as "latencyMs", l.success, l.created_at as "createdAt"
-      from planner_call_log l
-      join novel n on n.id = l.novel_id
-      join goal g on g.novel_id = l.novel_id and g.id = l.goal_id
-      union all
-      select l.id, n.external_id, t.title, 'worker'::text, l.model,
-        l.input_tokens, l.output_tokens, l.latency_ms, l.success, l.created_at
-      from worker_call_log l
-      join novel n on n.id = l.novel_id
-      join task t on t.id = l.task_id
-      union all
-      select l.id, n.external_id, a.title, 'checker'::text, l.model,
-        l.input_tokens, l.output_tokens, l.latency_ms, l.success, l.created_at
-      from checker_call_log l
-      join novel n on n.id = l.novel_id
-      join approval a on a.id = l.approval_id
-    ) logs
-    order by logs."createdAt" desc
-    limit 500`)
-  return result.rows.map(row => ({
+  const plannerLogs = db.select({
+    id: plannerCallLog.id,
+    novelId: novel.externalId,
+    title: goal.title,
+    identity: sql<AgentIdentity>`'planner'`.as('identity'),
+    model: plannerCallLog.model,
+    inputTokens: plannerCallLog.inputTokens,
+    outputTokens: plannerCallLog.outputTokens,
+    latencyMs: plannerCallLog.latencyMs,
+    success: plannerCallLog.success,
+    createdAt: plannerCallLog.createdAt
+  })
+    .from(plannerCallLog)
+    .innerJoin(novel, eq(novel.id, plannerCallLog.novelId))
+    .innerJoin(goal, and(eq(goal.novelId, plannerCallLog.novelId), eq(goal.id, plannerCallLog.goalId)))
+
+  const workerLogs = db.select({
+    id: workerCallLog.id,
+    novelId: novel.externalId,
+    title: task.title,
+    identity: sql<AgentIdentity>`'worker'`.as('identity'),
+    model: workerCallLog.model,
+    inputTokens: workerCallLog.inputTokens,
+    outputTokens: workerCallLog.outputTokens,
+    latencyMs: workerCallLog.latencyMs,
+    success: workerCallLog.success,
+    createdAt: workerCallLog.createdAt
+  })
+    .from(workerCallLog)
+    .innerJoin(novel, eq(novel.id, workerCallLog.novelId))
+    .innerJoin(task, eq(task.id, workerCallLog.taskId))
+
+  const checkerLogs = db.select({
+    id: checkerCallLog.id,
+    novelId: novel.externalId,
+    title: approval.title,
+    identity: sql<AgentIdentity>`'checker'`.as('identity'),
+    model: checkerCallLog.model,
+    inputTokens: checkerCallLog.inputTokens,
+    outputTokens: checkerCallLog.outputTokens,
+    latencyMs: checkerCallLog.latencyMs,
+    success: checkerCallLog.success,
+    createdAt: checkerCallLog.createdAt
+  })
+    .from(checkerCallLog)
+    .innerJoin(novel, eq(novel.id, checkerCallLog.novelId))
+    .innerJoin(approval, eq(approval.id, checkerCallLog.approvalId))
+
+  const logs = plannerLogs
+    .unionAll(workerLogs)
+    .unionAll(checkerLogs)
+    .as('logs')
+  const rows = await db.select()
+    .from(logs)
+    .orderBy(desc(logs.createdAt))
+    .limit(500)
+  return rows.map(row => ({
     id: row.id,
     novelId: row.novelId,
     title: row.title,
@@ -76,33 +106,49 @@ export interface RecordCallInput {
 }
 
 export async function recordCall(input: RecordCallInput) {
-  const common = [input.model, input.providerId ?? null, input.modelId ?? null,
-    input.inputTokens, input.outputTokens, input.latencyMs, input.success]
+  if (input.identity === 'planner' && (input.goalId === undefined || input.goalId === null)) {
+    throw new Error('规划者调用日志缺少目标 ID')
+  }
+  if (input.identity === 'worker' && !input.taskId) {
+    throw new Error('执行者调用日志缺少任务 ID')
+  }
+  if (input.identity === 'checker' && !input.approvalId) {
+    throw new Error('检查者调用日志缺少审批 ID')
+  }
+  const target = await db.select({ id: novel.id })
+    .from(novel)
+    .where(eq(novel.externalId, input.novelId))
+    .limit(1)
+  if (!target[0]) return
+  const common = {
+    novelId: target[0].id,
+    model: input.model,
+    providerId: input.providerId ?? null,
+    modelId: input.modelId ?? null,
+    inputTokens: input.inputTokens,
+    outputTokens: input.outputTokens,
+    latencyMs: input.latencyMs,
+    success: input.success
+  }
   if (input.identity === 'planner') {
-    if (input.goalId === undefined || input.goalId === null) throw new Error('规划者调用日志缺少目标 ID')
-    await pool.query(
-      `insert into planner_call_log
-         (id, novel_id, goal_id, model, provider_id, model_id, input_tokens, output_tokens, latency_ms, success)
-       select $1, id, $3, $4, $5, $6, $7, $8, $9, $10 from novel where external_id = $2`,
-      [randomUUID(), input.novelId, input.goalId, ...common]
-    )
+    await db.insert(plannerCallLog).values({
+      id: randomUUID(),
+      ...common,
+      goalId: input.goalId!
+    })
     return
   }
   if (input.identity === 'worker') {
-    if (!input.taskId) throw new Error('执行者调用日志缺少任务 ID')
-    await pool.query(
-      `insert into worker_call_log
-         (id, novel_id, task_id, model, provider_id, model_id, input_tokens, output_tokens, latency_ms, success)
-       select $1, id, $3, $4, $5, $6, $7, $8, $9, $10 from novel where external_id = $2`,
-      [randomUUID(), input.novelId, input.taskId, ...common]
-    )
+    await db.insert(workerCallLog).values({
+      id: randomUUID(),
+      ...common,
+      taskId: input.taskId!
+    })
     return
   }
-  if (!input.approvalId) throw new Error('检查者调用日志缺少审批 ID')
-  await pool.query(
-    `insert into checker_call_log
-       (id, novel_id, approval_id, model, provider_id, model_id, input_tokens, output_tokens, latency_ms, success)
-     select $1, id, $3, $4, $5, $6, $7, $8, $9, $10 from novel where external_id = $2`,
-    [randomUUID(), input.novelId, input.approvalId, ...common]
-  )
+  await db.insert(checkerCallLog).values({
+    id: randomUUID(),
+    ...common,
+    approvalId: input.approvalId!
+  })
 }

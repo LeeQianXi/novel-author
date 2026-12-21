@@ -2,7 +2,7 @@
 export default defineEventHandler(async (event) => {
   const novelId = await readIdParam(event, '小说')
   if (!(await novelExists(novelId))) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
   return listApprovals(novelId)
 })

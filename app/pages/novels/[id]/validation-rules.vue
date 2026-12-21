@@ -1,6 +1,7 @@
 <!-- 管理章节校验规则。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { ValidationRuleVo } from '~/types/vo'
 
 const route = useRoute()
@@ -9,11 +10,18 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const rulesQuery = useNovelValidationRulesQuery(novelId)
-await Promise.all([novelQuery.refresh(), rulesQuery.refresh()])
-const { data: rules } = rulesQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: rules,
+  error: rulesQueryError,
+  refresh: refreshRules
+} = useNovelValidationRulesQuery(novelId)
+const rulesError = computed(() => (
+  rulesQueryError.value
+    ? getErrorMessage(rulesQueryError.value, '加载校验规则失败')
+    : ''
+))
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 
 useHead({
   title: () => project.value ? `${project.value.title} · 校验规则` : '校验规则'
@@ -31,22 +39,17 @@ const severityMeta: Record<ValidationRuleSeverity, { label: string, color: Seman
   suggestion: { label: '建议', color: 'info' }
 }
 
-/** 规则 Form的数据结构。 */
-interface RuleForm {
-  /** 名称。 */
-  name: string
-  /** 描述。 */
-  description: string
-  /** 执行指令。 */
-  instruction: string
-  /** 严重程度。 */
-  severity: ValidationRuleSeverity
-  /** 是否启用。 */
-  enabled: boolean
-}
+const ruleSchema = z.object({
+  name: z.string().trim().min(1, '规则名称不能为空'),
+  description: z.string().trim(),
+  instruction: z.string().trim().min(1, '判定指令不能为空'),
+  severity: z.enum(VALIDATION_RULE_SEVERITIES, '严重度不合法'),
+  enabled: z.boolean()
+})
+type RuleSchema = z.output<typeof ruleSchema>
 
 /** emptyForm。 */
-function emptyForm(): RuleForm {
+function emptyForm(): Partial<RuleSchema> {
   return {
     name: '',
     description: '',
@@ -56,14 +59,7 @@ function emptyForm(): RuleForm {
   }
 }
 
-const form = reactive<RuleForm>(emptyForm())
-const ruleSchema = z.object({
-  name: z.string().trim().min(1, '规则名称不能为空'),
-  description: z.string(),
-  instruction: z.string().trim().min(1, '判定指令不能为空'),
-  severity: z.enum(VALIDATION_RULE_SEVERITIES, '严重度不合法'),
-  enabled: z.boolean()
-})
+const form = reactive<Partial<RuleSchema>>(emptyForm())
 
 const editingRuleId = ref<string | null>(null)
 const formOpen = ref(false)
@@ -74,14 +70,14 @@ const deletingRule = ref<ValidationRuleVo | null>(null)
 const formTitle = computed(() => editingRuleId.value ? '编辑规则' : '新建规则')
 
 const { mutateAsync: saveRuleMutation, isLoading: saving } = useMutation({
-  mutation: async (input: { id: string | null, body: RuleForm }) => toValidationRuleVo(input.id
-    ? await $fetch<ValidationRuleDto>(`/api/rules/${input.id}`, { method: 'PATCH', body: input.body })
+  mutation: async (input: { id: string | null, body: RuleSchema }) => toValidationRuleVo(input.id
+    ? await $fetch<ValidationRuleDto>(`/api/novels/${novelId.value}/rules/${input.id}`, { method: 'PATCH', body: input.body })
     : await $fetch<ValidationRuleDto>(`/api/novels/${novelId.value}/rules`, { method: 'POST', body: input.body })),
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(novelId.value) })
 })
 
 const { mutateAsync: toggleRuleMutation } = useMutation({
-  mutation: (input: { id: string, enabled: boolean }) => $fetch(`/api/rules/${input.id}`, {
+  mutation: (input: { id: string, enabled: boolean }) => $fetch(`/api/novels/${novelId.value}/rules/${input.id}`, {
     method: 'PATCH',
     body: { enabled: input.enabled }
   }),
@@ -89,7 +85,7 @@ const { mutateAsync: toggleRuleMutation } = useMutation({
 })
 
 const { mutateAsync: removeRuleMutation, isLoading: deleting } = useMutation({
-  mutation: (id: string) => $fetch(`/api/rules/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch(`/api/novels/${novelId.value}/rules/${id}`, { method: 'DELETE' }),
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(novelId.value) })
 })
 
@@ -129,14 +125,8 @@ function openDelete(rule: ValidationRuleVo) {
 }
 
 /** 保存规则。 */
-async function saveRule() {
-  const body = {
-    name: form.name.trim(),
-    description: form.description.trim(),
-    instruction: form.instruction.trim(),
-    severity: form.severity,
-    enabled: form.enabled
-  }
+async function saveRule(event: FormSubmitEvent<RuleSchema>) {
+  const body = event.data
   try {
     await saveRuleMutation({ id: editingRuleId.value, body })
     toast.add({
@@ -148,7 +138,7 @@ async function saveRule() {
   } catch (error) {
     toast.add({
       title: '保存规则失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -173,7 +163,7 @@ async function toggleRule(rule: ValidationRuleVo, enabled: boolean) {
     )
     toast.add({
       title: '更新规则状态失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -196,7 +186,7 @@ async function removeRule() {
   } catch (error) {
     toast.add({
       title: '删除规则失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -244,8 +234,15 @@ async function removeRule() {
             />
           </div>
 
+          <InlineError
+            v-if="rulesError"
+            title="加载校验规则失败"
+            :message="rulesError"
+            @retry="refreshRules()"
+          />
+
           <div
-            v-if="rules.length"
+            v-else-if="rules.length"
             class="divide-y divide-default border-y border-default"
           >
             <article

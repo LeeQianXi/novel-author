@@ -8,15 +8,20 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
+const { data: novel } = useNovelQuery(novelId)
 const chapterId = computed(() => String(route.params.chapterId))
-const chapterQuery = useChapterQuery(chapterId)
-await Promise.all([
-  novelQuery.refresh(),
-  chapterQuery.refresh().catch(() => undefined)
-])
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
-const chapter = computed(() => chapterQuery.data.value ?? null)
+const {
+  data: chapterData,
+  error: chapterError,
+  isLoading: chapterLoading,
+  refresh: refreshChapter
+} = useChapterQuery(novelId, chapterId)
+const chapterNotFound = computed(() => getErrorStatusCode(chapterError.value) === 404)
+const chapterErrorMessage = computed(() => (
+  chapterError.value ? getErrorMessage(chapterError.value, '加载章节失败') : ''
+))
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
+const chapter = computed(() => chapterData.value ?? null)
 
 /** 处理分卷 显示名称。
  * @param title - 标题
@@ -49,7 +54,7 @@ const saveStatusMeta = computed<{ label: string, tone: SaveStatus }>(() => {
 })
 
 const { mutateAsync: saveChapterMutation } = useMutation({
-  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch<ChapterDto>(`/api/chapters/${input.id}`, {
+  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters/${input.id}`, {
     method: 'PATCH',
     body: {
       title: input.title,
@@ -61,7 +66,7 @@ const { mutateAsync: saveChapterMutation } = useMutation({
 })
 
 const { mutateAsync: submitChapterMutation } = useMutation({
-  mutation: (id: string) => $fetch(`/api/chapters/${id}/submit`, { method: 'POST' }),
+  mutation: (id: string) => $fetch(`/api/novels/${novelId.value}/chapters/${id}/submit`, { method: 'POST' }),
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) })
 })
 
@@ -86,7 +91,7 @@ async function saveChapter(id: string) {
     saveStatus.value = 'error'
     toast.add({
       title: '章节保存失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -132,10 +137,6 @@ onBeforeRouteLeave(async () => {
 onBeforeRouteUpdate(async () => {
   await flushChapterSaves()
   saveStatus.value = 'saved'
-})
-
-watch(chapterId, async () => {
-  await chapterQuery.refresh().catch(() => undefined)
 })
 
 const title = computed({
@@ -200,12 +201,20 @@ async function submit() {
     return
   }
   await flushChapterSaves()
-  await submitChapterMutation(chapter.value.id)
-  updateChapterInCache(chapter.value.id, { status: 'review', updatedAtLabel: '刚刚' })
-  toast.add({
-    title: '已标记为待审',
-    color: 'success'
-  })
+  try {
+    await submitChapterMutation(chapter.value.id)
+    updateChapterInCache(chapter.value.id, { status: 'review', updatedAtLabel: '刚刚' })
+    toast.add({
+      title: '已标记为待审',
+      color: 'success'
+    })
+  } catch (error) {
+    toast.add({
+      title: '提交修订失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
+    })
+  }
 }
 
 /** generate。 */
@@ -314,9 +323,15 @@ function generate() {
               v-else
               class="editor__empty"
             >
+              <UIcon
+                v-if="chapterLoading"
+                name="i-lucide-loader-circle"
+                class="editor__loading animate-spin"
+              />
               <UEmpty
-                icon="i-lucide-file-x"
-                title="章节不存在"
+                v-else-if="!chapterErrorMessage || chapterNotFound"
+                :icon="chapterNotFound ? 'i-lucide-triangle-alert' : 'i-lucide-file-x'"
+                :title="chapterNotFound ? '找不到这个章节' : '章节不存在'"
                 variant="naked"
               >
                 <template #actions>
@@ -327,6 +342,25 @@ function generate() {
                   />
                 </template>
               </UEmpty>
+
+              <div
+                v-else
+                class="editor__empty-error"
+              >
+                <InlineError
+                  title="加载章节失败"
+                  :message="chapterErrorMessage"
+                  @retry="refreshChapter()"
+                />
+                <UButton
+                  class="self-start"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-arrow-left"
+                  label="返回章节目录"
+                  :to="`/novels/${novelId}/chapters`"
+                />
+              </div>
             </div>
           </section>
 
@@ -530,6 +564,19 @@ function generate() {
   padding: 1.5rem;
   place-items: center;
   text-align: center;
+}
+
+.editor__loading {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ui-text-muted);
+}
+
+.editor__empty-error {
+  display: grid;
+  gap: 0.75rem;
+  width: min(100%, 32rem);
+  text-align: left;
 }
 
 .editor__aside {

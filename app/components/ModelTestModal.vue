@@ -1,5 +1,7 @@
 <!-- 测试模型连接。 -->
 <script setup lang="ts">
+import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { ModelInfoVo, ProviderVo } from '~/types/vo'
 
 const props = defineProps<{
@@ -14,7 +16,13 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 const testing = ref(false)
 const hasTested = ref(false)
-const selectedModelId = ref('')
+const testSchema = z.object({
+  model: z.string().min(1, '请选择测试模型')
+})
+type TestSchema = z.output<typeof testSchema>
+const testForm = reactive<Partial<TestSchema>>({
+  model: ''
+})
 const testOutput = ref('准备测试。点击「开始测试」开始…')
 
 const protocolMeta = computed(() => (
@@ -27,14 +35,15 @@ const modelItems = computed(() => props.models.map(model => ({
   label: model.name,
   value: model.id
 })))
-const selectedModelRawId = computed(() => (
-  selectedModelId.value.split(':').slice(1).join(':') || selectedModelId.value
-))
+const selectedModelRawId = computed(() => {
+  const model = testForm.model ?? ''
+  return model.split(':').slice(1).join(':') || model
+})
 const testPrompt = 'hi'
 
 /** resetTest。 */
 function resetTest() {
-  selectedModelId.value = props.modelId && props.models.some(model => model.id === props.modelId)
+  testForm.model = props.modelId && props.models.some(model => model.id === props.modelId)
     ? props.modelId
     : props.models[0]?.id ?? ''
   hasTested.value = false
@@ -47,7 +56,7 @@ watch(() => [open.value, props.provider?.id, props.modelId], () => {
   }
 }, { immediate: true })
 
-watch(selectedModelId, () => {
+watch(() => testForm.model, () => {
   if (!testing.value) {
     hasTested.value = false
     testOutput.value = '准备测试。点击「开始测试」开始…'
@@ -55,35 +64,22 @@ watch(selectedModelId, () => {
 })
 
 /** 执行test。 */
-async function runTest() {
-  if (!props.provider || !selectedModelId.value || testing.value) {
+async function runTest(event: FormSubmitEvent<TestSchema>) {
+  if (!props.provider || testing.value) {
     return
   }
   testing.value = true
   hasTested.value = false
   testOutput.value = '正在测试，请稍候…'
+  const startedAt = performance.now()
   try {
     const result = await $fetch<ModelTestResultDto>('/api/models/test', {
       method: 'POST',
       body: {
-        model: selectedModelId.value
+        model: event.data.model
       }
     })
     hasTested.value = true
-    const latency = result.latencyMs !== undefined ? `${result.latencyMs} ms` : '—'
-    if (!result.ok) {
-      testOutput.value = [
-        `开始测试账号：${props.provider.name}`,
-        `账号类型：${props.provider.hasKey ? 'apikey' : 'local'}`,
-        `使用模型：${selectedModelRawId.value}`,
-        `发送测试消息："${testPrompt}"`,
-        `耗时：${latency}`,
-        '',
-        '请求失败：',
-        result.error || '模型测试失败'
-      ].join('\n')
-      return
-    }
     testOutput.value = [
       `开始测试账号：${props.provider.name}`,
       `账号类型：${props.provider.hasKey ? 'apikey' : 'local'}`,
@@ -91,21 +87,23 @@ async function runTest() {
       `使用模型：${selectedModelRawId.value}`,
       `发送测试消息："${testPrompt}"`,
       '响应：',
-      result.output || '模型返回了空文本',
-      `耗时：${latency}`,
+      result.output,
+      `耗时：${result.latencyMs} ms`,
       '',
       '测试完成！'
     ].join('\n')
   } catch (error) {
     hasTested.value = true
+    const latency = `${Math.round(performance.now() - startedAt)} ms`
     testOutput.value = [
       `开始测试账号：${props.provider.name}`,
       `账号类型：${props.provider.hasKey ? 'apikey' : 'local'}`,
       `使用模型：${selectedModelRawId.value}`,
       `发送测试消息："${testPrompt}"`,
+      `耗时：${latency}`,
       '',
       '请求失败：',
-      error instanceof Error ? error.message : '请稍后重试'
+      getErrorMessage(error, '模型测试失败')
     ].join('\n')
   } finally {
     testing.value = false
@@ -120,9 +118,13 @@ async function runTest() {
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>
-      <div
+      <UForm
         v-if="provider"
+        id="model-test-form"
+        :schema="testSchema"
+        :state="testForm"
         class="model-test-panel"
+        @submit="runTest"
       >
         <div class="model-test__account">
           <span class="model-test__account-icon">
@@ -156,9 +158,12 @@ async function runTest() {
           </UBadge>
         </div>
 
-        <UFormField label="选择测试模型">
+        <UFormField
+          name="model"
+          label="选择测试模型"
+        >
           <USelect
-            v-model="selectedModelId"
+            v-model="testForm.model"
             :items="modelItems"
             :disabled="testing"
             class="w-full"
@@ -174,7 +179,7 @@ async function runTest() {
           <span>测试模型</span>
           <span>提示词：&quot;{{ testPrompt }}&quot;</span>
         </div>
-      </div>
+      </UForm>
     </template>
 
     <template #footer>
@@ -187,11 +192,12 @@ async function runTest() {
           @click="open = false"
         />
         <UButton
+          type="submit"
+          form="model-test-form"
           icon="i-lucide-play"
           :label="hasTested ? '重试' : '开始测试'"
           :loading="testing"
-          :disabled="!provider || !selectedModelId"
-          @click="runTest"
+          :disabled="!provider || testing"
         />
       </div>
     </template>

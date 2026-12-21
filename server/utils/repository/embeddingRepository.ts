@@ -1,5 +1,7 @@
 /** 读写向量索引及相似度检索数据。 */
-import { pool } from '../../database/client.ts'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { db } from '../../database/client.ts'
+import { chapterEmbedding, nodeEmbedding, novel } from '../../database/schema.ts'
 
 /** Stored 向量 Record的数据结构。 */
 export interface StoredEmbeddingRecord {
@@ -92,68 +94,42 @@ function parseDbId(value: string) {
     : null
 }
 
-/** Stored Row的数据结构。 */
-interface StoredRow {
-  /** 来源类型。 */
-  sourceType: EmbeddingSourceType
-  /** 来源ID。 */
-  sourceId: number
-  /** 标题。 */
-  title: string
-  /** 分块索引。 */
-  chunkIndex: number
-  /** 文本。 */
-  text: string
-  /** 分块内容摘要。 */
-  chunkHash: string
-  /** 来源摘要。 */
-  sourceHash: string
-  /** 向量。 */
-  embedding: string
-}
-
-/** 检索 Row的数据结构。 */
-interface SearchRow {
-  /** 来源类型。 */
-  sourceType: EmbeddingSourceType
-  /** 来源ID。 */
-  sourceId: number
-  /** 标题。 */
-  title: string
-  /** 分块索引。 */
-  chunkIndex: number
-  /** 文本。 */
-  text: string
-  /** 匹配分数。 */
-  score: number
-}
-
 /** 获取stored 向量列表。
  * @param novelId - 项目 ID
  */
 export async function getStoredEmbeddings(
   novelId: string
 ): Promise<StoredEmbeddingRecord[]> {
-  const result = await pool.query<StoredRow>(
-    `select 'chapter' as "sourceType", ce.chapter_id as "sourceId",
-            ce.title, ce.chunk_index as "chunkIndex", ce.chunk_text as "text",
-            ce.chunk_hash as "chunkHash", ce.source_hash as "sourceHash",
-            ce.embedding::text as embedding
-     from chapter_embedding ce
-     join novel n on n.id = ce.novel_id
-     where n.external_id = $1
-     union all
-     select 'node' as "sourceType", ne.node_id as "sourceId",
-            ne.title, ne.chunk_index as "chunkIndex", ne.chunk_text as "text",
-            ne.chunk_hash as "chunkHash", ne.source_hash as "sourceHash",
-            ne.embedding::text as embedding
-     from node_embedding ne
-     join novel n on n.id = ne.novel_id
-     where n.external_id = $1
-     order by "sourceType", "sourceId", "chunkIndex"`,
-    [novelId]
-  )
-  return result.rows.map(row => ({
+  const chapterRows = db.select({
+    sourceType: sql<EmbeddingSourceType>`'chapter'`.as('sourceType'),
+    sourceId: chapterEmbedding.chapterId,
+    title: chapterEmbedding.title,
+    chunkIndex: chapterEmbedding.chunkIndex,
+    text: chapterEmbedding.chunkText,
+    chunkHash: chapterEmbedding.chunkHash,
+    sourceHash: chapterEmbedding.sourceHash,
+    embedding: chapterEmbedding.embedding
+  }).from(chapterEmbedding)
+    .innerJoin(novel, eq(novel.id, chapterEmbedding.novelId))
+    .where(eq(novel.externalId, novelId))
+
+  const nodeRows = db.select({
+    sourceType: sql<EmbeddingSourceType>`'node'`.as('sourceType'),
+    sourceId: nodeEmbedding.nodeId,
+    title: nodeEmbedding.title,
+    chunkIndex: nodeEmbedding.chunkIndex,
+    text: nodeEmbedding.chunkText,
+    chunkHash: nodeEmbedding.chunkHash,
+    sourceHash: nodeEmbedding.sourceHash,
+    embedding: nodeEmbedding.embedding
+  }).from(nodeEmbedding)
+    .innerJoin(novel, eq(novel.id, nodeEmbedding.novelId))
+    .where(eq(novel.externalId, novelId))
+
+  const stored = chapterRows.unionAll(nodeRows).as('stored')
+  const rows = await db.select().from(stored)
+    .orderBy(asc(stored.sourceType), asc(stored.sourceId), asc(stored.chunkIndex))
+  return rows.map(row => ({
     sourceType: row.sourceType,
     sourceId: String(row.sourceId),
     title: row.title,
@@ -169,22 +145,19 @@ export async function getStoredEmbeddings(
  * @param novelId - 项目 ID
  */
 export async function hasStoredEmbeddings(novelId: string) {
-  const result = await pool.query<{ exists: boolean }>(
-    `select (
-       exists(
-         select 1 from chapter_embedding ce
-         join novel n on n.id = ce.novel_id
-         where n.external_id = $1
-       )
-       or exists(
-         select 1 from node_embedding ne
-         join novel n on n.id = ne.novel_id
-         where n.external_id = $1
-       )
-     ) as "exists"`,
-    [novelId]
-  )
-  return result.rows[0]?.exists ?? false
+  const [chapters, nodes] = await Promise.all([
+    db.select({ id: chapterEmbedding.id })
+      .from(chapterEmbedding)
+      .innerJoin(novel, eq(novel.id, chapterEmbedding.novelId))
+      .where(eq(novel.externalId, novelId))
+      .limit(1),
+    db.select({ id: nodeEmbedding.id })
+      .from(nodeEmbedding)
+      .innerJoin(novel, eq(novel.id, nodeEmbedding.novelId))
+      .where(eq(novel.externalId, novelId))
+      .limit(1)
+  ])
+  return chapters.length > 0 || nodes.length > 0
 }
 
 /** 获取向量 索引 Stats。
@@ -193,54 +166,30 @@ export async function hasStoredEmbeddings(novelId: string) {
 export async function getEmbeddingIndexStats(
   novelId: string
 ): Promise<EmbeddingIndexStats> {
-  const result = await pool.query<{
-    /** 章节列表。 */
-    chapters: number
-    /** 节点列表。 */
-    nodes: number
-    /** 章节文本分块。 */
-    chapterChunks: number
-    /** 节点文本分块。 */
-    nodeChunks: number
-    /** 章节最后一个Indexed时间。 */
-    chapterLastIndexedAt: Date | null
-    /** 节点最后一个Indexed时间。 */
-    nodeLastIndexedAt: Date | null
-  }>(
-    `select
-       (select count(distinct ce.chapter_id)::int
-        from chapter_embedding ce
-        join novel n on n.id = ce.novel_id
-        where n.external_id = $1) as chapters,
-       (select count(distinct ne.node_id)::int
-        from node_embedding ne
-        join novel n on n.id = ne.novel_id
-        where n.external_id = $1) as nodes,
-       (select count(*)::int
-        from chapter_embedding ce
-        join novel n on n.id = ce.novel_id
-        where n.external_id = $1) as "chapterChunks",
-       (select count(*)::int
-        from node_embedding ne
-        join novel n on n.id = ne.novel_id
-        where n.external_id = $1) as "nodeChunks",
-       (select max(ce.updated_at)
-        from chapter_embedding ce
-        join novel n on n.id = ce.novel_id
-        where n.external_id = $1) as "chapterLastIndexedAt",
-       (select max(ne.updated_at)
-        from node_embedding ne
-        join novel n on n.id = ne.novel_id
-        where n.external_id = $1) as "nodeLastIndexedAt"`,
-    [novelId]
-  )
-  const row = result.rows[0]
-  const candidates = [row?.chapterLastIndexedAt, row?.nodeLastIndexedAt]
+  const [chapterStats, nodeStats] = await Promise.all([
+    db.select({
+      chapters: sql<number>`count(distinct ${chapterEmbedding.chapterId})::int`.as('chapters'),
+      chunks: sql<number>`count(*)::int`.as('chunks'),
+      lastIndexedAt: sql<Date | null>`max(${chapterEmbedding.updatedAt})`.as('lastIndexedAt')
+    }).from(chapterEmbedding)
+      .innerJoin(novel, eq(novel.id, chapterEmbedding.novelId))
+      .where(eq(novel.externalId, novelId)),
+    db.select({
+      nodes: sql<number>`count(distinct ${nodeEmbedding.nodeId})::int`.as('nodes'),
+      chunks: sql<number>`count(*)::int`.as('chunks'),
+      lastIndexedAt: sql<Date | null>`max(${nodeEmbedding.updatedAt})`.as('lastIndexedAt')
+    }).from(nodeEmbedding)
+      .innerJoin(novel, eq(novel.id, nodeEmbedding.novelId))
+      .where(eq(novel.externalId, novelId))
+  ])
+  const chapterRow = chapterStats[0]
+  const nodeRow = nodeStats[0]
+  const candidates = [chapterRow?.lastIndexedAt, nodeRow?.lastIndexedAt]
     .filter((value): value is Date => value instanceof Date)
   return {
-    chunks: (row?.chapterChunks ?? 0) + (row?.nodeChunks ?? 0),
-    chapters: row?.chapters ?? 0,
-    nodes: row?.nodes ?? 0,
+    chunks: (chapterRow?.chunks ?? 0) + (nodeRow?.chunks ?? 0),
+    chapters: chapterRow?.chapters ?? 0,
+    nodes: nodeRow?.nodes ?? 0,
     lastIndexedAt: candidates.length
       ? new Date(Math.max(...candidates.map(value => value.getTime())))
       : null
@@ -249,18 +198,10 @@ export async function getEmbeddingIndexStats(
 
 /** 清除全部向量索引，用于全局向量化模型或供应方连接变化时失效旧向量。 */
 export async function clearAllEmbeddings() {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    await client.query('delete from chapter_embedding')
-    await client.query('delete from node_embedding')
-    await client.query('commit')
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  await db.transaction(async (tx) => {
+    await tx.delete(chapterEmbedding)
+    await tx.delete(nodeEmbedding)
+  })
 }
 
 /** 检索stored 向量列表。
@@ -278,11 +219,11 @@ export async function searchStoredEmbeddings(
     chapterIds?: string[]
   }
 ): Promise<StoredEmbeddingSearchResult[]> {
-  const novel = await pool.query<{ id: number }>(
-    'select id from novel where external_id = $1',
-    [novelId]
-  )
-  const novelDbId = novel.rows[0]?.id
+  const [novelRow] = await db.select({ id: novel.id })
+    .from(novel)
+    .where(eq(novel.externalId, novelId))
+    .limit(1)
+  const novelDbId = novelRow?.id
   if (novelDbId === undefined) {
     return []
   }
@@ -297,23 +238,21 @@ export async function searchStoredEmbeddings(
   const results: StoredEmbeddingSearchResult[] = []
 
   if (chapterIds === undefined || chapterIds.length) {
-    const params: unknown[] = [novelDbId, vector, candidateLimit]
-    let chapterFilter = ''
-    if (chapterIds !== undefined) {
-      params.push(chapterIds)
-      chapterFilter = ' and ce.chapter_id = any($4::int[])'
-    }
-    const chapters = await pool.query<SearchRow>(
-      `select 'chapter' as "sourceType", ce.chapter_id as "sourceId", ce.title,
-              ce.chunk_index as "chunkIndex", ce.chunk_text as "text",
-              (1 - (ce.embedding <=> $2::vector))::float8 as score
-       from chapter_embedding ce
-       where ce.novel_id = $1${chapterFilter}
-       order by ce.embedding <=> $2::vector
-       limit $3`,
-      params
-    )
-    results.push(...chapters.rows.map(row => ({
+    const chapters = await db.select({
+      sourceType: sql<EmbeddingSourceType>`'chapter'`.as('sourceType'),
+      sourceId: chapterEmbedding.chapterId,
+      title: chapterEmbedding.title,
+      chunkIndex: chapterEmbedding.chunkIndex,
+      text: chapterEmbedding.chunkText,
+      score: sql<number>`(1 - (${chapterEmbedding.embedding} <=> ${vector}::vector))::float8`.as('score')
+    }).from(chapterEmbedding)
+      .where(and(
+        eq(chapterEmbedding.novelId, novelDbId),
+        chapterIds === undefined ? undefined : inArray(chapterEmbedding.chapterId, chapterIds)
+      ))
+      .orderBy(sql`${chapterEmbedding.embedding} <=> ${vector}::vector`)
+      .limit(candidateLimit)
+    results.push(...chapters.map(row => ({
       sourceType: row.sourceType,
       sourceId: String(row.sourceId),
       title: row.title,
@@ -323,17 +262,18 @@ export async function searchStoredEmbeddings(
     })))
   }
 
-  const nodes = await pool.query<SearchRow>(
-    `select 'node' as "sourceType", ne.node_id as "sourceId", ne.title,
-            ne.chunk_index as "chunkIndex", ne.chunk_text as "text",
-            (1 - (ne.embedding <=> $2::vector))::float8 as score
-     from node_embedding ne
-     where ne.novel_id = $1
-     order by ne.embedding <=> $2::vector
-     limit $3`,
-    [novelDbId, vector, candidateLimit]
-  )
-  results.push(...nodes.rows.map(row => ({
+  const nodes = await db.select({
+    sourceType: sql<EmbeddingSourceType>`'node'`.as('sourceType'),
+    sourceId: nodeEmbedding.nodeId,
+    title: nodeEmbedding.title,
+    chunkIndex: nodeEmbedding.chunkIndex,
+    text: nodeEmbedding.chunkText,
+    score: sql<number>`(1 - (${nodeEmbedding.embedding} <=> ${vector}::vector))::float8`.as('score')
+  }).from(nodeEmbedding)
+    .where(eq(nodeEmbedding.novelId, novelDbId))
+    .orderBy(sql`${nodeEmbedding.embedding} <=> ${vector}::vector`)
+    .limit(candidateLimit)
+  results.push(...nodes.map(row => ({
     sourceType: row.sourceType,
     sourceId: String(row.sourceId),
     title: row.title,
@@ -360,22 +300,19 @@ export async function replaceStoredEmbeddings(
     sourceRefs: Array<{ sourceType: EmbeddingSourceType, sourceId: string }>
   }
 ) {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const found = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1 for update',
-      [novelId]
-    )
-    const novelDbId = found.rows[0]?.id
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ id: novel.id })
+      .from(novel)
+      .where(eq(novel.externalId, novelId))
+      .for('update')
+    const novelDbId = found?.id
     if (novelDbId === undefined) {
-      await client.query('rollback')
       return 0
     }
 
     if (options.replaceAll) {
-      await client.query('delete from chapter_embedding where novel_id = $1', [novelDbId])
-      await client.query('delete from node_embedding where novel_id = $1', [novelDbId])
+      await tx.delete(chapterEmbedding).where(eq(chapterEmbedding.novelId, novelDbId))
+      await tx.delete(nodeEmbedding).where(eq(nodeEmbedding.novelId, novelDbId))
     } else {
       const chapterIds = options.sourceRefs
         .filter(ref => ref.sourceType === 'chapter')
@@ -386,16 +323,16 @@ export async function replaceStoredEmbeddings(
         .map(ref => parseDbId(ref.sourceId))
         .filter((id): id is number => id !== null)
       if (chapterIds.length) {
-        await client.query(
-          'delete from chapter_embedding where novel_id = $1 and chapter_id = any($2::int[])',
-          [novelDbId, chapterIds]
-        )
+        await tx.delete(chapterEmbedding).where(and(
+          eq(chapterEmbedding.novelId, novelDbId),
+          inArray(chapterEmbedding.chapterId, chapterIds)
+        ))
       }
       if (nodeIds.length) {
-        await client.query(
-          'delete from node_embedding where novel_id = $1 and node_id = any($2::int[])',
-          [novelDbId, nodeIds]
-        )
+        await tx.delete(nodeEmbedding).where(and(
+          eq(nodeEmbedding.novelId, novelDbId),
+          inArray(nodeEmbedding.nodeId, nodeIds)
+        ))
       }
     }
 
@@ -408,56 +345,32 @@ export async function replaceStoredEmbeddings(
 
     for (let start = 0; start < chapterRecords.length; start += 100) {
       const batch = chapterRecords.slice(start, start + 100)
-      await client.query(
-        `insert into chapter_embedding
-           (novel_id, chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)
-         select $1, u.chapter_id, u.chunk_index, u.title, u.chunk_text, u.chunk_hash,
-                u.source_hash, u.embedding::vector
-         from unnest(
-           $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]
-         ) as u(chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
-        [
-          novelDbId,
-          batch.map(record => record.sourceId),
-          batch.map(record => record.chunkIndex),
-          batch.map(record => record.title),
-          batch.map(record => record.text),
-          batch.map(record => record.chunkHash),
-          batch.map(record => record.sourceHash),
-          batch.map(record => vectorLiteral(record.vector))
-        ]
-      )
+      await tx.insert(chapterEmbedding).values(batch.map(record => ({
+        novelId: novelDbId,
+        chapterId: record.sourceId,
+        chunkIndex: record.chunkIndex,
+        title: record.title,
+        chunkText: record.text,
+        chunkHash: record.chunkHash,
+        sourceHash: record.sourceHash,
+        embedding: record.vector
+      })))
     }
 
     for (let start = 0; start < nodeRecords.length; start += 100) {
       const batch = nodeRecords.slice(start, start + 100)
-      await client.query(
-        `insert into node_embedding
-           (novel_id, node_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)
-         select $1, u.node_id, u.chunk_index, u.title, u.chunk_text, u.chunk_hash,
-                u.source_hash, u.embedding::vector
-         from unnest(
-           $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]
-         ) as u(node_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
-        [
-          novelDbId,
-          batch.map(record => record.sourceId),
-          batch.map(record => record.chunkIndex),
-          batch.map(record => record.title),
-          batch.map(record => record.text),
-          batch.map(record => record.chunkHash),
-          batch.map(record => record.sourceHash),
-          batch.map(record => vectorLiteral(record.vector))
-        ]
-      )
+      await tx.insert(nodeEmbedding).values(batch.map(record => ({
+        novelId: novelDbId,
+        nodeId: record.sourceId,
+        chunkIndex: record.chunkIndex,
+        title: record.title,
+        chunkText: record.text,
+        chunkHash: record.chunkHash,
+        sourceHash: record.sourceHash,
+        embedding: record.vector
+      })))
     }
 
-    await client.query('commit')
     return records.length
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }

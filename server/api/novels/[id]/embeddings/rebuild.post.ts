@@ -3,28 +3,17 @@ export default defineEventHandler(async (event) => {
   const novelId = await readIdParam(event, '小说')
   const status = await getEmbeddingIndexStatus(novelId)
   if (!status) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
   if (!status.configured) {
     throw createError({
       statusCode: 400,
-      statusMessage: status.reason ?? '向量化模型未配置'
+      message: status.reason ?? '向量化模型未配置'
     })
   }
-
-  try {
-    const next = await rebuildNovelEmbeddings(novelId)
-    if (!next) {
-      throw createError({ statusCode: 404, statusMessage: '小说不存在' })
-    }
-    return next
-  } catch (error) {
-    if (error instanceof Error && 'statusCode' in error) {
-      throw error
-    }
-    throw createError({
-      statusCode: 502,
-      statusMessage: error instanceof Error ? error.message : '重建向量索引失败'
-    })
+  const next = await rebuildNovelEmbeddings(novelId)
+  if (!next) {
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
+  return next
 })

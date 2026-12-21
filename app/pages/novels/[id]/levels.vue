@@ -1,6 +1,7 @@
 <!-- 管理设定层级。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { LevelVo } from '~/types/vo'
 
 const route = useRoute()
@@ -9,35 +10,46 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const levelsQuery = useNovelLevelsQuery(novelId)
-const nodesQuery = useNovelNodesQuery(novelId)
-await Promise.all([
-  novelQuery.refresh(),
-  levelsQuery.refresh(),
-  nodesQuery.refresh()
-])
-const { data: levels } = levelsQuery
-const { data: nodes } = nodesQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: levels,
+  error: levelsError,
+  refresh: refreshLevels
+} = useNovelLevelsQuery(novelId)
+const {
+  data: nodes,
+  error: nodesError,
+  refresh: refreshNodes
+} = useNovelNodesQuery(novelId)
+const loadError = computed(() => {
+  const error = levelsError.value ?? nodesError.value
+  return error ? getErrorMessage(error, '加载层级失败') : ''
+})
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
+
+/** 重试加载层级与节点。 */
+async function retryLoad() {
+  await Promise.all([
+    refreshLevels(),
+    refreshNodes()
+  ])
+}
 
 const formOpen = ref(false)
 const editingLevel = ref<LevelVo | null>(null)
 
 const migrateOpen = ref(false)
 const migratingLevel = ref<LevelVo | null>(null)
-const migrateForm = reactive({
-  targetLevelId: ''
-})
 const migrateSchema = z.object({
   targetLevelId: z.string().min(1, '请选择目标层级')
+})
+type MigrateSchema = z.output<typeof migrateSchema>
+const migrateForm = reactive<Partial<MigrateSchema>>({
+  targetLevelId: ''
 })
 
 const removeOpen = ref(false)
 const removingLevel = ref<LevelVo | null>(null)
-const removeForm = reactive({
-  confirm: ''
-})
 const removeSchema = z.object({
   confirm: z.string()
 }).superRefine((value, ctx) => {
@@ -45,10 +57,14 @@ const removeSchema = z.object({
     ctx.addIssue({ code: 'custom', message: '输入的名称不匹配', path: ['confirm'] })
   }
 })
+type RemoveSchema = z.output<typeof removeSchema>
+const removeForm = reactive<Partial<RemoveSchema>>({
+  confirm: ''
+})
 
 const { mutateAsync: migrateLevelMutation, isLoading: migrating } = useMutation({
   mutation: (input: { levelId: string, targetLevelId: string }) => $fetch<MigratedResultDto>(
-    `/api/levels/${input.levelId}/migrate`,
+    `/api/novels/${novelId.value}/levels/${input.levelId}/migrate`,
     {
       method: 'POST',
       body: { targetLevelId: input.targetLevelId }
@@ -58,7 +74,7 @@ const { mutateAsync: migrateLevelMutation, isLoading: migrating } = useMutation(
 })
 
 const { mutateAsync: removeLevelMutation, isLoading: removing } = useMutation({
-  mutation: (id: string) => $fetch<DeleteLevelResultDto>(`/api/levels/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch<DeleteLevelResultDto>(`/api/novels/${novelId.value}/levels/${id}`, { method: 'DELETE' }),
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
@@ -128,19 +144,19 @@ function openRemove(level: LevelVo) {
 }
 
 /** 迁移节点列表。 */
-async function migrateNodes() {
+async function migrateNodes(event: FormSubmitEvent<MigrateSchema>) {
   const source = migratingLevel.value
   if (!source) {
     return
   }
 
   const sourceName = source.name
-  const targetName = levels.value.find(level => level.id === migrateForm.targetLevelId)?.name ?? ''
+  const targetName = levels.value.find(level => level.id === event.data.targetLevelId)?.name ?? ''
 
   try {
     const result = await migrateLevelMutation({
       levelId: source.id,
-      targetLevelId: migrateForm.targetLevelId
+      targetLevelId: event.data.targetLevelId
     })
     toast.add({
       title: `已将 ${result.migrated} 个节点从「${sourceName}」迁移到「${targetName}」`,
@@ -150,7 +166,7 @@ async function migrateNodes() {
   } catch (error) {
     toast.add({
       title: '迁移节点失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -174,7 +190,7 @@ async function removeLevel() {
   } catch (error) {
     toast.add({
       title: '删除层级失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -221,6 +237,13 @@ useHead({
           </div>
         </section>
 
+        <InlineError
+          v-if="loadError"
+          title="加载层级失败"
+          :message="loadError"
+          @retry="retryLoad"
+        />
+
         <div class="page-columns">
           <section>
             <div class="section-head">
@@ -228,7 +251,7 @@ useHead({
                 层级列表
               </h2>
             </div>
-            <UPageColumns v-if="levels.length">
+            <UPageColumns v-if="!loadError && levels.length">
               <LevelCard
                 v-for="level in levels"
                 :key="level.id"
@@ -242,7 +265,7 @@ useHead({
             </UPageColumns>
 
             <UEmpty
-              v-else
+              v-else-if="!loadError"
               icon="i-lucide-layers"
               title="暂无层级"
               variant="naked"
@@ -255,6 +278,12 @@ useHead({
                 />
               </template>
             </UEmpty>
+            <p
+              v-else
+              class="page-intro__hint"
+            >
+              层级数据加载失败，请重试。
+            </p>
           </section>
 
           <section>
@@ -264,7 +293,7 @@ useHead({
               </h2>
             </div>
             <div
-              v-if="levels.length"
+              v-if="!loadError && levels.length"
               class="distribution-list"
             >
               <div
@@ -290,7 +319,7 @@ useHead({
               v-else
               class="page-intro__hint"
             >
-              暂无层级
+              {{ loadError ? '层级数据加载失败' : '暂无层级' }}
             </p>
           </section>
         </div>

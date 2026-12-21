@@ -1,6 +1,7 @@
 <!-- 编辑和提交工单。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { ChapterVo, GoalVo } from '~/types/vo'
 
 const props = defineProps<{
@@ -17,16 +18,16 @@ const open = defineModel<boolean>('open', { required: true })
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const goalForm = reactive({
-  title: '',
-  description: '',
-  chapterId: ''
-})
-
 const goalSchema = z.object({
   title: z.string().trim().min(1, '请填写目标标题').max(200, '目标标题过长'),
   description: z.string().trim().min(1, '请填写目标描述'),
   chapterId: z.string()
+})
+type GoalSchema = z.output<typeof goalSchema>
+const goalForm = reactive<Partial<GoalSchema>>({
+  title: '',
+  description: '',
+  chapterId: ''
 })
 
 const chapterOptions = computed(() => [
@@ -82,11 +83,11 @@ const { mutateAsync: saveGoalMutation, isLoading: saving } = useMutation({
 })
 
 /** 保存工单。 */
-async function saveGoal() {
+async function saveGoal(event: FormSubmitEvent<GoalSchema>) {
   const payload: GoalPayload = {
-    title: goalForm.title.trim(),
-    description: goalForm.description.trim(),
-    chapterId: goalForm.chapterId ? Number(goalForm.chapterId) : null
+    title: event.data.title,
+    description: event.data.description,
+    chapterId: event.data.chapterId ? Number(event.data.chapterId) : null
   }
   try {
     await saveGoalMutation(payload)
@@ -98,7 +99,7 @@ async function saveGoal() {
   } catch (error) {
     toast.add({
       title: '保存工单失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

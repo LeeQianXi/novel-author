@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
 
   const result = await getChapterPage(novelId, query.volumeId, query.page, query.pageSize)
   if (!result) {
-    throw createError({ statusCode: 404, statusMessage: '小说或卷不存在' })
+    throw createError({ statusCode: 404, message: '小说或卷不存在' })
   }
   return result
 })

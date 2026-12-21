@@ -1,12 +1,14 @@
 /** 管理全局模型池条目。 */
 import { randomUUID } from 'node:crypto'
-import { pool } from '../../database/client.ts'
+import { asc, eq, sql } from 'drizzle-orm'
+import { db } from '../../database/client.ts'
+import { modelPool, provider, providerModel } from '../../database/schema.ts'
 
 /** 模型池查询返回的数据库记录。 */
 interface ModelPoolRecord {
   /** ID。 */
   id: string
-  /** 角色。 */
+  /** 角色（池）。 */
   role: string
   /** 模型全局 ID。 */
   providerModel: string
@@ -18,20 +20,35 @@ interface ModelPoolRecord {
   scale: number
 }
 
-const MODEL_POOL_SELECT = `
-  select mp.id, mp.role, mp.provider_model as "providerModel",
-    pm.name as "modelName", p.name as "providerName", mp.scale
-  from model_pool mp
-  join provider_model pm on pm.provider_id || ':' || pm.model_id = mp.provider_model
-  join provider p on p.id = pm.provider_id
-`
+const MODEL_POOL_SELECT = {
+  id: modelPool.id,
+  role: modelPool.role,
+  providerModel: modelPool.providerModel,
+  modelName: providerModel.name,
+  providerName: provider.name,
+  scale: modelPool.scale
+}
 
-const MODEL_POOL_ORDER = `
-  order by case mp.role when 'planner' then 0 when 'worker' then 1 when 'checker' then 2 else 10 end,
-    case p.id when 'openai' then 0 when 'anthropic' then 1 when 'ollama' then 2
-      when 'openrouter' then 3 when 'bge-api' then 4 else 10 end,
-    pm.name, mp.id
-`
+const MODEL_POOL_ORDER = [
+  sql`case ${modelPool.role} when 'planner' then 0 when 'worker' then 1 when 'checker' then 2 else 10 end`,
+  sql`case ${provider.id} when 'openai' then 0 when 'anthropic' then 1 when 'ollama' then 2
+    when 'openrouter' then 3 when 'bge-api' then 4 else 10 end`,
+  asc(providerModel.name),
+  asc(modelPool.id)
+]
+
+/** 读取数据库错误的 PostgreSQL 错误码。
+ * @param error - 错误信息
+ */
+function postgresErrorCode(error: unknown): string | undefined {
+  let current: unknown = error
+  while (typeof current === 'object' && current !== null) {
+    const record = current as { code?: unknown, cause?: unknown }
+    if (typeof record.code === 'string') return record.code
+    current = record.cause
+  }
+  return undefined
+}
 
 /** 转换为模型池条目。
  * @param row - 数据库记录
@@ -51,26 +68,32 @@ function toModelPoolEntry(row: ModelPoolRecord): ModelPoolEntryDto {
  * @param role - 可选角色过滤
  */
 export async function listModelPool(role?: AgentIdentity): Promise<ModelPoolEntryDto[]> {
-  if (role) {
-    const result = await pool.query<ModelPoolRecord>(
-      `${MODEL_POOL_SELECT} where mp.role = $1 ${MODEL_POOL_ORDER}`,
-      [role]
+  const rows = await db.select(MODEL_POOL_SELECT)
+    .from(modelPool)
+    .innerJoin(
+      providerModel,
+      sql`${providerModel.providerId} || ':' || ${providerModel.modelId} = ${modelPool.providerModel}`
     )
-    return result.rows.map(toModelPoolEntry)
-  }
-  const result = await pool.query<ModelPoolRecord>(`${MODEL_POOL_SELECT} ${MODEL_POOL_ORDER}`)
-  return result.rows.map(toModelPoolEntry)
+    .innerJoin(provider, eq(provider.id, providerModel.providerId))
+    .where(role ? eq(modelPool.role, role) : undefined)
+    .orderBy(...MODEL_POOL_ORDER)
+  return rows.map(toModelPoolEntry)
 }
 
 /** 获取模型池条目。
  * @param id - ID
  */
 async function getModelPoolEntry(id: string): Promise<ModelPoolEntryDto | null> {
-  const result = await pool.query<ModelPoolRecord>(
-    `${MODEL_POOL_SELECT} where mp.id = $1 limit 1`,
-    [id]
-  )
-  return result.rows[0] ? toModelPoolEntry(result.rows[0]) : null
+  const rows = await db.select(MODEL_POOL_SELECT)
+    .from(modelPool)
+    .innerJoin(
+      providerModel,
+      sql`${providerModel.providerId} || ':' || ${providerModel.modelId} = ${modelPool.providerModel}`
+    )
+    .innerJoin(provider, eq(provider.id, providerModel.providerId))
+    .where(eq(modelPool.id, id))
+    .limit(1)
+  return rows[0] ? toModelPoolEntry(rows[0]) : null
 }
 
 /** 创建模型池条目。
@@ -79,21 +102,22 @@ async function getModelPoolEntry(id: string): Promise<ModelPoolEntryDto | null> 
 export async function createModelPoolEntry(input: CreateModelPoolEntryDto): Promise<ModelPoolEntryDto> {
   const model = await getModel(input.providerModel)
   if (!model) {
-    throw createError({ statusCode: 400, statusMessage: '模型不存在' })
+    throw createError({ statusCode: 400, message: '模型不存在' })
   }
   if (model.caps.includes('Embedding')) {
-    throw createError({ statusCode: 400, statusMessage: '模型池只能选择对话模型' })
+    throw createError({ statusCode: 400, message: '模型池只能选择对话模型' })
   }
   const id = `pool-${randomUUID()}`
   try {
-    await pool.query(
-      `insert into model_pool (id, role, provider_model, scale)
-       values ($1, $2, $3, $4)`,
-      [id, input.role, input.providerModel, input.scale]
-    )
+    await db.insert(modelPool).values({
+      id,
+      role: input.role,
+      providerModel: input.providerModel,
+      scale: input.scale
+    })
   } catch (error) {
-    if (error && typeof error === 'object' && 'code' in error && error.code === '23505') {
-      throw createError({ statusCode: 409, statusMessage: '该角色已配置此模型' })
+    if (postgresErrorCode(error) === '23505') {
+      throw createError({ statusCode: 409, message: '该角色已配置此模型' })
     }
     throw error
   }
@@ -112,17 +136,19 @@ export async function updateModelPoolEntry(
   id: string,
   input: UpdateModelPoolEntryDto
 ): Promise<boolean> {
-  const result = await pool.query(
-    `update model_pool set scale = $2, updated_at = now() where id = $1`,
-    [id, input.scale]
-  )
-  return Boolean(result.rowCount)
+  const result = await db.update(modelPool)
+    .set({ scale: input.scale, updatedAt: sql`now()` })
+    .where(eq(modelPool.id, id))
+    .returning({ id: modelPool.id })
+  return result.length > 0
 }
 
 /** 删除模型池条目。
  * @param id - ID
  */
 export async function deleteModelPoolEntry(id: string): Promise<boolean> {
-  const result = await pool.query('delete from model_pool where id = $1', [id])
-  return Boolean(result.rowCount)
+  const result = await db.delete(modelPool)
+    .where(eq(modelPool.id, id))
+    .returning({ id: modelPool.id })
+  return result.length > 0
 }

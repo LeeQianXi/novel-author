@@ -1,5 +1,7 @@
 <!-- 按角色配置全局模型池的模型与副本数。 -->
 <script setup lang="ts">
+import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { ModelPoolEntryVo } from '~/types/vo'
 
 useHead({ title: '工作台设置 · 模型池' })
@@ -9,27 +11,41 @@ const queryCache = useQueryCache()
 
 const activeRole = ref<AgentIdentity>('planner')
 
-const modelsQuery = useModelsQuery()
-const poolQuery = useModelPoolQuery(activeRole)
-await Promise.all([
-  modelsQuery.refresh(),
-  poolQuery.refresh()
-])
-const { data: models } = modelsQuery
-const { data: modelPool } = poolQuery
+const {
+  data: models,
+  error: modelsQueryError,
+  refresh: refreshModels
+} = useModelsQuery()
+const {
+  data: modelPool,
+  error: poolQueryError,
+  refresh: refreshPool
+} = useModelPoolQuery(activeRole)
+const loadError = computed(() => {
+  const error = modelsQueryError.value ?? poolQueryError.value
+  return error ? getErrorMessage(error, '加载模型池失败') : ''
+})
+
+/** 重试加载模型池。 */
+async function retryLoad() {
+  await Promise.all([
+    refreshModels(),
+    refreshPool()
+  ])
+}
 
 const ROLE_META: Record<AgentIdentity, { queue: string, description: string }> = {
   planner: {
     queue: 'goal 队列',
-    description: '规划者领取 goal 队列中的工单，拆解为任务后放入 task 队列'
+    description: '规划者池领取 goal 队列中的工单，拆解为任务后放入 task 队列'
   },
   worker: {
     queue: 'task 队列',
-    description: '执行者领取 task 队列中的任务，产出草稿或提议后提交检查'
+    description: '执行者池领取 task 队列中的任务，产出草稿或提议后提交检查'
   },
   checker: {
     queue: 'approval 队列',
-    description: '检查者领取 approval 队列中的审批，通过后交给用户审批，不通过退回任务队列'
+    description: '检查者池领取 approval 队列中的审批，通过后交给用户审批，不通过退回任务队列'
   }
 }
 
@@ -54,37 +70,36 @@ const scaleItems = Array.from({ length: 16 }, (_, index) => ({
   value: index + 1
 }))
 
-const poolModel = ref('')
-const poolScale = ref(1)
+const poolSchema = z.object({
+  providerModel: z.string().min(1, '请先选择对话模型'),
+  scale: z.number().int().min(1).max(16)
+})
+type PoolSchema = z.output<typeof poolSchema>
+const poolForm = reactive<Partial<PoolSchema>>({
+  providerModel: '',
+  scale: 1
+})
 const poolCreating = ref(false)
 const poolUpdatingId = ref<string | null>(null)
 const poolRemovingId = ref<string | null>(null)
 
 watch(activeRole, () => {
-  poolModel.value = ''
+  poolForm.providerModel = ''
 })
 
 /** 添加模型池条目。 */
-async function createPoolEntry() {
-  if (!poolModel.value) {
-    toast.add({
-      title: '请先选择对话模型',
-      color: 'warning'
-    })
-    return
-  }
+async function createPoolEntry(event: FormSubmitEvent<PoolSchema>) {
   poolCreating.value = true
   try {
     await $fetch('/api/model-pool', {
       method: 'POST',
       body: {
         role: activeRole.value,
-        providerModel: poolModel.value,
-        scale: poolScale.value
+        ...event.data
       }
     })
     await queryCache.invalidateQueries({ key: queryKeys.modelPool() })
-    poolModel.value = ''
+    poolForm.providerModel = ''
     toast.add({
       title: `已添加到${IDENTITY_LABELS[activeRole.value]}模型池`,
       color: 'success'
@@ -92,7 +107,7 @@ async function createPoolEntry() {
   } catch (error) {
     toast.add({
       title: '添加模型池条目失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   } finally {
@@ -118,7 +133,7 @@ async function updatePoolScale(entry: ModelPoolEntryVo, scale: number) {
   } catch (error) {
     toast.add({
       title: '更新副本数失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   } finally {
@@ -141,7 +156,7 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
   } catch (error) {
     toast.add({
       title: '移除模型池条目失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   } finally {
@@ -159,7 +174,7 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
             角色模型池
           </h2>
           <p class="pool-lead">
-            按规划者、执行者、检查者分别配置模型与副本数；同一角色可以混用多个不同模型，副本数决定该模型可并行领取的槽位数（1–16）。
+            按规划者、执行者、检查者三个池分别配置模型与副本数；同一池可以混用多个不同模型，副本数决定该模型可并行领取的槽位数（1–16）。
           </p>
         </div>
       </div>
@@ -189,43 +204,68 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
         {{ ROLE_META[activeRole].description }}。
       </p>
 
-      <div class="pool-form">
+      <InlineError
+        v-if="loadError"
+        title="加载模型池失败"
+        :message="loadError"
+        class="pool-error"
+        @retry="retryLoad"
+      />
+
+      <UForm
+        v-if="!loadError"
+        id="pool-form"
+        :schema="poolSchema"
+        :state="poolForm"
+        class="pool-form"
+        @submit="createPoolEntry"
+      >
         <UFormField
+          name="providerModel"
           label="对话模型"
           class="min-w-0"
         >
           <USelect
-            v-model="poolModel"
+            v-model="poolForm.providerModel"
             :items="availableModelItems"
-            :placeholder="availableModelItems.length ? '选择要加入该角色的模型' : '没有可添加的对话模型'"
+            :placeholder="availableModelItems.length ? '选择要加入该池的模型' : '没有可添加的对话模型'"
             class="w-full"
             :disabled="!availableModelItems.length || poolCreating"
           />
         </UFormField>
-        <UFormField label="副本数">
+        <UFormField
+          name="scale"
+          label="副本数"
+        >
           <USelect
-            :model-value="poolScale"
+            v-model="poolForm.scale"
             :items="scaleItems"
             class="w-full"
-            @update:model-value="value => poolScale = Number(value)"
           />
         </UFormField>
         <UButton
+          type="submit"
+          form="pool-form"
           class="self-end"
           icon="i-lucide-plus"
           label="添加"
           :loading="poolCreating"
           :disabled="!availableModelItems.length || poolCreating"
-          @click="createPoolEntry"
         />
-      </div>
+      </UForm>
 
-      <div class="pool-summary">
+      <div
+        v-if="!loadError"
+        class="pool-summary"
+      >
         <span>{{ IDENTITY_LABELS[activeRole] }}</span>
         <span class="text-dimmed">{{ modelPool.length }} 个模型 · 共 {{ totalScale }} 个副本</span>
       </div>
 
-      <div class="table-wrap">
+      <div
+        v-if="!loadError"
+        class="table-wrap"
+      >
         <table class="pool-table">
           <thead>
             <tr>
@@ -278,7 +318,7 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
                 colspan="4"
                 class="pool-table__empty"
               >
-                {{ chatModels.length ? '该角色尚未配置模型，请在上方选择模型并添加。' : '尚无对话模型，请先到 Provider 页面添加并同步模型目录。' }}
+                {{ chatModels.length ? '该池尚未配置模型，请在上方选择模型并添加。' : '尚无对话模型，请先到 Provider 页面添加并同步模型目录。' }}
               </td>
             </tr>
           </tbody>
@@ -286,7 +326,7 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
       </div>
 
       <div
-        v-if="!chatModels.length"
+        v-if="!loadError && !chatModels.length"
         class="pool-hint"
       >
         <UButton
@@ -365,6 +405,10 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
   font-size: 0.8rem;
   line-height: 1.7;
   color: var(--ui-text-muted);
+}
+
+.pool-error {
+  margin-top: 0.75rem;
 }
 
 .pool-form {

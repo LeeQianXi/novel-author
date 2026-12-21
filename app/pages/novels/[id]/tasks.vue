@@ -9,30 +9,71 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const goalsQuery = useNovelGoalsQuery(novelId)
-const tasksQuery = useNovelTasksQuery(novelId)
-const chaptersQuery = useNovelChaptersQuery(novelId)
-const approvalsQuery = useNovelApprovalsQuery(novelId)
-const callLogsQuery = useCallLogsQuery()
-const settingsQuery = useWorkspaceSettingsQuery()
-await Promise.all([
-  novelQuery.refresh(),
-  goalsQuery.refresh(),
-  tasksQuery.refresh(),
-  chaptersQuery.refresh(),
-  approvalsQuery.refresh(),
-  callLogsQuery.refresh(),
-  settingsQuery.refresh()
-])
-const { data: goalsData } = goalsQuery
-const { data: tasks } = tasksQuery
-const { data: chapters } = chaptersQuery
-const { data: approvals } = approvalsQuery
-const { data: callLogs } = callLogsQuery
-const { data: settings } = settingsQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: goalsData,
+  error: goalsQueryError,
+  refresh: refreshGoals
+} = useNovelGoalsQuery(novelId)
+const {
+  data: tasks,
+  error: tasksQueryError,
+  refresh: refreshTasks
+} = useNovelTasksQuery(novelId)
+const {
+  data: chapters,
+  error: chaptersQueryError,
+  refresh: refreshChapters
+} = useNovelChaptersQuery(novelId)
+const {
+  data: approvals,
+  error: approvalsQueryError,
+  refresh: refreshApprovals
+} = useNovelApprovalsQuery(novelId)
+const {
+  data: callLogs,
+  error: callLogsQueryError,
+  refresh: refreshCallLogs
+} = useCallLogsQuery()
+const { data: settings } = useWorkspaceSettingsQuery()
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 const goals = computed(() => goalsData.value.goals)
+const goalsError = computed(() => (
+  goalsQueryError.value ? getErrorMessage(goalsQueryError.value, '加载工单失败') : ''
+))
+const approvalsError = computed(() => (
+  approvalsQueryError.value ? getErrorMessage(approvalsQueryError.value, '加载审批失败') : ''
+))
+const callLogsError = computed(() => (
+  callLogsQueryError.value ? getErrorMessage(callLogsQueryError.value, '加载调用记录失败') : ''
+))
+const goalMetaError = computed(() => {
+  const error = tasksQueryError.value ?? chaptersQueryError.value
+  return error ? getErrorMessage(error, '加载任务信息失败') : ''
+})
+const goalsLoadError = computed(() => goalsError.value || goalMetaError.value)
+
+/** 重试加载工单相关数据。 */
+async function retryGoals() {
+  await Promise.all([
+    refreshGoals(),
+    refreshTasks(),
+    refreshChapters()
+  ])
+}
+
+/** 重试加载审批相关数据。 */
+async function retryApprovals() {
+  await Promise.all([
+    refreshApprovals(),
+    refreshTasks()
+  ])
+}
+
+/** 重试加载调用记录。 */
+async function retryCallLogs() {
+  await refreshCallLogs()
+}
 const refreshSeconds = computed(() => {
   const value = settings.value.taskRefreshSeconds
   return Number.isInteger(value) && value >= 1 && value <= 60 ? value : 5
@@ -48,10 +89,10 @@ function startRefreshTimer() {
   }
   refreshTimer = setInterval(() => {
     void Promise.all([
-      goalsQuery.refresh(),
-      tasksQuery.refresh(),
-      approvalsQuery.refresh(),
-      callLogsQuery.refresh()
+      refreshGoals(),
+      refreshTasks(),
+      refreshApprovals(),
+      refreshCallLogs()
     ])
   }, refreshSeconds.value * 1000)
 }
@@ -118,22 +159,22 @@ const logs = computed(() => callLogs.value.filter(log => log.novelId === novelId
 const stats = computed(() => [
   {
     label: '工单',
-    value: String(goals.value.length),
+    value: goalsQueryError.value ? '—' : String(goals.value.length),
     icon: 'i-lucide-target'
   },
   {
     label: '关联章节',
-    value: String(goals.value.filter(goal => goal.chapterId).length),
+    value: goalsQueryError.value ? '—' : String(goals.value.filter(goal => goal.chapterId).length),
     icon: 'i-lucide-book-marked'
   },
   {
     label: '待审批',
-    value: String(pendingApprovals.value.length),
+    value: approvalsQueryError.value ? '—' : String(pendingApprovals.value.length),
     icon: 'i-lucide-stamp'
   },
   {
     label: '调用记录',
-    value: String(logs.value.length),
+    value: callLogsQueryError.value ? '—' : String(logs.value.length),
     icon: 'i-lucide-activity'
   }
 ])
@@ -167,7 +208,7 @@ watch(() => route.query.tab, (tab) => {
 })
 
 const { mutateAsync: decideMutation } = useMutation({
-  mutation: (input: { id: string, decision: ApprovalDecision }) => $fetch(`/api/approvals/${input.id}`, {
+  mutation: (input: { id: string, decision: ApprovalDecision }) => $fetch(`/api/novels/${novelId.value}/approvals/${input.id}`, {
     method: 'PATCH',
     body: { decision: input.decision }
   }),
@@ -191,7 +232,7 @@ async function decide(id: string, decision: ApprovalDecision) {
   } catch (error) {
     toast.add({
       title: '审批未完成',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -243,7 +284,7 @@ async function removeGoal() {
   } catch (error) {
     toast.add({
       title: '删除目标失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -291,6 +332,14 @@ async function removeGoal() {
           >
             <template #goals>
               <div class="tab-panel">
+                <InlineError
+                  v-if="goalsLoadError"
+                  :title="goalsError ? '加载工单失败' : '加载任务信息失败'"
+                  :message="goalsLoadError"
+                  class="tab-panel__alert"
+                  @retry="retryGoals"
+                />
+
                 <div
                   v-if="goals.length"
                   class="goal-table"
@@ -370,7 +419,7 @@ async function removeGoal() {
                 </div>
 
                 <div
-                  v-else
+                  v-else-if="!goalsLoadError"
                   class="goal-empty"
                 >
                   <UIcon
@@ -389,6 +438,14 @@ async function removeGoal() {
 
             <template #approvals>
               <div class="tab-panel">
+                <InlineError
+                  v-if="approvalsError"
+                  title="加载审批失败"
+                  :message="approvalsError"
+                  class="tab-panel__alert"
+                  @retry="retryApprovals"
+                />
+
                 <div
                   v-if="orderedApprovals.length"
                   class="approval-stack"
@@ -402,7 +459,7 @@ async function removeGoal() {
                 </div>
 
                 <div
-                  v-if="!orderedApprovals.length"
+                  v-else-if="!approvalsError"
                   class="empty-state"
                 >
                   <div class="empty-state__icon">
@@ -420,7 +477,17 @@ async function removeGoal() {
 
             <template #calls>
               <div class="tab-panel">
-                <div class="log-table-wrap">
+                <InlineError
+                  v-if="callLogsError"
+                  title="加载调用记录失败"
+                  :message="callLogsError"
+                  class="tab-panel__alert"
+                  @retry="retryCallLogs"
+                />
+                <div
+                  v-if="logs.length || !callLogsError"
+                  class="log-table-wrap"
+                >
                   <table class="log-table">
                     <thead>
                       <tr>
@@ -650,6 +717,10 @@ async function removeGoal() {
 
 .tab-panel {
   padding-top: 0.75rem;
+}
+
+.tab-panel__alert {
+  margin-bottom: 0.75rem;
 }
 
 .approval-stack {

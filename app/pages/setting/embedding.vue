@@ -1,5 +1,7 @@
 <!-- 配置整个工作台共用的 Embedding 向量化模型。 -->
 <script setup lang="ts">
+import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import { EMBEDDING_DIMENSIONS } from '#shared/constants'
 
 useHead({ title: '工作台设置 · 向量化' })
@@ -7,14 +9,28 @@ useHead({ title: '工作台设置 · 向量化' })
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const settingsQuery = useWorkspaceSettingsQuery()
-const modelsQuery = useModelsQuery()
-await Promise.all([
-  settingsQuery.refresh(),
-  modelsQuery.refresh()
-])
-const { data: settings } = settingsQuery
-const { data: models } = modelsQuery
+const {
+  data: settings,
+  error: settingsQueryError,
+  refresh: refreshSettings
+} = useWorkspaceSettingsQuery()
+const {
+  data: models,
+  error: modelsQueryError,
+  refresh: refreshModels
+} = useModelsQuery()
+const loadError = computed(() => {
+  const error = settingsQueryError.value ?? modelsQueryError.value
+  return error ? getErrorMessage(error, '加载向量化配置失败') : ''
+})
+
+/** 重试加载向量化配置。 */
+async function retryLoad() {
+  await Promise.all([
+    refreshSettings(),
+    refreshModels()
+  ])
+}
 
 const embeddingModels = computed(() => (
   models.value.filter(model => model.caps.includes('Embedding'))
@@ -31,15 +47,22 @@ const currentMissing = computed(() => (
   Boolean(currentValue.value) && !currentModel.value
 ))
 
-const selectedModel = ref('')
+const embeddingSchema = z.object({
+  embeddingProviderModel: z.string().min(1, '请先选择 Embedding 模型')
+})
+type EmbeddingSchema = z.output<typeof embeddingSchema>
+const form = reactive<Partial<EmbeddingSchema>>({
+  embeddingProviderModel: ''
+})
+
 watch(currentValue, (value) => {
-  selectedModel.value = value
+  form.embeddingProviderModel = value
 }, { immediate: true })
 
 const selectedModelMeta = computed(() => (
-  embeddingModels.value.find(model => model.id === selectedModel.value) ?? null
+  embeddingModels.value.find(model => model.id === form.embeddingProviderModel) ?? null
 ))
-const hasChange = computed(() => selectedModel.value !== currentValue.value)
+const hasChange = computed(() => form.embeddingProviderModel !== currentValue.value)
 
 const confirmOpen = ref(false)
 const pendingValue = ref<string | null>(null)
@@ -66,7 +89,7 @@ async function applyEmbeddingSetting(value: string | null) {
     await saveEmbeddingMutation(value)
     confirmOpen.value = false
     pendingValue.value = null
-    selectedModel.value = value ?? ''
+    form.embeddingProviderModel = value ?? ''
     toast.add({
       title: value ? '向量化模型已更新' : '向量化配置已清除',
       description: '已有向量索引已清空，可在语义检索页按作品重建索引',
@@ -75,21 +98,15 @@ async function applyEmbeddingSetting(value: string | null) {
   } catch (error) {
     toast.add({
       title: '保存向量化配置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
 }
 
 /** 请求保存当前选择。 */
-function requestSave() {
-  if (!selectedModel.value) {
-    toast.add({
-      title: '请先选择 Embedding 模型',
-      color: 'warning'
-    })
-    return
-  }
+function requestSave(event: FormSubmitEvent<EmbeddingSchema>) {
+  const selected = event.data.embeddingProviderModel
   if (!hasChange.value) {
     toast.add({
       title: '向量化模型未变化',
@@ -98,11 +115,11 @@ function requestSave() {
     return
   }
   if (currentValue.value) {
-    pendingValue.value = selectedModel.value
+    pendingValue.value = selected
     confirmOpen.value = true
     return
   }
-  void applyEmbeddingSetting(selectedModel.value)
+  void applyEmbeddingSetting(selected)
 }
 
 /** 请求清除当前配置。 */
@@ -127,7 +144,17 @@ function requestClear() {
         向量化配置属于整个工作台，与作品完全独立；所有作品的章节召回与语义检索共用同一个 Embedding 模型。配置完成后，进入任意作品的「协作 → 语义检索」即可重建索引并检索。
       </p>
 
-      <dl class="detail-grid">
+      <InlineError
+        v-if="loadError"
+        title="加载向量化配置失败"
+        :message="loadError"
+        @retry="retryLoad"
+      />
+
+      <dl
+        v-if="!loadError"
+        class="detail-grid"
+      >
         <div class="detail-item">
           <dt class="detail-term">
             模型
@@ -194,7 +221,10 @@ function requestClear() {
       </dl>
     </section>
 
-    <section class="section-block">
+    <section
+      v-if="!loadError"
+      class="section-block"
+    >
       <div class="section-head">
         <h2 class="section-title">
           选择向量化模型
@@ -202,14 +232,21 @@ function requestClear() {
         <span class="section-count">{{ embeddingModels.length }} 个可用模型</span>
       </div>
 
-      <div class="embedding-form">
+      <UForm
+        id="embedding-form"
+        :schema="embeddingSchema"
+        :state="form"
+        class="embedding-form"
+        @submit="requestSave"
+      >
         <UFormField
+          name="embeddingProviderModel"
           label="Embedding 模型"
           :help="selectedModelMeta ? `${selectedModelMeta.id}` : '仅显示能力包含 Embedding 的模型'"
           class="w-full"
         >
           <USelect
-            v-model="selectedModel"
+            v-model="form.embeddingProviderModel"
             :items="modelItems"
             placeholder="选择 Embedding 模型"
             class="w-full"
@@ -218,11 +255,12 @@ function requestClear() {
         </UFormField>
         <div class="embedding-actions">
           <UButton
+            type="submit"
+            form="embedding-form"
             icon="i-lucide-check"
             label="保存配置"
             :loading="saving"
-            :disabled="saving || !selectedModel || !hasChange"
-            @click="requestSave"
+            :disabled="saving || !hasChange"
           />
           <UButton
             v-if="currentValue"
@@ -234,7 +272,7 @@ function requestClear() {
             @click="requestClear"
           />
         </div>
-      </div>
+      </UForm>
 
       <div
         v-if="!embeddingModels.length"
@@ -254,7 +292,7 @@ function requestClear() {
       </div>
 
       <div
-        v-if="hasChange && currentValue && selectedModel"
+        v-if="hasChange && currentValue && form.embeddingProviderModel"
         class="embedding-warning"
       >
         切换向量化模型会清空全部作品已有的章节与节点向量索引，保存后需要按作品重新建立索引。

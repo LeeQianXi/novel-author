@@ -1,6 +1,8 @@
 /** 管理任务队列、任务状态和交接结果。 */
 import { randomUUID } from 'node:crypto'
-import { pool } from '../../database/client.ts'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { db } from '../../database/client.ts'
+import { novel, task } from '../../database/schema.ts'
 
 /** 任务查询返回的数据库记录。 */
 interface TaskRecord {
@@ -12,8 +14,6 @@ interface TaskRecord {
   goalId: number
   /** 标题。 */
   title: string
-  /** 模型。 */
-  model: string | null
   /** 状态。 */
   status: string
   /** 进度。 */
@@ -32,19 +32,20 @@ interface CreateTaskInput {
   goalId: number
   /** 标题。 */
   title: string
-  /** 模型；排队时为空，由模型池领取时写入。 */
-  model: string | null
   /** 任务交接说明。 */
   brief: string
 }
 
-const TASK_SELECT = `
-  select t.id, n.external_id as "novelId", t.goal_id as "goalId",
-         t.title, t.model, t.status, t.progress,
-         t.updated_at as "updatedAt", t.summary
-  from task t
-  join novel n on n.id = t.novel_id
-`
+const TASK_SELECT = {
+  id: task.id,
+  novelId: novel.externalId,
+  goalId: task.goalId,
+  title: task.title,
+  status: task.status,
+  progress: task.progress,
+  updatedAt: task.updatedAt,
+  summary: task.summary
+}
 
 /** 转换为任务。
  * @param row - 数据库记录
@@ -55,7 +56,6 @@ function toTask(row: TaskRecord): TaskDto {
     novelId: row.novelId,
     goalId: row.goalId,
     title: row.title,
-    model: row.model,
     status: row.status as TaskStatus,
     progress: row.progress ?? undefined,
     updatedAt: new Date(row.updatedAt).toISOString(),
@@ -67,11 +67,12 @@ function toTask(row: TaskRecord): TaskDto {
  * @param novelId - 项目 ID
  */
 export async function listNovelTasks(novelId: string): Promise<TaskDto[]> {
-  const result = await pool.query<TaskRecord>(
-    `${TASK_SELECT} where n.external_id = $1 order by t.created_at desc, t.id desc`,
-    [novelId]
-  )
-  return result.rows.map(toTask)
+  const rows = await db.select(TASK_SELECT)
+    .from(task)
+    .innerJoin(novel, eq(novel.id, task.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(desc(task.createdAt), desc(task.id))
+  return rows.map(toTask)
 }
 
 /** 查找项目 任务。
@@ -82,34 +83,43 @@ export async function findNovelTask(
   novelId: string,
   taskId: string
 ): Promise<TaskDto | null> {
-  const result = await pool.query<TaskRecord>(
-    `${TASK_SELECT} where n.external_id = $1 and t.id = $2 limit 1`,
-    [novelId, taskId]
-  )
-  return result.rows[0] ? toTask(result.rows[0]) : null
+  const rows = await db.select(TASK_SELECT)
+    .from(task)
+    .innerJoin(novel, eq(novel.id, task.novelId))
+    .where(and(eq(novel.externalId, novelId), eq(task.id, taskId)))
+    .limit(1)
+  return rows[0] ? toTask(rows[0]) : null
 }
 
 /** 写入项目 任务。
  * @param input - 输入
  */
 export async function pushNovelTask(input: CreateTaskInput): Promise<TaskDto> {
-  const taskId = `task-${randomUUID()}`
-  const inserted = await pool.query<{ id: string }>(
-    `insert into task (id, novel_id, goal_id, title, model, brief)
-     select $1, n.id, $2, $3, $4, $6
-     from novel n
-     where n.external_id = $5
-     returning id`,
-    [taskId, input.goalId, input.title, input.model, input.novelId, input.brief]
-  )
-  if (!inserted.rows[0]) {
+  const target = await db.select({ id: novel.id })
+    .from(novel)
+    .where(eq(novel.externalId, input.novelId))
+    .limit(1)
+  if (!target[0]) {
     throw new Error('未找到小说')
   }
-  const task = await findNovelTask(input.novelId, taskId)
-  if (!task) {
+  const taskId = `task-${randomUUID()}`
+  const inserted = await db.insert(task)
+    .values({
+      id: taskId,
+      novelId: target[0].id,
+      goalId: input.goalId,
+      title: input.title,
+      brief: input.brief
+    })
+    .returning({ id: task.id })
+  if (!inserted[0]) {
+    throw new Error('未找到小说')
+  }
+  const created = await findNovelTask(input.novelId, taskId)
+  if (!created) {
     throw new Error('任务写入失败')
   }
-  return task
+  return created
 }
 
 /** 完成任务。
@@ -122,11 +132,20 @@ export async function completeTask(
   taskId: string,
   summary: string
 ): Promise<boolean> {
-  const result = await pool.query(
-    `update task t set status = 'done', progress = 100, summary = $3, updated_at = now()
-     from novel n
-     where t.novel_id = n.id and n.external_id = $1 and t.id = $2 and t.status = 'running'`,
-    [novelId, taskId, summary]
-  )
-  return Boolean(result.rowCount)
+  const result = await db.update(task)
+    .set({
+      status: 'done',
+      progress: 100,
+      summary,
+      updatedAt: sql`now()`
+    })
+    .where(and(
+      eq(task.id, taskId),
+      eq(task.status, 'running'),
+      inArray(task.novelId, db.select({ id: novel.id })
+        .from(novel)
+        .where(eq(novel.externalId, novelId)))
+    ))
+    .returning({ id: task.id })
+  return result.length > 0
 }

@@ -31,13 +31,6 @@ defineProps<{ task: TaskVo }>()
           :model-value="task.progress"
           size="xs"
         />
-        <div class="task-card__model">
-          <UIcon
-            name="i-lucide-cpu"
-            class="task-card__model-icon"
-          />
-          {{ task.model ?? '—' }}
-        </div>
       </div>
     </template>
   </UPageCard>
@@ -61,20 +54,5 @@ defineProps<{ task: TaskVo }>()
   display: grid;
   gap: 0.5rem;
   width: 100%;
-}
-
-.task-card__model {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--ui-border-muted);
-  font-size: 0.7rem;
-  color: var(--ui-text-dimmed);
-}
-
-.task-card__model-icon {
-  width: 0.875rem;
-  height: 0.875rem;
 }
 </style>

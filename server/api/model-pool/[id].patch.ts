@@ -4,7 +4,7 @@ export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, data => modelPoolUpdateSchema.parse(data ?? {}))
   const updated = await updateModelPoolEntry(id, body)
   if (!updated) {
-    throw createError({ statusCode: 404, statusMessage: '模型池条目不存在' })
+    throw createError({ statusCode: 404, message: '模型池条目不存在' })
   }
   return { ok: true }
 })

@@ -140,14 +140,14 @@ async function confirmRemove() {
   } catch (error) {
     toast.add({
       title: '移除节点失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
 }
 
 const { mutateAsync: removeNodeMutation, isLoading: removing } = useMutation({
-  mutation: (id: string) => $fetch(`/api/nodes/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch(`/api/novels/${props.novelId}/nodes/${id}`, { method: 'DELETE' }),
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([

@@ -21,6 +21,10 @@ export default defineNuxtConfig({
     fonts: false
   },
 
+  runtimeConfig: {
+    databaseUrl: process.env.DATABASE_URL
+  },
+
   routeRules: {
     '/': { prerender: true },
     '/api': { prerender: false }

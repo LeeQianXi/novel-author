@@ -1,5 +1,7 @@
 /** 管理整个工作台的全局设置。 */
-import { pool } from '../../database/client.ts'
+import { eq, sql } from 'drizzle-orm'
+import { db } from '../../database/client.ts'
+import { workspaceSetting } from '../../database/schema.ts'
 
 const SETTING_ID = 'default'
 
@@ -17,14 +19,13 @@ interface WorkspaceSettingRecord {
   updatedAt: Date
 }
 
-const WORKSPACE_SETTING_SELECT = `
-  select default_genre as "defaultGenre", default_target_words as "defaultTargetWords",
-    task_refresh_seconds as "taskRefreshSeconds",
-    embedding_provider_model as "embeddingProviderModel",
-    updated_at as "updatedAt"
-  from workspace_setting
-  where id = $1
-`
+const WORKSPACE_SETTING_SELECT = {
+  defaultGenre: workspaceSetting.defaultGenre,
+  defaultTargetWords: workspaceSetting.defaultTargetWords,
+  taskRefreshSeconds: workspaceSetting.taskRefreshSeconds,
+  embeddingProviderModel: workspaceSetting.embeddingProviderModel,
+  updatedAt: workspaceSetting.updatedAt
+}
 
 /** 将数据库记录转换为全局设置。
  * @param row - 数据库记录
@@ -41,20 +42,19 @@ function toWorkspaceSettings(row: WorkspaceSettingRecord): WorkspaceSettingsDto 
 
 /** 确保全局设置单行记录存在。 */
 async function ensureWorkspaceSetting() {
-  await pool.query(
-    `insert into workspace_setting (id) values ($1) on conflict (id) do nothing`,
-    [SETTING_ID]
-  )
+  await db.insert(workspaceSetting)
+    .values({ id: SETTING_ID })
+    .onConflictDoNothing()
 }
 
 /** 读取工作台全局设置。 */
 export async function getWorkspaceSettings(): Promise<WorkspaceSettingsDto> {
   await ensureWorkspaceSetting()
-  const result = await pool.query<WorkspaceSettingRecord>(
-    WORKSPACE_SETTING_SELECT,
-    [SETTING_ID]
-  )
-  const row = result.rows[0]
+  const rows = await db.select(WORKSPACE_SETTING_SELECT)
+    .from(workspaceSetting)
+    .where(eq(workspaceSetting.id, SETTING_ID))
+    .limit(1)
+  const row = rows[0]
   if (!row) {
     throw new Error('工作台设置读取失败')
   }
@@ -65,31 +65,25 @@ export async function getWorkspaceSettings(): Promise<WorkspaceSettingsDto> {
  * @param input - 更新内容
  */
 export async function updateWorkspaceSettings(input: UpdateWorkspaceSettingsDto): Promise<WorkspaceSettingsDto> {
+  const hasUpdates = input.defaultGenre !== undefined
+    || input.defaultTargetWords !== undefined
+    || input.taskRefreshSeconds !== undefined
+    || input.embeddingProviderModel !== undefined
+  if (!hasUpdates) return getWorkspaceSettings()
   await ensureWorkspaceSetting()
-  const assignments: string[] = []
-  const values: unknown[] = [SETTING_ID]
-  /** 追加一个更新字段。 */
-  function assign(column: string, value: unknown) {
-    values.push(value)
-    assignments.push(`${column} = $${values.length}`)
-  }
-  if (input.defaultGenre !== undefined) assign('default_genre', input.defaultGenre)
-  if (input.defaultTargetWords !== undefined) assign('default_target_words', input.defaultTargetWords)
-  if (input.taskRefreshSeconds !== undefined) assign('task_refresh_seconds', input.taskRefreshSeconds)
-  if (input.embeddingProviderModel !== undefined) assign('embedding_provider_model', input.embeddingProviderModel)
-  if (!assignments.length) return getWorkspaceSettings()
-  assignments.push('updated_at = now()')
-  const result = await pool.query<WorkspaceSettingRecord>(
-    `update workspace_setting
-     set ${assignments.join(', ')}
-     where id = $1
-     returning default_genre as "defaultGenre", default_target_words as "defaultTargetWords",
-       task_refresh_seconds as "taskRefreshSeconds",
-       embedding_provider_model as "embeddingProviderModel",
-       updated_at as "updatedAt"`,
-    values
-  )
-  const row = result.rows[0]
+  const rows = await db.update(workspaceSetting)
+    .set({
+      ...(input.defaultGenre !== undefined ? { defaultGenre: input.defaultGenre } : {}),
+      ...(input.defaultTargetWords !== undefined ? { defaultTargetWords: input.defaultTargetWords } : {}),
+      ...(input.taskRefreshSeconds !== undefined ? { taskRefreshSeconds: input.taskRefreshSeconds } : {}),
+      ...(input.embeddingProviderModel !== undefined
+        ? { embeddingProviderModel: input.embeddingProviderModel }
+        : {}),
+      updatedAt: sql`now()`
+    })
+    .where(eq(workspaceSetting.id, SETTING_ID))
+    .returning(WORKSPACE_SETTING_SELECT)
+  const row = rows[0]
   if (!row) {
     throw new Error('工作台设置更新失败')
   }

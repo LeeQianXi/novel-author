@@ -1,7 +1,28 @@
 /** 持久化小说、分卷、章节和设定数据。 */
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
-import { pool } from '../../database/client.ts'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
+import { db } from '../../database/client.ts'
+import {
+  chapter,
+  chapterNodeRelation,
+  chapterPrevious,
+  chapterRuleRelation,
+  chapterVolume,
+  goal,
+  level,
+  node,
+  nodeType,
+  novel,
+  task,
+  validationRule,
+  volume
+} from '../../database/schema.ts'
+
+/** 事务执行器类型。 */
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
+/** 数据库查询执行器。 */
+type DbExecutor = Pick<typeof db, 'select'>
 
 /** 小说 Row的数据结构。 */
 interface NovelRecord {
@@ -312,65 +333,89 @@ export interface UpdateChapterRelationsInput {
   }>
 }
 
-const NOVEL_SELECT = `
-  select n.id, n.external_id as "externalId", n.title, n.cover, n.summary,
-    n.genre, n.status, n.target_words as "targetWords",
-    n.word_count as "wordCount", n.chapter_count as "chapterCount",
-    n.updated_at as "updatedAt"
-  from novel n
-`
+const novelSelection = {
+  id: novel.id,
+  externalId: novel.externalId,
+  title: novel.title,
+  cover: novel.cover,
+  summary: novel.summary,
+  genre: novel.genre,
+  status: novel.status,
+  targetWords: novel.targetWords,
+  wordCount: novel.wordCount,
+  chapterCount: novel.chapterCount,
+  updatedAt: novel.updatedAt
+}
 
-const VOLUME_SELECT = `
-  select v.id, v.novel_id as "novelId", v.title, v.description, v.status,
-    v.sort_order as "sortOrder"
-  from volume v
-`
+const volumeSelection = {
+  id: volume.id,
+  novelId: volume.novelId,
+  title: volume.title,
+  description: volume.description,
+  status: volume.status,
+  sortOrder: volume.sortOrder
+}
 
-const CHAPTER_COLUMNS = `
-  c.id, n.external_id as "novelId", cv.volume_id as "volumeId",
-  v.title as "volumeTitle", c.title, c.status,
-  c.word_count as "wordCount", c.updated_at as "updatedAt", c.summary,
-  cv.sort_order as "sortOrder"
-`
+const chapterBaseSelection = {
+  id: chapter.id,
+  novelId: novel.externalId,
+  volumeId: chapterVolume.volumeId,
+  volumeTitle: volume.title,
+  title: chapter.title,
+  status: chapter.status,
+  wordCount: chapter.wordCount,
+  updatedAt: chapter.updatedAt,
+  summary: chapter.summary,
+  sortOrder: chapterVolume.sortOrder
+}
 
-const CHAPTER_JOINS = `
-  from chapter c
-  join novel n on n.id = c.novel_id
-  join chapter_volume cv on cv.chapter_id = c.id and cv.novel_id = c.novel_id
-  join volume v on v.id = cv.volume_id and v.novel_id = c.novel_id
-`
+const chapterDetailSelection = {
+  ...chapterBaseSelection,
+  content: chapter.content
+}
 
-const CHAPTER_BASE_SELECT = `select ${CHAPTER_COLUMNS} ${CHAPTER_JOINS}`
-const CHAPTER_DETAIL_SELECT = `select ${CHAPTER_COLUMNS}, c.content ${CHAPTER_JOINS}`
+const nodeSelection = {
+  id: node.id,
+  novelId: novel.externalId,
+  nodeTypeId: node.nodeTypeId,
+  levelId: node.levelId,
+  name: node.name,
+  description: node.description,
+  data: node.data,
+  meta: node.meta
+}
 
-const CHAPTER_ORDER = `order by v.sort_order asc, v.id asc, cv.sort_order asc, c.id asc`
+const nodeTypeSelection = {
+  id: nodeType.id,
+  novelId: novel.externalId,
+  type: nodeType.type,
+  name: nodeType.name,
+  description: nodeType.description,
+  icon: nodeType.icon,
+  color: nodeType.color,
+  fields: nodeType.fields,
+  sortOrder: nodeType.sortOrder,
+  meta: nodeType.meta
+}
 
-const NODE_SELECT = `
-  select nd.id, n.external_id as "novelId", nd.node_type_id as "nodeTypeId",
-    nd.level_id as "levelId", nd.name, nd.description, nd.data, nd.meta
-  from node nd
-  join novel n on n.id = nd.novel_id
-`
+const levelSelection = {
+  id: level.id,
+  novelId: novel.externalId,
+  name: level.name,
+  description: level.description,
+  level: level.level
+}
 
-const NODE_TYPE_SELECT = `
-  select nt.id, n.external_id as "novelId", nt.type, nt.name, nt.description,
-    nt.icon, nt.color, nt.fields, nt.sort_order as "sortOrder", nt.meta
-  from node_type nt
-  join novel n on n.id = nt.novel_id
-`
-
-const LEVEL_SELECT = `
-  select l.id, n.external_id as "novelId", l.name, l.description, l.level
-  from level l
-  join novel n on n.id = l.novel_id
-`
-
-const RULE_SELECT = `
-  select r.id, n.external_id as "novelId", r.name, r.description, r.instruction,
-    r.severity, r.enabled, r.updated_at as "updatedAt"
-  from validation_rule r
-  join novel n on n.id = r.novel_id
-`
+const ruleSelection = {
+  id: validationRule.id,
+  novelId: novel.externalId,
+  name: validationRule.name,
+  description: validationRule.description,
+  instruction: validationRule.instruction,
+  severity: validationRule.severity,
+  enabled: validationRule.enabled,
+  updatedAt: validationRule.updatedAt
+}
 
 const DEFAULT_NODE_TYPES: Array<{
   /** 类型。 */
@@ -468,24 +513,35 @@ function toIsoString(value: Date | string): string {
   return date.toISOString()
 }
 
+/** 提取 PostgreSQL 错误码。
+ * @param error - 错误信息
+ */
+function pgErrorCode(error: unknown): string | undefined {
+  let current: unknown = error
+  for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth += 1) {
+    if ('code' in current && typeof (current as { code?: unknown }).code === 'string') {
+      return (current as { code: string }).code
+    }
+    current = 'cause' in current ? (current as { cause?: unknown }).cause : undefined
+  }
+  return undefined
+}
+
 /** 判断是否为unique Violation。
  * @param error - 错误信息
  */
 function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object'
-    && error !== null
-    && 'code' in error
-    && (error as { code?: string }).code === '23505'
+  return pgErrorCode(error) === '23505'
 }
 
 /** 处理lock Groups。
- * @param client - client
+ * @param tx - 事务
  * @param keys - 键列表
  */
-async function lockGroups(client: PoolClient, keys: string[]): Promise<void> {
+async function lockGroups(tx: DbTransaction, keys: string[]): Promise<void> {
   const unique = [...new Set(keys)].sort()
   for (const key of unique) {
-    await client.query('select pg_advisory_xact_lock(hashtext($1)::bigint)', [key])
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key})::bigint)`)
   }
 }
 
@@ -621,11 +677,10 @@ async function volumesForNovels(novelIds: number[]): Promise<Map<number, VolumeD
   if (!novelIds.length) {
     return map
   }
-  const result = await pool.query<VolumeRecord>(
-    `${VOLUME_SELECT} where v.novel_id = any($1::int[]) order by v.novel_id, v.sort_order asc, v.id asc`,
-    [novelIds]
-  )
-  for (const row of result.rows) {
+  const rows = await db.select(volumeSelection).from(volume)
+    .where(inArray(volume.novelId, novelIds))
+    .orderBy(asc(volume.novelId), asc(volume.sortOrder), asc(volume.id))
+  for (const row of rows) {
     const list = map.get(row.novelId) ?? []
     list.push(toVolume(row))
     map.set(row.novelId, list)
@@ -635,41 +690,44 @@ async function volumesForNovels(novelIds: number[]): Promise<Map<number, VolumeD
 
 /** 列出项目列表。 */
 export async function listNovels(): Promise<NovelDto[]> {
-  const result = await pool.query<NovelRecord>(`${NOVEL_SELECT} order by n.created_at desc, n.id asc`)
-  const volumes = await volumesForNovels(result.rows.map(row => row.id))
-  return result.rows.map(row => toNovel(row, volumes.get(row.id) ?? []))
+  const rows = await db.select(novelSelection).from(novel)
+    .orderBy(desc(novel.createdAt), asc(novel.id))
+  const volumes = await volumesForNovels(rows.map(row => row.id))
+  return rows.map(row => toNovel(row, volumes.get(row.id) ?? []))
 }
 
 /** 获取项目。
  * @param novelId - 项目 ID
  */
 export async function getNovel(novelId: string): Promise<NovelDto | null> {
-  const result = await pool.query<NovelRecord>(`${NOVEL_SELECT} where n.external_id = $1 limit 1`, [novelId])
-  const row = result.rows[0]
+  const [row] = await db.select(novelSelection).from(novel)
+    .where(eq(novel.externalId, novelId))
+    .limit(1)
   if (!row) {
     return null
   }
-  const volumeResult = await pool.query<VolumeRecord>(
-    `${VOLUME_SELECT} where v.novel_id = $1 order by v.sort_order asc, v.id asc`,
-    [row.id]
-  )
-  return toNovel(row, volumeResult.rows.map(toVolume))
+  const volumes = await db.select(volumeSelection).from(volume)
+    .where(eq(volume.novelId, row.id))
+    .orderBy(asc(volume.sortOrder), asc(volume.id))
+  return toNovel(row, volumes.map(toVolume))
 }
 
 /** 处理项目 Exists。
  * @param novelId - 项目 ID
  */
 export async function novelExists(novelId: string): Promise<boolean> {
-  const result = await pool.query('select 1 from novel where external_id = $1 limit 1', [novelId])
-  return Boolean(result.rows[0])
+  const [row] = await db.select({ id: novel.id }).from(novel)
+    .where(eq(novel.externalId, novelId))
+    .limit(1)
+  return Boolean(row)
 }
 
 /** 获取节点 统计。 */
 export async function getNodeStats(): Promise<{ nodeCount: number, nodeNovelCount: number }> {
-  const result = await pool.query<{ nodeCount: number, nodeNovelCount: number }>(
-    `select count(*)::int as "nodeCount", count(distinct novel_id)::int as "nodeNovelCount" from node`
-  )
-  const row = result.rows[0]
+  const [row] = await db.select({
+    nodeCount: sql<number>`count(*)::int`,
+    nodeNovelCount: sql<number>`count(distinct ${node.novelId})::int`
+  }).from(node)
   return {
     nodeCount: row?.nodeCount ?? 0,
     nodeNovelCount: row?.nodeNovelCount ?? 0
@@ -689,86 +747,75 @@ export async function createNovel(input: {
   /** target字数。 */
   targetWords: number
 }): Promise<NovelDto> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const countResult = await client.query<{ count: number }>('select count(*)::int as count from novel')
-    const cover = NOVEL_COVERS[(countResult.rows[0]?.count ?? 0) % NOVEL_COVERS.length] ?? 'amber'
+  const externalId = await db.transaction(async (tx) => {
+    const [countRow] = await tx.select({ count: sql<number>`count(*)::int` }).from(novel)
+    const cover = NOVEL_COVERS[(countRow?.count ?? 0) % NOVEL_COVERS.length] ?? 'amber'
     const baseExternalId = `p-${Date.now()}`
-    let externalId = baseExternalId
+    let nextExternalId = baseExternalId
     let suffix = 1
     while (true) {
-      const existing = await client.query('select 1 from novel where external_id = $1', [externalId])
-      if (!existing.rows[0]) {
+      const [existing] = await tx.select({ id: novel.id }).from(novel)
+        .where(eq(novel.externalId, nextExternalId))
+        .limit(1)
+      if (!existing) {
         break
       }
-      externalId = `${baseExternalId}-${suffix}`
+      nextExternalId = `${baseExternalId}-${suffix}`
       suffix += 1
     }
 
-    const inserted = await client.query<{ id: number }>(
-      `insert into novel
-         (external_id, title, cover, summary, genre, status, target_words, word_count, chapter_count)
-       values ($1, $2, $3, $4, $5, 'draft', $6, 0, 0)
-       returning id`,
-      [
-        externalId,
-        input.title.trim(),
-        cover,
-        input.premise.trim(),
-        input.genre,
-        Math.max(0, Math.trunc(input.targetWords))
-      ]
-    )
-    const novelId = inserted.rows[0]!.id
+    const [inserted] = await tx.insert(novel).values({
+      externalId: nextExternalId,
+      title: input.title.trim(),
+      cover,
+      summary: input.premise.trim(),
+      genre: input.genre,
+      status: 'draft',
+      targetWords: Math.max(0, Math.trunc(input.targetWords)),
+      wordCount: 0,
+      chapterCount: 0
+    }).returning({ id: novel.id })
+    const novelId = inserted!.id
 
-    await client.query(
-      `insert into volume (novel_id, title, description, status, sort_order)
-       values ($1, '未命名', null, 'planned', $2)`,
-      [novelId, SORT_ORDER_STEP]
-    )
+    await tx.insert(volume).values({
+      novelId,
+      title: '未命名',
+      description: null,
+      status: 'planned',
+      sortOrder: SORT_ORDER_STEP
+    })
 
     let nodeTypeSortOrder = SORT_ORDER_STEP
     for (const seed of DEFAULT_NODE_TYPES) {
-      await client.query(
-        `insert into node_type
-           (novel_id, type, name, description, icon, color, fields, sort_order, meta)
-         values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, '{}'::jsonb)`,
-        [
-          novelId,
-          seed.type,
-          seed.name,
-          seed.description,
-          seed.icon,
-          seed.color,
-          JSON.stringify(seed.fields),
-          nodeTypeSortOrder
-        ]
-      )
+      await tx.insert(nodeType).values({
+        novelId,
+        type: seed.type,
+        name: seed.name,
+        description: seed.description,
+        icon: seed.icon,
+        color: seed.color,
+        fields: seed.fields,
+        sortOrder: nodeTypeSortOrder,
+        meta: {}
+      })
       nodeTypeSortOrder += SORT_ORDER_STEP
     }
 
-    for (const level of DEFAULT_LEVELS) {
-      await client.query(
-        `insert into level (novel_id, name, description, level)
-         values ($1, $2, $3, $4)`,
-        [novelId, level.name, level.description, level.level]
-      )
-    }
+    await tx.insert(level).values(DEFAULT_LEVELS.map(item => ({
+      novelId,
+      name: item.name,
+      description: item.description,
+      level: item.level
+    })))
 
-    await client.query('commit')
+    return nextExternalId
+  })
 
-    const novel = await getNovel(externalId)
-    if (!novel) {
-      throw new Error('小说创建失败')
-    }
-    return novel
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
+  const novelRow = await getNovel(externalId)
+  if (!novelRow) {
+    throw new Error('小说创建失败')
   }
+  return novelRow
 }
 
 /** 同步项目 分卷列表。
@@ -777,40 +824,38 @@ export async function createNovel(input: {
  * @param volumes - 分卷列表
  */
 async function syncNovelVolumes(
-  client: PoolClient,
+  tx: DbTransaction,
   novelId: number,
   volumes: VolumeInput[]
 ): Promise<void> {
-  const currentResult = await client.query<VolumeRecord>(
-    `${VOLUME_SELECT} where v.novel_id = $1 order by v.sort_order asc, v.id asc`,
-    [novelId]
-  )
-  const current = currentResult.rows
+  const current = await tx.select(volumeSelection).from(volume)
+    .where(eq(volume.novelId, novelId))
+    .orderBy(asc(volume.sortOrder), asc(volume.id))
   const currentById = new Map(current.map(row => [String(row.id), row]))
   const inputIds = new Set<string>()
   const inputTitles = new Set<string>()
 
-  for (const volume of volumes) {
-    if (inputIds.has(volume.id)) {
-      throw createError({ statusCode: 400, statusMessage: '卷 id 重复' })
+  for (const volumeInput of volumes) {
+    if (inputIds.has(volumeInput.id)) {
+      throw createError({ statusCode: 400, message: '卷 id 重复' })
     }
-    if (inputTitles.has(volume.title)) {
-      throw createError({ statusCode: 409, statusMessage: `卷名称「${volume.title}」已存在` })
+    if (inputTitles.has(volumeInput.title)) {
+      throw createError({ statusCode: 409, message: `卷名称「${volumeInput.title}」已存在` })
     }
-    inputIds.add(volume.id)
-    inputTitles.add(volume.title)
+    inputIds.add(volumeInput.id)
+    inputTitles.add(volumeInput.title)
   }
 
   for (const row of current) {
     if (inputIds.has(String(row.id))) {
       continue
     }
-    const hasChapters = await client.query(
-      'select 1 from chapter_volume where volume_id = $1 limit 1',
-      [row.id]
-    )
-    if (hasChapters.rows[0]) {
-      throw createError({ statusCode: 409, statusMessage: `卷「${row.title}」仍有章节，无法删除` })
+    const [hasChapters] = await tx.select({ chapterId: chapterVolume.chapterId })
+      .from(chapterVolume)
+      .where(eq(chapterVolume.volumeId, row.id))
+      .limit(1)
+    if (hasChapters) {
+      throw createError({ statusCode: 409, message: `卷「${row.title}」仍有章节，无法删除` })
     }
   }
 
@@ -818,42 +863,47 @@ async function syncNovelVolumes(
     .filter(row => !inputIds.has(String(row.id)))
     .map(row => row.id)
   if (idsToDelete.length) {
-    await client.query(
-      'delete from volume where novel_id = $1 and id = any($2::int[])',
-      [novelId, idsToDelete]
-    )
+    await tx.delete(volume).where(and(
+      eq(volume.novelId, novelId),
+      inArray(volume.id, idsToDelete)
+    ))
   }
 
-  for (const volume of volumes) {
-    const existing = currentById.get(volume.id)
-    if (existing && existing.title !== volume.title) {
+  for (const volumeInput of volumes) {
+    const existing = currentById.get(volumeInput.id)
+    if (existing && existing.title !== volumeInput.title) {
       const temporaryTitle = `__renaming_${existing.id}_${randomUUID().slice(0, 8)}`
-      await client.query(
-        'update volume set title = $1 where id = $2 and novel_id = $3',
-        [temporaryTitle, existing.id, novelId]
-      )
+      await tx.update(volume).set({ title: temporaryTitle }).where(and(
+        eq(volume.id, existing.id),
+        eq(volume.novelId, novelId)
+      ))
     }
   }
 
   const nextOrder = nextSortOrder(current.map(row => ({ sortOrder: row.sortOrder })))
   let insertionOrder = nextOrder
-  for (const volume of volumes) {
-    const description = typeof volume.description === 'string' ? volume.description.trim() || null : null
-    const existing = currentById.get(volume.id)
+  for (const volumeInput of volumes) {
+    const description = typeof volumeInput.description === 'string' ? volumeInput.description.trim() || null : null
+    const existing = currentById.get(volumeInput.id)
     if (existing) {
-      await client.query(
-        `update volume
-         set title = $1, description = $2, status = $3, updated_at = now()
-         where id = $4 and novel_id = $5`,
-        [volume.title, description, volume.status, existing.id, novelId]
-      )
+      await tx.update(volume).set({
+        title: volumeInput.title,
+        description,
+        status: volumeInput.status,
+        updatedAt: sql`now()`
+      }).where(and(
+        eq(volume.id, existing.id),
+        eq(volume.novelId, novelId)
+      ))
       continue
     }
-    await client.query(
-      `insert into volume (novel_id, title, description, status, sort_order)
-       values ($1, $2, $3, $4, $5)`,
-      [novelId, volume.title, description, volume.status, insertionOrder]
-    )
+    await tx.insert(volume).values({
+      novelId,
+      title: volumeInput.title,
+      description,
+      status: volumeInput.status,
+      sortOrder: insertionOrder
+    })
     insertionOrder += SORT_ORDER_STEP
   }
 }
@@ -866,102 +916,91 @@ export async function updateNovel(
   novelId: string,
   input: NovelUpdateInput
 ): Promise<NovelDto | null> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const found = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1',
-      [novelId]
-    )
-    const novelDbId = found.rows[0]?.id
-    if (novelDbId === undefined) {
-      await client.query('rollback')
-      return null
+  const updated = await db.transaction(async (tx) => {
+    const [found] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.externalId, novelId))
+    if (!found) {
+      return false
     }
-    await lockGroups(client, [`volume:${novelDbId}`])
-    const locked = await client.query('select id from novel where id = $1 for update', [novelDbId])
-    if (!locked.rows[0]) {
-      await client.query('rollback')
-      return null
+    const novelDbId = found.id
+    await lockGroups(tx, [`volume:${novelDbId}`])
+    const [locked] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.id, novelDbId))
+      .for('update')
+    if (!locked) {
+      return false
     }
 
     if (input.volumes !== undefined) {
-      await syncNovelVolumes(client, novelDbId, input.volumes)
+      await syncNovelVolumes(tx, novelDbId, input.volumes)
     }
 
-    const sets = ['updated_at = now()']
-    const params: unknown[] = []
-    /** 添加param。 */
-    const addParam = (value: unknown) => {
-      params.push(value)
-      return `$${params.length}`
+    const updates: PgUpdateSetSource<typeof novel> = {
+      updatedAt: sql`now()`
     }
     if (input.title !== undefined) {
-      sets.push(`title = ${addParam(input.title.trim())}`)
+      updates.title = input.title.trim()
     }
     if (input.genre !== undefined) {
-      sets.push(`genre = ${addParam(input.genre)}`)
+      updates.genre = input.genre
     }
     if (input.premise !== undefined) {
-      sets.push(`summary = ${addParam(input.premise.trim())}`)
+      updates.summary = input.premise.trim()
     }
     if (input.status !== undefined) {
-      sets.push(`status = ${addParam(input.status)}`)
+      updates.status = input.status
     }
     if (input.cover !== undefined) {
-      sets.push(`cover = ${addParam(input.cover)}`)
+      updates.cover = input.cover
     }
     if (input.targetWords !== undefined) {
-      sets.push(`target_words = ${addParam(Math.max(0, Math.trunc(input.targetWords)))}`)
+      updates.targetWords = Math.max(0, Math.trunc(input.targetWords))
     }
-    const idParam = addParam(novelDbId)
-    await client.query(`update novel set ${sets.join(', ')} where id = ${idParam}`, params)
-    await client.query('commit')
-    return getNovel(novelId)
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
+    await tx.update(novel).set(updates).where(eq(novel.id, novelDbId))
+    return true
+  })
+  if (!updated) {
+    return null
   }
+  return getNovel(novelId)
 }
 
 /** 处理reorder 分卷 Group。
- * @param client - client
+ * @param tx - 事务
  * @param novelId - 小说 ID
  * @param orderedIds - ordered ID 列表
  */
 async function reorderVolumeGroup(
-  client: PoolClient,
+  tx: DbTransaction,
   novelId: number,
   orderedIds: number[]
 ): Promise<void> {
   if (!orderedIds.length) {
     return
   }
-  const currentResult = await client.query<{ max: number }>(
-    'select coalesce(max(sort_order), 0)::int as max from volume where novel_id = $1',
-    [novelId]
-  )
-  const maxCurrent = currentResult.rows[0]?.max ?? 0
+  const [currentMax] = await tx.select({
+    max: sql<number>`coalesce(max(${volume.sortOrder}), 0)::int`
+  }).from(volume).where(eq(volume.novelId, novelId))
+  const maxCurrent = currentMax?.max ?? 0
   const finalOrders = orderedIds.map((_, index) => (index + 1) * SORT_ORDER_STEP)
   const maxFinal = finalOrders[finalOrders.length - 1] ?? 0
   const base = Math.max(maxCurrent, maxFinal) + SORT_ORDER_STEP
   const temporaryOrders = orderedIds.map((_, index) => base + (index + 1) * SORT_ORDER_STEP)
-  await client.query(
-    `update volume v
-     set sort_order = u.sort_order
-     from unnest($1::int[], $2::int[]) as u(volume_id, sort_order)
-     where v.novel_id = $3 and v.id = u.volume_id`,
-    [orderedIds, temporaryOrders, novelId]
-  )
-  await client.query(
-    `update volume v
-     set sort_order = u.sort_order, updated_at = now()
-     from unnest($1::int[], $2::int[]) as u(volume_id, sort_order)
-     where v.novel_id = $3 and v.id = u.volume_id`,
-    [orderedIds, finalOrders, novelId]
-  )
+  for (const [index, id] of orderedIds.entries()) {
+    await tx.update(volume).set({ sortOrder: temporaryOrders[index]! }).where(and(
+      eq(volume.novelId, novelId),
+      eq(volume.id, id)
+    ))
+  }
+  for (const [index, id] of orderedIds.entries()) {
+    await tx.update(volume).set({
+      sortOrder: finalOrders[index]!,
+      updatedAt: sql`now()`
+    }).where(and(
+      eq(volume.novelId, novelId),
+      eq(volume.id, id)
+    ))
+  }
 }
 
 /** 移动分卷 顺序。
@@ -979,29 +1018,22 @@ export async function moveVolumeOrder(
   if (sourceId === null || targetId === null || sourceId === targetId) {
     return false
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const rows = await client.query<{ id: number, novelId: number }>(
-      `select id, novel_id as "novelId" from volume where id = any($1::int[])`,
-      [[sourceId, targetId]]
-    )
-    const source = rows.rows.find(row => row.id === sourceId)
-    const target = rows.rows.find(row => row.id === targetId)
+  return db.transaction(async (tx) => {
+    const rows = await tx.select({ id: volume.id, novelId: volume.novelId }).from(volume)
+      .where(inArray(volume.id, [sourceId, targetId]))
+    const source = rows.find(row => row.id === sourceId)
+    const target = rows.find(row => row.id === targetId)
     if (!source || !target || source.novelId !== target.novelId) {
-      await client.query('rollback')
       return false
     }
     const novelId = source.novelId
-    await lockGroups(client, [`volume:${novelId}`])
-    const allVolumes = await client.query<{ id: number }>(
-      'select id from volume where novel_id = $1 order by sort_order asc, id asc',
-      [novelId]
-    )
-    const siblings = allVolumes.rows.map(row => row.id).filter(id => id !== sourceId)
+    await lockGroups(tx, [`volume:${novelId}`])
+    const allVolumes = await tx.select({ id: volume.id }).from(volume)
+      .where(eq(volume.novelId, novelId))
+      .orderBy(asc(volume.sortOrder), asc(volume.id))
+    const siblings = allVolumes.map(row => row.id).filter(id => id !== sourceId)
     const targetIndex = siblings.indexOf(targetId)
     if (targetIndex < 0) {
-      await client.query('rollback')
       return false
     }
     const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
@@ -1010,16 +1042,10 @@ export async function moveVolumeOrder(
       sourceId,
       ...siblings.slice(insertIndex)
     ]
-    await reorderVolumeGroup(client, novelId, orderedIds)
-    await client.query('update novel set updated_at = now() where id = $1', [novelId])
-    await client.query('commit')
+    await reorderVolumeGroup(tx, novelId, orderedIds)
+    await tx.update(novel).set({ updatedAt: sql`now()` }).where(eq(novel.id, novelId))
     return true
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 迁移分卷 章节列表。
@@ -1030,79 +1056,59 @@ export async function migrateVolumeChapters(fromVolumeId: string, toVolumeId: st
   const fromId = parseDbId(fromVolumeId)
   const toId = parseDbId(toVolumeId)
   if (fromId !== null && toId !== null && fromId === toId) {
-    throw createError({ statusCode: 400, statusMessage: '目标卷不能与当前卷相同' })
+    throw createError({ statusCode: 400, message: '目标卷不能与当前卷相同' })
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const sourceResult = fromId === null
-      ? null
-      : await client.query<{ id: number, novelId: number }>(
-          'select id, novel_id as "novelId" from volume where id = $1',
-          [fromId]
-        )
-    const source = sourceResult?.rows[0]
+  return db.transaction(async (tx) => {
+    const [source] = fromId === null
+      ? []
+      : await tx.select({ id: volume.id, novelId: volume.novelId }).from(volume)
+          .where(eq(volume.id, fromId))
     if (!source) {
-      await client.query('rollback')
-      throw createError({ statusCode: 404, statusMessage: '卷不存在' })
+      throw createError({ statusCode: 404, message: '卷不存在' })
     }
-    const targetResult = toId === null
-      ? null
-      : await client.query<{ id: number, novelId: number }>(
-          'select id, novel_id as "novelId" from volume where id = $1',
-          [toId]
-        )
-    const target = targetResult?.rows[0]
+    const [target] = toId === null
+      ? []
+      : await tx.select({ id: volume.id, novelId: volume.novelId }).from(volume)
+          .where(eq(volume.id, toId))
     if (!target || target.novelId !== source.novelId) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '目标卷不存在或不属于同一部小说' })
+      throw createError({ statusCode: 400, message: '目标卷不存在或不属于同一部小说' })
     }
 
-    await lockGroups(client, [`chapter_volume:${source.id}`, `chapter_volume:${target.id}`])
-    const sourceChapters = await client.query<{ chapterId: number }>(
-      `select chapter_id as "chapterId"
-       from chapter_volume
-       where volume_id = $1
-       order by sort_order asc, chapter_id asc`,
-      [source.id]
-    )
-    if (!sourceChapters.rows.length) {
-      await client.query('commit')
+    await lockGroups(tx, [`chapter_volume:${source.id}`, `chapter_volume:${target.id}`])
+    const sourceChapters = await tx.select({ chapterId: chapterVolume.chapterId })
+      .from(chapterVolume)
+      .where(eq(chapterVolume.volumeId, source.id))
+      .orderBy(asc(chapterVolume.sortOrder), asc(chapterVolume.chapterId))
+    if (!sourceChapters.length) {
       return 0
     }
-    const targetMax = await client.query<{ max: number }>(
-      'select coalesce(max(sort_order), 0)::int as max from chapter_volume where volume_id = $1',
-      [target.id]
-    )
-    let nextOrder = (targetMax.rows[0]?.max ?? 0) + SORT_ORDER_STEP
-    for (const row of sourceChapters.rows) {
-      await client.query(
-        `update chapter_volume
-         set volume_id = $1, sort_order = $2
-         where chapter_id = $3 and volume_id = $4`,
-        [target.id, nextOrder, row.chapterId, source.id]
-      )
+    const [targetMax] = await tx.select({
+      max: sql<number>`coalesce(max(${chapterVolume.sortOrder}), 0)::int`
+    }).from(chapterVolume).where(eq(chapterVolume.volumeId, target.id))
+    let nextOrder = (targetMax?.max ?? 0) + SORT_ORDER_STEP
+    for (const row of sourceChapters) {
+      await tx.update(chapterVolume).set({
+        volumeId: target.id,
+        sortOrder: nextOrder
+      }).where(and(
+        eq(chapterVolume.chapterId, row.chapterId),
+        eq(chapterVolume.volumeId, source.id)
+      ))
       nextOrder += SORT_ORDER_STEP
     }
-    await client.query('commit')
-    return sourceChapters.rows.length
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    return sourceChapters.length
+  })
 }
 
 /** 列出层级列表。
  * @param novelId - 项目 ID
  */
 export async function listLevels(novelId: string): Promise<LevelDto[]> {
-  const result = await pool.query<LevelRecord>(
-    `${LEVEL_SELECT} where n.external_id = $1 order by l.level asc, l.id asc`,
-    [novelId]
-  )
-  return result.rows.map(toLevel)
+  const rows = await db.select(levelSelection).from(level)
+    .innerJoin(novel, eq(novel.id, level.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(level.level), asc(level.id))
+  return rows.map(toLevel)
 }
 
 /** 获取层级。
@@ -1113,11 +1119,10 @@ export async function getLevel(levelId: string): Promise<LevelDto | null> {
   if (id === null) {
     return null
   }
-  const result = await pool.query<LevelRecord>(
-    `${LEVEL_SELECT} where l.id = $1 limit 1`,
-    [id]
-  )
-  const row = result.rows[0]
+  const [row] = await db.select(levelSelection).from(level)
+    .innerJoin(novel, eq(novel.id, level.novelId))
+    .where(eq(level.id, id))
+    .limit(1)
   return row ? toLevel(row) : null
 }
 
@@ -1125,59 +1130,44 @@ export async function getLevel(levelId: string): Promise<LevelDto | null> {
  * @param input - 输入
  */
 export async function createLevel(input: CreateLevelInput): Promise<LevelDto> {
-  const client = await pool.connect()
   try {
-    await client.query('begin')
-    const novelResult = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1',
-      [input.novelId]
-    )
-    const novel = novelResult.rows[0]
-    if (!novel) {
-      await client.query('rollback')
-      throw createError({ statusCode: 404, statusMessage: '小说不存在' })
-    }
-    await lockGroups(client, [`level:${novel.id}`])
-    const existing = await client.query(
-      'select 1 from level where novel_id = $1 and level = $2 limit 1',
-      [novel.id, input.level]
-    )
-    if (existing.rows[0]) {
-      await client.query('rollback')
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下层级已存在' })
-    }
-    const inserted = await client.query<{
-      /** ID。 */
-      id: number
-      /** 名称。 */
-      name: string
-      /** 描述。 */
-      description: string | null
-      /** 层级。 */
-      level: number
-    }>(
-      `insert into level (novel_id, name, description, level)
-       values ($1, $2, $3, $4)
-       returning id, name, description, level`,
-      [novel.id, input.name.trim(), input.description?.trim() || null, input.level]
-    )
-    const row = inserted.rows[0]!
-    await client.query('commit')
-    return {
-      id: String(row.id),
-      novelId: input.novelId,
-      name: row.name,
-      description: row.description,
-      level: row.level
-    }
+    return await db.transaction(async (tx) => {
+      const [novelRow] = await tx.select({ id: novel.id }).from(novel)
+        .where(eq(novel.externalId, input.novelId))
+      if (!novelRow) {
+        throw createError({ statusCode: 404, message: '小说不存在' })
+      }
+      await lockGroups(tx, [`level:${novelRow.id}`])
+      const [existing] = await tx.select({ id: level.id }).from(level)
+        .where(and(eq(level.novelId, novelRow.id), eq(level.level, input.level)))
+        .limit(1)
+      if (existing) {
+        throw createError({ statusCode: 409, message: '同一部小说下层级已存在' })
+      }
+      const [row] = await tx.insert(level).values({
+        novelId: novelRow.id,
+        name: input.name.trim(),
+        description: input.description?.trim() || null,
+        level: input.level
+      }).returning({
+        id: level.id,
+        name: level.name,
+        description: level.description,
+        level: level.level
+      })
+      return {
+        id: String(row!.id),
+        novelId: input.novelId,
+        name: row!.name,
+        description: row!.description,
+        level: row!.level
+      }
+    })
   } catch (error) {
-    await client.query('rollback').catch(() => {})
     if (isUniqueViolation(error)) {
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下层级已存在' })
+      throw createError({ statusCode: 409, message: '同一部小说下层级已存在' })
     }
     throw error
-  } finally {
-    client.release()
   }
 }
 
@@ -1193,89 +1183,69 @@ export async function updateLevel(
   if (id === null) {
     return null
   }
-  const client = await pool.connect()
   try {
-    await client.query('begin')
-    const found = await client.query<{ id: number, novelId: number }>(
-      'select id, novel_id as "novelId" from level where id = $1',
-      [id]
-    )
-    if (!found.rows[0]) {
-      await client.query('rollback')
-      return null
-    }
-    const novelId = found.rows[0].novelId
-    await lockGroups(client, [`level:${novelId}`])
-    const currentResult = await client.query<LevelRecord & { novelId: number }>(
-      `select l.id, n.external_id as "novelId", l.name, l.description, l.level, l.novel_id as "novelId"
-       from level l join novel n on n.id = l.novel_id
-       where l.id = $1 for update of l`,
-      [id]
-    )
-    const current = currentResult.rows[0]
-    if (!current) {
-      await client.query('rollback')
-      return null
-    }
-    if (patch.level !== undefined && patch.level !== current.level) {
-      const existing = await client.query(
-        'select 1 from level where novel_id = $1 and level = $2 and id <> $3 limit 1',
-        [novelId, patch.level, id]
-      )
-      if (existing.rows[0]) {
-        await client.query('rollback')
-        throw createError({ statusCode: 409, statusMessage: '同一部小说下层级已存在' })
+    return await db.transaction(async (tx) => {
+      const [found] = await tx.select({ id: level.id, novelId: level.novelId }).from(level)
+        .where(eq(level.id, id))
+      if (!found) {
+        return null
       }
-    }
-    const sets: string[] = []
-    const params: unknown[] = []
-    /** 添加param。 */
-    const addParam = (value: unknown) => {
-      params.push(value)
-      return `$${params.length}`
-    }
-    if (patch.name !== undefined) {
-      sets.push(`name = ${addParam(patch.name.trim())}`)
-    }
-    if (patch.level !== undefined) {
-      sets.push(`level = ${addParam(patch.level)}`)
-    }
-    if (patch.description !== undefined) {
-      sets.push(`description = ${addParam(patch.description?.trim() || null)}`)
-    }
-    sets.push('updated_at = now()')
-    const idParam = addParam(id)
-    const updated = await client.query<{
-      /** ID。 */
-      id: number
-      /** 名称。 */
-      name: string
-      /** 描述。 */
-      description: string | null
-      /** 层级。 */
-      level: number
-    }>(
-      `update level set ${sets.join(', ')} where id = ${idParam}
-       returning id, name, description, level`,
-      params
-    )
-    const row = updated.rows[0]!
-    await client.query('commit')
-    return {
-      id: String(row.id),
-      novelId: current.novelId,
-      name: row.name,
-      description: row.description,
-      level: row.level
-    }
+      const novelId = found.novelId
+      await lockGroups(tx, [`level:${novelId}`])
+      const [current] = await tx.select({
+        ...levelSelection,
+        novelDbId: level.novelId
+      }).from(level)
+        .innerJoin(novel, eq(novel.id, level.novelId))
+        .where(eq(level.id, id))
+        .for('update', { of: level })
+      if (!current) {
+        return null
+      }
+      if (patch.level !== undefined && patch.level !== current.level) {
+        const [existing] = await tx.select({ id: level.id }).from(level)
+          .where(and(
+            eq(level.novelId, novelId),
+            eq(level.level, patch.level),
+            ne(level.id, id)
+          ))
+          .limit(1)
+        if (existing) {
+          throw createError({ statusCode: 409, message: '同一部小说下层级已存在' })
+        }
+      }
+      const updates: PgUpdateSetSource<typeof level> = {
+        updatedAt: sql`now()`
+      }
+      if (patch.name !== undefined) {
+        updates.name = patch.name.trim()
+      }
+      if (patch.level !== undefined) {
+        updates.level = patch.level
+      }
+      if (patch.description !== undefined) {
+        updates.description = patch.description?.trim() || null
+      }
+      const [row] = await tx.update(level).set(updates).where(eq(level.id, id))
+        .returning({
+          id: level.id,
+          name: level.name,
+          description: level.description,
+          level: level.level
+        })
+      return {
+        id: String(row!.id),
+        novelId: current.novelId,
+        name: row!.name,
+        description: row!.description,
+        level: row!.level
+      }
+    })
   } catch (error) {
-    await client.query('rollback').catch(() => {})
     if (isUniqueViolation(error)) {
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下层级已存在' })
+      throw createError({ statusCode: 409, message: '同一部小说下层级已存在' })
     }
     throw error
-  } finally {
-    client.release()
   }
 }
 
@@ -1289,46 +1259,31 @@ export async function deleteLevel(
   if (id === null) {
     return null
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const found = await client.query<{ novelId: number }>(
-      'select novel_id as "novelId" from level where id = $1',
-      [id]
-    )
-    if (!found.rows[0]) {
-      await client.query('rollback')
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ novelId: level.novelId }).from(level)
+      .where(eq(level.id, id))
+    if (!found) {
       return null
     }
-    const novelId = found.rows[0].novelId
-    await lockGroups(client, [`level:${novelId}`])
-    const currentResult = await client.query<LevelRecord & { novelId: number }>(
-      `select l.id, n.external_id as "novelId", l.name, l.description, l.level, l.novel_id as "novelId"
-       from level l join novel n on n.id = l.novel_id
-       where l.id = $1 for update of l`,
-      [id]
-    )
-    const current = currentResult.rows[0]
+    const novelId = found.novelId
+    await lockGroups(tx, [`level:${novelId}`])
+    const [current] = await tx.select(levelSelection).from(level)
+      .innerJoin(novel, eq(novel.id, level.novelId))
+      .where(eq(level.id, id))
+      .for('update', { of: level })
     if (!current) {
-      await client.query('rollback')
       return null
     }
-    const removed = await client.query(
-      'delete from node where novel_id = $1 and level_id = $2 returning id',
-      [novelId, id]
-    )
-    await client.query('delete from level where id = $1', [id])
-    await client.query('commit')
+    const removed = await tx.delete(node).where(and(
+      eq(node.novelId, novelId),
+      eq(node.levelId, id)
+    )).returning({ id: node.id })
+    await tx.delete(level).where(eq(level.id, id))
     return {
       level: toLevel(current),
-      removedNodes: removed.rowCount ?? 0
+      removedNodes: removed.length
     }
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 迁移层级 节点列表。
@@ -1339,206 +1294,169 @@ export async function migrateLevelNodes(fromLevelId: string, toLevelId: string):
   const fromId = parseDbId(fromLevelId)
   const toId = parseDbId(toLevelId)
   if (fromId !== null && toId !== null && fromId === toId) {
-    throw createError({ statusCode: 400, statusMessage: '目标层级不能与当前层级相同' })
+    throw createError({ statusCode: 400, message: '目标层级不能与当前层级相同' })
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const sourceResult = fromId === null
-      ? null
-      : await client.query<{ id: number, novelId: number }>(
-          'select id, novel_id as "novelId" from level where id = $1',
-          [fromId]
-        )
-    const source = sourceResult?.rows[0]
-    const targetResult = toId === null
-      ? null
-      : await client.query<{ id: number, novelId: number }>(
-          'select id, novel_id as "novelId" from level where id = $1',
-          [toId]
-        )
-    const target = targetResult?.rows[0]
+  return db.transaction(async (tx) => {
+    const [source] = fromId === null
+      ? []
+      : await tx.select({ id: level.id, novelId: level.novelId }).from(level)
+          .where(eq(level.id, fromId))
+    const [target] = toId === null
+      ? []
+      : await tx.select({ id: level.id, novelId: level.novelId }).from(level)
+          .where(eq(level.id, toId))
     if (!source || !target || source.novelId !== target.novelId) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '层级不存在或不属于同一部小说' })
+      throw createError({ statusCode: 400, message: '层级不存在或不属于同一部小说' })
     }
-    await lockGroups(client, [`level:${source.novelId}`])
-    const migrated = await client.query(
-      `update node set level_id = $1, updated_at = now()
-       where novel_id = $2 and level_id = $3`,
-      [target.id, source.novelId, source.id]
-    )
-    await client.query('commit')
-    return migrated.rowCount ?? 0
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    await lockGroups(tx, [`level:${source.novelId}`])
+    const migrated = await tx.update(node).set({
+      levelId: target.id,
+      updatedAt: sql`now()`
+    }).where(and(
+      eq(node.novelId, source.novelId),
+      eq(node.levelId, source.id)
+    )).returning({ id: node.id })
+    return migrated.length
+  })
 }
 
 /** 列出节点类型列表。
  * @param novelId - 项目 ID
  */
 export async function listNodeTypes(novelId: string): Promise<NodeTypeDto[]> {
-  const result = await pool.query<NodeTypeRecord>(
-    `${NODE_TYPE_SELECT} where n.external_id = $1 order by nt.sort_order asc, nt.id asc`,
-    [novelId]
-  )
-  return result.rows.map(toNodeType)
+  const rows = await db.select(nodeTypeSelection).from(nodeType)
+    .innerJoin(novel, eq(novel.id, nodeType.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(nodeType.sortOrder), asc(nodeType.id))
+  return rows.map(toNodeType)
 }
 
 /** 处理reorder 节点 类型 Group。
- * @param client - client
+ * @param tx - 事务
  * @param novelId - 小说 ID
  * @param orderedIds - ordered ID 列表
  */
 async function reorderNodeTypeGroup(
-  client: PoolClient,
+  tx: DbTransaction,
   novelId: number,
   orderedIds: number[]
 ): Promise<void> {
   if (!orderedIds.length) {
     return
   }
-  const currentResult = await client.query<{ max: number }>(
-    'select coalesce(max(sort_order), 0)::int as max from node_type where novel_id = $1',
-    [novelId]
-  )
-  const maxCurrent = currentResult.rows[0]?.max ?? 0
+  const [currentMax] = await tx.select({
+    max: sql<number>`coalesce(max(${nodeType.sortOrder}), 0)::int`
+  }).from(nodeType).where(eq(nodeType.novelId, novelId))
+  const maxCurrent = currentMax?.max ?? 0
   const finalOrders = orderedIds.map((_, index) => (index + 1) * SORT_ORDER_STEP)
   const maxFinal = finalOrders[finalOrders.length - 1] ?? 0
   const base = Math.max(maxCurrent, maxFinal) + SORT_ORDER_STEP
   const temporaryOrders = orderedIds.map((_, index) => base + (index + 1) * SORT_ORDER_STEP)
-  await client.query(
-    `update node_type nt
-     set sort_order = u.sort_order
-     from unnest($1::int[], $2::int[]) as u(node_type_id, sort_order)
-     where nt.novel_id = $3 and nt.id = u.node_type_id`,
-    [orderedIds, temporaryOrders, novelId]
-  )
-  await client.query(
-    `update node_type nt
-     set sort_order = u.sort_order, updated_at = now()
-     from unnest($1::int[], $2::int[]) as u(node_type_id, sort_order)
-     where nt.novel_id = $3 and nt.id = u.node_type_id`,
-    [orderedIds, finalOrders, novelId]
-  )
+  for (const [index, id] of orderedIds.entries()) {
+    await tx.update(nodeType).set({ sortOrder: temporaryOrders[index]! }).where(and(
+      eq(nodeType.novelId, novelId),
+      eq(nodeType.id, id)
+    ))
+  }
+  for (const [index, id] of orderedIds.entries()) {
+    await tx.update(nodeType).set({
+      sortOrder: finalOrders[index]!,
+      updatedAt: sql`now()`
+    }).where(and(
+      eq(nodeType.novelId, novelId),
+      eq(nodeType.id, id)
+    ))
+  }
 }
 
 /** 创建节点类型。
  * @param input - 输入
  */
 export async function createNodeType(input: CreateNodeTypeInput): Promise<NodeTypeDto> {
-  const client = await pool.connect()
   try {
-    await client.query('begin')
-    const novelResult = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1',
-      [input.novelId]
-    )
-    const novel = novelResult.rows[0]
-    if (!novel) {
-      await client.query('rollback')
-      throw createError({ statusCode: 404, statusMessage: '小说不存在' })
-    }
-    const novelId = novel.id
-    await lockGroups(client, [`node_type:${novelId}`])
-    const duplicate = await client.query(
-      'select 1 from node_type where novel_id = $1 and type = $2 limit 1',
-      [novelId, input.type]
-    )
-    if (duplicate.rows[0]) {
-      await client.query('rollback')
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下 type 已存在' })
-    }
+    return await db.transaction(async (tx) => {
+      const [novelRow] = await tx.select({ id: novel.id }).from(novel)
+        .where(eq(novel.externalId, input.novelId))
+      if (!novelRow) {
+        throw createError({ statusCode: 404, message: '小说不存在' })
+      }
+      const novelId = novelRow.id
+      await lockGroups(tx, [`node_type:${novelId}`])
+      const [duplicate] = await tx.select({ id: nodeType.id }).from(nodeType)
+        .where(and(eq(nodeType.novelId, novelId), eq(nodeType.type, input.type)))
+        .limit(1)
+      if (duplicate) {
+        throw createError({ statusCode: 409, message: '同一部小说下 type 已存在' })
+      }
 
-    const existingTypes = await client.query<{ id: number, sortOrder: number }>(
-      `select id, sort_order as "sortOrder"
-       from node_type where novel_id = $1 order by sort_order asc, id asc`,
-      [novelId]
-    )
-    const existingRows = existingTypes.rows
-    const maxExisting = existingRows.reduce((max, row) => Math.max(max, row.sortOrder), 0)
-    let requestedSortOrder = input.sortOrder
-    let insertPosition = -1
-    if (requestedSortOrder !== undefined) {
-      const conflict = await client.query(
-        'select 1 from node_type where novel_id = $1 and sort_order = $2 limit 1',
-        [novelId, requestedSortOrder]
-      )
-      if (conflict.rows[0]) {
-        insertPosition = existingRows.findIndex(row => row.sortOrder >= requestedSortOrder!)
-        if (insertPosition < 0) {
-          insertPosition = existingRows.length
+      const existingRows = await tx.select({
+        id: nodeType.id,
+        sortOrder: nodeType.sortOrder
+      }).from(nodeType)
+        .where(eq(nodeType.novelId, novelId))
+        .orderBy(asc(nodeType.sortOrder), asc(nodeType.id))
+      const maxExisting = existingRows.reduce((max, row) => Math.max(max, row.sortOrder), 0)
+      let requestedSortOrder = input.sortOrder
+      let insertPosition = -1
+      if (requestedSortOrder !== undefined) {
+        const [conflict] = await tx.select({ id: nodeType.id }).from(nodeType)
+          .where(and(
+            eq(nodeType.novelId, novelId),
+            eq(nodeType.sortOrder, requestedSortOrder)
+          ))
+          .limit(1)
+        if (conflict) {
+          insertPosition = existingRows.findIndex(row => row.sortOrder >= requestedSortOrder!)
+          if (insertPosition < 0) {
+            insertPosition = existingRows.length
+          }
+          requestedSortOrder = maxExisting + SORT_ORDER_STEP
         }
+      } else {
         requestedSortOrder = maxExisting + SORT_ORDER_STEP
       }
-    } else {
-      requestedSortOrder = maxExisting + SORT_ORDER_STEP
-    }
 
-    const inserted = await client.query<{
-      /** ID。 */
-      id: number
-      /** 类型。 */
-      type: string
-      /** 名称。 */
-      name: string
-      /** 描述。 */
-      description: string | null
-      /** 图标。 */
-      icon: string | null
-      /** 颜色。 */
-      color: string | null
-      /** 字段列表。 */
-      fields: NodeTypeField[]
-      /** 排序值。 */
-      sortOrder: number
-      /** 元数据。 */
-      meta: Record<string, unknown>
-    }>(
-      `insert into node_type
-         (novel_id, type, name, description, icon, color, fields, sort_order, meta)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, '{}'::jsonb)
-       returning id, type, name, description, icon, color, fields,
-         sort_order as "sortOrder", meta`,
-      [
+      const [row] = await tx.insert(nodeType).values({
         novelId,
-        input.type,
-        input.name.trim(),
-        input.description ?? null,
-        input.icon ?? 'i-lucide-shapes',
-        input.color,
-        JSON.stringify(input.fields ?? []),
-        requestedSortOrder
-      ]
-    )
-    const row = inserted.rows[0]!
-    if (insertPosition >= 0) {
-      const existingIds = existingRows.map(item => item.id)
-      const orderedIds = [
-        ...existingIds.slice(0, insertPosition),
-        row.id,
-        ...existingIds.slice(insertPosition)
-      ]
-      await reorderNodeTypeGroup(client, novelId, orderedIds)
-    }
-    const finalResult = await client.query<NodeTypeRecord>(
-      `${NODE_TYPE_SELECT} where nt.id = $1`,
-      [row.id]
-    )
-    await client.query('commit')
-    return toNodeType(finalResult.rows[0] ?? { ...row, novelId: input.novelId })
+        type: input.type,
+        name: input.name.trim(),
+        description: input.description ?? null,
+        icon: input.icon ?? 'i-lucide-shapes',
+        color: input.color,
+        fields: input.fields ?? [],
+        sortOrder: requestedSortOrder,
+        meta: {}
+      }).returning({
+        id: nodeType.id,
+        type: nodeType.type,
+        name: nodeType.name,
+        description: nodeType.description,
+        icon: nodeType.icon,
+        color: nodeType.color,
+        fields: nodeType.fields,
+        sortOrder: nodeType.sortOrder,
+        meta: nodeType.meta
+      })
+      if (insertPosition >= 0) {
+        const existingIds = existingRows.map(item => item.id)
+        const orderedIds = [
+          ...existingIds.slice(0, insertPosition),
+          row!.id,
+          ...existingIds.slice(insertPosition)
+        ]
+        await reorderNodeTypeGroup(tx, novelId, orderedIds)
+      }
+      const [finalRow] = await tx.select(nodeTypeSelection).from(nodeType)
+        .innerJoin(novel, eq(novel.id, nodeType.novelId))
+        .where(eq(nodeType.id, row!.id))
+        .limit(1)
+      return toNodeType(finalRow ?? { ...row!, novelId: input.novelId })
+    })
   } catch (error) {
-    await client.query('rollback').catch(() => {})
     if (isUniqueViolation(error)) {
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下 type 已存在' })
+      throw createError({ statusCode: 409, message: '同一部小说下 type 已存在' })
     }
     throw error
-  } finally {
-    client.release()
   }
 }
 
@@ -1554,126 +1472,113 @@ export async function updateNodeType(
   if (id === null) {
     return false
   }
-  const client = await pool.connect()
   try {
-    await client.query('begin')
-    const found = await client.query<{ novelId: number }>(
-      'select novel_id as "novelId" from node_type where id = $1',
-      [id]
-    )
-    if (!found.rows[0]) {
-      await client.query('rollback')
-      return false
-    }
-    const novelId = found.rows[0].novelId
-    await lockGroups(client, [`node_type:${novelId}`])
-    const currentResult = await client.query<{ id: number, type: string, sortOrder: number }>(
-      `select id, type, sort_order as "sortOrder" from node_type
-       where id = $1 and novel_id = $2 for update`,
-      [id, novelId]
-    )
-    const current = currentResult.rows[0]
-    if (!current) {
-      await client.query('rollback')
-      return false
-    }
-
-    if (patch.type !== undefined && patch.type !== current.type) {
-      const duplicate = await client.query(
-        'select 1 from node_type where novel_id = $1 and type = $2 and id <> $3 limit 1',
-        [novelId, patch.type, id]
-      )
-      if (duplicate.rows[0]) {
-        await client.query('rollback')
-        throw createError({ statusCode: 409, statusMessage: '同一部小说下 type 已存在' })
+    return await db.transaction(async (tx) => {
+      const [found] = await tx.select({ novelId: nodeType.novelId }).from(nodeType)
+        .where(eq(nodeType.id, id))
+      if (!found) {
+        return false
       }
-    }
+      const novelId = found.novelId
+      await lockGroups(tx, [`node_type:${novelId}`])
+      const [current] = await tx.select({
+        id: nodeType.id,
+        type: nodeType.type,
+        sortOrder: nodeType.sortOrder
+      }).from(nodeType)
+        .where(and(eq(nodeType.id, id), eq(nodeType.novelId, novelId)))
+        .for('update')
+      if (!current) {
+        return false
+      }
 
-    const sets: string[] = []
-    const params: unknown[] = []
-    /** 添加param。 */
-    const addParam = (value: unknown) => {
-      params.push(value)
-      return `$${params.length}`
-    }
-    if (patch.type !== undefined) {
-      sets.push(`type = ${addParam(patch.type)}`)
-    }
-    if (patch.name !== undefined) {
-      sets.push(`name = ${addParam(patch.name.trim())}`)
-    }
-    if (patch.description !== undefined) {
-      sets.push(`description = ${addParam(patch.description)}`)
-    }
-    if (patch.icon !== undefined) {
-      sets.push(`icon = ${addParam(patch.icon)}`)
-    }
-    if (patch.color !== undefined) {
-      sets.push(`color = ${addParam(patch.color)}`)
-    }
-    if (patch.fields !== undefined) {
-      sets.push(`fields = ${addParam(JSON.stringify(patch.fields))}::jsonb`)
-    }
-    if (patch.meta !== undefined) {
-      sets.push(`meta = ${addParam(JSON.stringify(patch.meta))}::jsonb`)
-    }
-
-    let needsReorder = false
-    let orderedIds: number[] = []
-    if (patch.sortOrder !== undefined && patch.sortOrder !== current.sortOrder) {
-      const conflict = await client.query(
-        'select 1 from node_type where novel_id = $1 and sort_order = $2 and id <> $3 limit 1',
-        [novelId, patch.sortOrder, id]
-      )
-      if (conflict.rows[0]) {
-        const allTypes = await client.query<{ id: number, sortOrder: number }>(
-          `select id, sort_order as "sortOrder"
-           from node_type where novel_id = $1 order by sort_order asc, id asc`,
-          [novelId]
-        )
-        const siblingIds = allTypes.rows.filter(row => row.id !== id).map(row => row.id)
-        const siblingSortOrders = new Map(allTypes.rows.map(row => [row.id, row.sortOrder]))
-        let insertIndex = siblingIds.findIndex(
-          siblingId => (siblingSortOrders.get(siblingId) ?? 0) >= patch.sortOrder!
-        )
-        if (insertIndex < 0) {
-          insertIndex = siblingIds.length
+      if (patch.type !== undefined && patch.type !== current.type) {
+        const [duplicate] = await tx.select({ id: nodeType.id }).from(nodeType)
+          .where(and(
+            eq(nodeType.novelId, novelId),
+            eq(nodeType.type, patch.type),
+            ne(nodeType.id, id)
+          ))
+          .limit(1)
+        if (duplicate) {
+          throw createError({ statusCode: 409, message: '同一部小说下 type 已存在' })
         }
-        orderedIds = [
-          ...siblingIds.slice(0, insertIndex),
-          id,
-          ...siblingIds.slice(insertIndex)
-        ]
-        needsReorder = true
-      } else {
-        sets.push(`sort_order = ${addParam(patch.sortOrder)}`)
       }
-    } else if (patch.sortOrder !== undefined) {
-      sets.push(`sort_order = ${addParam(patch.sortOrder)}`)
-    }
 
-    sets.push('updated_at = now()')
-    if (sets.length > 1 || patch.type !== undefined || patch.name !== undefined
-      || patch.description !== undefined || patch.icon !== undefined || patch.color !== undefined
-      || patch.fields !== undefined || patch.meta !== undefined) {
-      const idParam = addParam(id)
-      await client.query(`update node_type set ${sets.join(', ')} where id = ${idParam}`, params)
-    } else {
-      await client.query('update node_type set updated_at = now() where id = $1', [id])
-    }
-    if (needsReorder) {
-      await reorderNodeTypeGroup(client, novelId, orderedIds)
-    }
-    await client.query('commit')
-    return true
+      const updates: PgUpdateSetSource<typeof nodeType> = {
+        updatedAt: sql`now()`
+      }
+      if (patch.type !== undefined) {
+        updates.type = patch.type
+      }
+      if (patch.name !== undefined) {
+        updates.name = patch.name.trim()
+      }
+      if (patch.description !== undefined) {
+        updates.description = patch.description
+      }
+      if (patch.icon !== undefined) {
+        updates.icon = patch.icon
+      }
+      if (patch.color !== undefined) {
+        updates.color = patch.color
+      }
+      if (patch.fields !== undefined) {
+        updates.fields = patch.fields
+      }
+      if (patch.meta !== undefined) {
+        updates.meta = patch.meta
+      }
+
+      let needsReorder = false
+      let orderedIds: number[] = []
+      if (patch.sortOrder !== undefined && patch.sortOrder !== current.sortOrder) {
+        const [conflict] = await tx.select({ id: nodeType.id }).from(nodeType)
+          .where(and(
+            eq(nodeType.novelId, novelId),
+            eq(nodeType.sortOrder, patch.sortOrder),
+            ne(nodeType.id, id)
+          ))
+          .limit(1)
+        if (conflict) {
+          const allTypes = await tx.select({
+            id: nodeType.id,
+            sortOrder: nodeType.sortOrder
+          }).from(nodeType)
+            .where(eq(nodeType.novelId, novelId))
+            .orderBy(asc(nodeType.sortOrder), asc(nodeType.id))
+          const siblingIds = allTypes.filter(row => row.id !== id).map(row => row.id)
+          const siblingSortOrders = new Map(allTypes.map(row => [row.id, row.sortOrder]))
+          let insertIndex = siblingIds.findIndex(
+            siblingId => (siblingSortOrders.get(siblingId) ?? 0) >= patch.sortOrder!
+          )
+          if (insertIndex < 0) {
+            insertIndex = siblingIds.length
+          }
+          orderedIds = [
+            ...siblingIds.slice(0, insertIndex),
+            id,
+            ...siblingIds.slice(insertIndex)
+          ]
+          needsReorder = true
+        } else {
+          updates.sortOrder = patch.sortOrder
+        }
+      } else if (patch.sortOrder !== undefined) {
+        updates.sortOrder = patch.sortOrder
+      }
+
+      await tx.update(nodeType).set(updates).where(eq(nodeType.id, id))
+      if (needsReorder) {
+        await reorderNodeTypeGroup(tx, novelId, orderedIds)
+      }
+      return true
+    })
   } catch (error) {
-    await client.query('rollback').catch(() => {})
     if (isUniqueViolation(error)) {
-      throw createError({ statusCode: 409, statusMessage: '同一部小说下 type 已存在' })
+      throw createError({ statusCode: 409, message: '同一部小说下 type 已存在' })
     }
     throw error
-  } finally {
-    client.release()
   }
 }
 
@@ -1685,46 +1590,35 @@ export async function deleteNodeType(typeId: string): Promise<boolean> {
   if (id === null) {
     return false
   }
-  const client = await pool.connect()
   try {
-    await client.query('begin')
-    const found = await client.query<{ novelId: number }>(
-      'select novel_id as "novelId" from node_type where id = $1',
-      [id]
-    )
-    if (!found.rows[0]) {
-      await client.query('rollback')
-      return false
-    }
-    const novelId = found.rows[0].novelId
-    await lockGroups(client, [`node_type:${novelId}`])
-    const current = await client.query(
-      'select 1 from node_type where id = $1 and novel_id = $2 for update',
-      [id, novelId]
-    )
-    if (!current.rows[0]) {
-      await client.query('rollback')
-      return false
-    }
-    const inUse = await client.query(
-      'select 1 from node where node_type_id = $1 limit 1',
-      [id]
-    )
-    if (inUse.rows[0]) {
-      await client.query('rollback')
-      return false
-    }
-    await client.query('delete from node_type where id = $1', [id])
-    await client.query('commit')
-    return true
+    return await db.transaction(async (tx) => {
+      const [found] = await tx.select({ novelId: nodeType.novelId }).from(nodeType)
+        .where(eq(nodeType.id, id))
+      if (!found) {
+        return false
+      }
+      const novelId = found.novelId
+      await lockGroups(tx, [`node_type:${novelId}`])
+      const [current] = await tx.select({ id: nodeType.id }).from(nodeType)
+        .where(and(eq(nodeType.id, id), eq(nodeType.novelId, novelId)))
+        .for('update')
+      if (!current) {
+        return false
+      }
+      const [inUse] = await tx.select({ id: node.id }).from(node)
+        .where(eq(node.nodeTypeId, id))
+        .limit(1)
+      if (inUse) {
+        return false
+      }
+      await tx.delete(nodeType).where(eq(nodeType.id, id))
+      return true
+    })
   } catch (error) {
-    await client.query('rollback').catch(() => {})
-    if (typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === '23503') {
+    if (pgErrorCode(error) === '23503') {
       return false
     }
     throw error
-  } finally {
-    client.release()
   }
 }
 
@@ -1743,29 +1637,22 @@ export async function moveNodeTypeOrder(
   if (sourceId === null || targetId === null || sourceId === targetId) {
     return false
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const rows = await client.query<{ id: number, novelId: number }>(
-      `select id, novel_id as "novelId" from node_type where id = any($1::int[])`,
-      [[sourceId, targetId]]
-    )
-    const source = rows.rows.find(row => row.id === sourceId)
-    const target = rows.rows.find(row => row.id === targetId)
+  return db.transaction(async (tx) => {
+    const rows = await tx.select({ id: nodeType.id, novelId: nodeType.novelId }).from(nodeType)
+      .where(inArray(nodeType.id, [sourceId, targetId]))
+    const source = rows.find(row => row.id === sourceId)
+    const target = rows.find(row => row.id === targetId)
     if (!source || !target || source.novelId !== target.novelId) {
-      await client.query('rollback')
       return false
     }
     const novelId = source.novelId
-    await lockGroups(client, [`node_type:${novelId}`])
-    const allTypes = await client.query<{ id: number }>(
-      'select id from node_type where novel_id = $1 order by sort_order asc, id asc',
-      [novelId]
-    )
-    const siblings = allTypes.rows.map(row => row.id).filter(id => id !== sourceId)
+    await lockGroups(tx, [`node_type:${novelId}`])
+    const allTypes = await tx.select({ id: nodeType.id }).from(nodeType)
+      .where(eq(nodeType.novelId, novelId))
+      .orderBy(asc(nodeType.sortOrder), asc(nodeType.id))
+    const siblings = allTypes.map(row => row.id).filter(id => id !== sourceId)
     const targetIndex = siblings.indexOf(targetId)
     if (targetIndex < 0) {
-      await client.query('rollback')
       return false
     }
     const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
@@ -1774,26 +1661,20 @@ export async function moveNodeTypeOrder(
       sourceId,
       ...siblings.slice(insertIndex)
     ]
-    await reorderNodeTypeGroup(client, novelId, orderedIds)
-    await client.query('commit')
+    await reorderNodeTypeGroup(tx, novelId, orderedIds)
     return true
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 列出节点列表。
  * @param novelId - 项目 ID
  */
 export async function listNodes(novelId: string): Promise<CanonNodeDto[]> {
-  const result = await pool.query<NodeRecord>(
-    `${NODE_SELECT} where n.external_id = $1 order by nd.id asc`,
-    [novelId]
-  )
-  return result.rows.map(toNode)
+  const rows = await db.select(nodeSelection).from(node)
+    .innerJoin(novel, eq(novel.id, node.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(node.id))
+  return rows.map(toNode)
 }
 
 /** 获取节点。
@@ -1804,66 +1685,56 @@ export async function getNode(nodeId: string): Promise<CanonNodeDto | null> {
   if (id === null) {
     return null
   }
-  const result = await pool.query<NodeRecord>(`${NODE_SELECT} where nd.id = $1`, [id])
-  return result.rows[0] ? toNode(result.rows[0]) : null
+  const [row] = await db.select(nodeSelection).from(node)
+    .innerJoin(novel, eq(novel.id, node.novelId))
+    .where(eq(node.id, id))
+    .limit(1)
+  return row ? toNode(row) : null
 }
 
 /** 创建节点。
  * @param input - 输入
  */
 export async function createNode(input: CreateNodeInput): Promise<CanonNodeDto> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const novelResult = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1',
-      [input.novelId]
-    )
-    const novel = novelResult.rows[0]
-    if (!novel) {
-      await client.query('rollback')
-      throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+  return db.transaction(async (tx) => {
+    const [novelRow] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.externalId, input.novelId))
+    if (!novelRow) {
+      throw createError({ statusCode: 404, message: '小说不存在' })
     }
     const nodeTypeId = parseDbId(input.nodeTypeId)
     const levelId = parseDbId(input.levelId)
     if (nodeTypeId === null || levelId === null) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '节点类型或层级不存在' })
+      throw createError({ statusCode: 400, message: '节点类型或层级不存在' })
     }
-    const refs = await client.query<{ nodeTypeOk: boolean, levelOk: boolean }>(
-      `select
-         exists(select 1 from node_type where novel_id = $1 and id = $2) as "nodeTypeOk",
-         exists(select 1 from level where novel_id = $1 and id = $3) as "levelOk"`,
-      [novel.id, nodeTypeId, levelId]
-    )
-    if (!refs.rows[0]?.nodeTypeOk || !refs.rows[0]?.levelOk) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '节点类型或层级不存在' })
+    const [nodeTypeRow] = await tx.select({ id: nodeType.id }).from(nodeType)
+      .where(and(eq(nodeType.novelId, novelRow.id), eq(nodeType.id, nodeTypeId)))
+      .limit(1)
+    const [levelRow] = await tx.select({ id: level.id }).from(level)
+      .where(and(eq(level.novelId, novelRow.id), eq(level.id, levelId)))
+      .limit(1)
+    if (!nodeTypeRow || !levelRow) {
+      throw createError({ statusCode: 400, message: '节点类型或层级不存在' })
     }
-    const inserted = await client.query<NodeRecord & { novelId: number }>(
-      `insert into node (novel_id, node_type_id, level_id, name, description, data, meta)
-       values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
-       returning id, node_type_id as "nodeTypeId", level_id as "levelId",
-         name, description, data, meta`,
-      [
-        novel.id,
-        nodeTypeId,
-        levelId,
-        input.name.trim(),
-        input.description?.trim() || null,
-        JSON.stringify(input.data ?? {}),
-        JSON.stringify(input.meta ?? {})
-      ]
-    )
-    const row = inserted.rows[0]!
-    await client.query('commit')
-    return toNode({ ...row, novelId: input.novelId })
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    const [row] = await tx.insert(node).values({
+      novelId: novelRow.id,
+      nodeTypeId,
+      levelId,
+      name: input.name.trim(),
+      description: input.description?.trim() || null,
+      data: input.data ?? {},
+      meta: input.meta ?? {}
+    }).returning({
+      id: node.id,
+      nodeTypeId: node.nodeTypeId,
+      levelId: node.levelId,
+      name: node.name,
+      description: node.description,
+      data: node.data,
+      meta: node.meta
+    })
+    return toNode({ ...row!, novelId: input.novelId })
+  })
 }
 
 /** 更新节点。
@@ -1878,21 +1749,22 @@ export async function updateNode(
   if (id === null) {
     return null
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const currentResult = await client.query<NodeRecord & { novelId: number }>(
-      `select nd.id, n.external_id as "novelId", nd.novel_id as "novelId",
-         nd.node_type_id as "nodeTypeId", nd.level_id as "levelId",
-         nd.name, nd.description, nd.data, nd.meta
-       from node nd
-       join novel n on n.id = nd.novel_id
-       where nd.id = $1 for update of nd`,
-      [id]
-    )
-    const current = currentResult.rows[0]
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select({
+      id: node.id,
+      novelId: novel.externalId,
+      internalNovelId: node.novelId,
+      nodeTypeId: node.nodeTypeId,
+      levelId: node.levelId,
+      name: node.name,
+      description: node.description,
+      data: node.data,
+      meta: node.meta
+    }).from(node)
+      .innerJoin(novel, eq(novel.id, node.novelId))
+      .where(eq(node.id, id))
+      .for('update', { of: node })
     if (!current) {
-      await client.query('rollback')
       return null
     }
     const nodeTypeId = patch.nodeTypeId !== undefined
@@ -1902,65 +1774,58 @@ export async function updateNode(
       ? parseDbId(patch.levelId)
       : current.levelId
     if (nodeTypeId === null || levelId === null) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '节点类型或层级不存在' })
+      throw createError({ statusCode: 400, message: '节点类型或层级不存在' })
     }
     if (patch.nodeTypeId !== undefined || patch.levelId !== undefined) {
-      const refs = await client.query<{ nodeTypeOk: boolean, levelOk: boolean }>(
-        `select
-           exists(select 1 from node_type where novel_id = $1 and id = $2) as "nodeTypeOk",
-           exists(select 1 from level where novel_id = $1 and id = $3) as "levelOk"`,
-        [current.novelId, nodeTypeId, levelId]
-      )
-      if (!refs.rows[0]?.nodeTypeOk || !refs.rows[0]?.levelOk) {
-        await client.query('rollback')
-        throw createError({ statusCode: 400, statusMessage: '节点类型或层级不存在' })
+      const [nodeTypeRow] = await tx.select({ id: nodeType.id }).from(nodeType)
+        .where(and(
+          eq(nodeType.novelId, current.internalNovelId),
+          eq(nodeType.id, nodeTypeId)
+        ))
+        .limit(1)
+      const [levelRow] = await tx.select({ id: level.id }).from(level)
+        .where(and(
+          eq(level.novelId, current.internalNovelId),
+          eq(level.id, levelId)
+        ))
+        .limit(1)
+      if (!nodeTypeRow || !levelRow) {
+        throw createError({ statusCode: 400, message: '节点类型或层级不存在' })
       }
     }
-    const sets: string[] = []
-    const params: unknown[] = []
-    /** 添加param。 */
-    const addParam = (value: unknown) => {
-      params.push(value)
-      return `$${params.length}`
+    const updates: PgUpdateSetSource<typeof node> = {
+      updatedAt: sql`now()`
     }
     if (patch.nodeTypeId !== undefined) {
-      sets.push(`node_type_id = ${addParam(nodeTypeId)}`)
+      updates.nodeTypeId = nodeTypeId
     }
     if (patch.levelId !== undefined) {
-      sets.push(`level_id = ${addParam(levelId)}`)
+      updates.levelId = levelId
     }
     if (patch.name !== undefined) {
-      sets.push(`name = ${addParam(patch.name.trim())}`)
+      updates.name = patch.name.trim()
     }
     if (patch.description !== undefined) {
-      sets.push(`description = ${addParam(patch.description)}`)
+      updates.description = patch.description
     }
     if (patch.data !== undefined) {
-      sets.push(`data = ${addParam(JSON.stringify(patch.data))}::jsonb`)
+      updates.data = patch.data
     }
     if (patch.meta !== undefined) {
-      sets.push(`meta = ${addParam(JSON.stringify(patch.meta))}::jsonb`)
+      updates.meta = patch.meta
     }
-    sets.push('updated_at = now()')
-    const idParam = addParam(id)
-    const updated = await client.query<NodeRecord>(
-      `update node
-       set ${sets.join(', ')}
-       where id = ${idParam}
-       returning id, node_type_id as "nodeTypeId", level_id as "levelId",
-         name, description, data, meta`,
-      params
-    )
-    const row = updated.rows[0]!
-    await client.query('commit')
-    return toNode({ ...row, novelId: current.novelId })
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    const [row] = await tx.update(node).set(updates).where(eq(node.id, id))
+      .returning({
+        id: node.id,
+        nodeTypeId: node.nodeTypeId,
+        levelId: node.levelId,
+        name: node.name,
+        description: node.description,
+        data: node.data,
+        meta: node.meta
+      })
+    return toNode({ ...row!, novelId: current.novelId })
+  })
 }
 
 /** 删除节点。
@@ -1971,19 +1836,19 @@ export async function deleteNode(nodeId: string): Promise<boolean> {
   if (id === null) {
     return false
   }
-  const result = await pool.query('delete from node where id = $1', [id])
-  return (result.rowCount ?? 0) > 0
+  const deleted = await db.delete(node).where(eq(node.id, id)).returning({ id: node.id })
+  return deleted.length > 0
 }
 
 /** 列出校验 规则列表。
  * @param novelId - 项目 ID
  */
 export async function listValidationRules(novelId: string): Promise<ValidationRuleDto[]> {
-  const result = await pool.query<ValidationRuleRecord>(
-    `${RULE_SELECT} where n.external_id = $1 order by r.id asc`,
-    [novelId]
-  )
-  return result.rows.map(toValidationRule)
+  const rows = await db.select(ruleSelection).from(validationRule)
+    .innerJoin(novel, eq(novel.id, validationRule.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(validationRule.id))
+  return rows.map(toValidationRule)
 }
 
 /** 创建校验 规则。
@@ -1994,41 +1859,30 @@ export async function createValidationRule(
   novelId: string,
   input: CreateValidationRuleInput
 ): Promise<ValidationRuleDto> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const novel = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1',
-      [novelId]
-    )
-    if (!novel.rows[0]) {
-      await client.query('rollback')
-      throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+  return db.transaction(async (tx) => {
+    const [novelRow] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.externalId, novelId))
+    if (!novelRow) {
+      throw createError({ statusCode: 404, message: '小说不存在' })
     }
-    const inserted = await client.query<Omit<ValidationRuleRecord, 'novelId'>>(
-      `insert into validation_rule
-         (novel_id, name, description, instruction, severity, enabled)
-       values ($1, $2, $3, $4, $5, $6)
-       returning id, name, description, instruction, severity, enabled,
-         updated_at as "updatedAt"`,
-      [
-        novel.rows[0].id,
-        input.name.trim(),
-        input.description?.trim() ?? '',
-        input.instruction.trim(),
-        input.severity,
-        input.enabled ?? true
-      ]
-    )
-    const row = inserted.rows[0]!
-    await client.query('commit')
-    return toValidationRule({ ...row, novelId })
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    const [row] = await tx.insert(validationRule).values({
+      novelId: novelRow.id,
+      name: input.name.trim(),
+      description: input.description?.trim() ?? '',
+      instruction: input.instruction.trim(),
+      severity: input.severity,
+      enabled: input.enabled ?? true
+    }).returning({
+      id: validationRule.id,
+      name: validationRule.name,
+      description: validationRule.description,
+      instruction: validationRule.instruction,
+      severity: validationRule.severity,
+      enabled: validationRule.enabled,
+      updatedAt: validationRule.updatedAt
+    })
+    return toValidationRule({ ...row!, novelId })
+  })
 }
 
 /** 更新校验 规则。
@@ -2043,57 +1897,45 @@ export async function updateValidationRule(
   if (id === null) {
     return null
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const currentResult = await client.query<ValidationRuleRecord>(
-      `${RULE_SELECT} where r.id = $1 for update of r`,
-      [id]
-    )
-    const current = currentResult.rows[0]
+  return db.transaction(async (tx) => {
+    const [current] = await tx.select(ruleSelection).from(validationRule)
+      .innerJoin(novel, eq(novel.id, validationRule.novelId))
+      .where(eq(validationRule.id, id))
+      .for('update', { of: validationRule })
     if (!current) {
-      await client.query('rollback')
       return null
     }
-    const sets: string[] = []
-    const params: unknown[] = []
-    /** 添加param。 */
-    const addParam = (value: unknown) => {
-      params.push(value)
-      return `$${params.length}`
+    const updates: PgUpdateSetSource<typeof validationRule> = {
+      updatedAt: sql`now()`
     }
     if (patch.name !== undefined) {
-      sets.push(`name = ${addParam(patch.name.trim())}`)
+      updates.name = patch.name.trim()
     }
     if (patch.description !== undefined) {
-      sets.push(`description = ${addParam(patch.description.trim())}`)
+      updates.description = patch.description.trim()
     }
     if (patch.instruction !== undefined) {
-      sets.push(`instruction = ${addParam(patch.instruction.trim())}`)
+      updates.instruction = patch.instruction.trim()
     }
     if (patch.severity !== undefined) {
-      sets.push(`severity = ${addParam(patch.severity)}`)
+      updates.severity = patch.severity
     }
     if (patch.enabled !== undefined) {
-      sets.push(`enabled = ${addParam(patch.enabled)}`)
+      updates.enabled = patch.enabled
     }
-    sets.push('updated_at = now()')
-    const idParam = addParam(id)
-    const updated = await client.query<Omit<ValidationRuleRecord, 'novelId'>>(
-      `update validation_rule set ${sets.join(', ')} where id = ${idParam}
-       returning id, name, description, instruction, severity, enabled,
-         updated_at as "updatedAt"`,
-      params
-    )
-    const row = updated.rows[0]!
-    await client.query('commit')
-    return toValidationRule({ ...row, novelId: current.novelId })
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    const [row] = await tx.update(validationRule).set(updates)
+      .where(eq(validationRule.id, id))
+      .returning({
+        id: validationRule.id,
+        name: validationRule.name,
+        description: validationRule.description,
+        instruction: validationRule.instruction,
+        severity: validationRule.severity,
+        enabled: validationRule.enabled,
+        updatedAt: validationRule.updatedAt
+      })
+    return toValidationRule({ ...row!, novelId: current.novelId })
+  })
 }
 
 /** 删除校验 规则。
@@ -2104,19 +1946,31 @@ export async function deleteValidationRule(ruleId: string): Promise<boolean> {
   if (id === null) {
     return false
   }
-  const result = await pool.query('delete from validation_rule where id = $1', [id])
-  return (result.rowCount ?? 0) > 0
+  const deleted = await db.delete(validationRule).where(eq(validationRule.id, id))
+    .returning({ id: validationRule.id })
+  return deleted.length > 0
 }
 
 /** 获取项目 章节列表。
  * @param novelId - 项目 ID
  */
 export async function getNovelChapters(novelId: string): Promise<ChapterDto[]> {
-  const result = await pool.query<ChapterRecord>(
-    `${CHAPTER_DETAIL_SELECT} where n.external_id = $1 ${CHAPTER_ORDER}`,
-    [novelId]
-  )
-  return result.rows.map(toChapter)
+  const rows = await db.select({
+    ...chapterDetailSelection,
+    content: chapter.content
+  }).from(chapter)
+    .innerJoin(novel, eq(novel.id, chapter.novelId))
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(volume.sortOrder), asc(volume.id), asc(chapterVolume.sortOrder), asc(chapter.id))
+  return rows.map(toChapter)
 }
 
 /** 获取章节详情。
@@ -2127,11 +1981,21 @@ export async function getChapterDetail(chapterId: string): Promise<ChapterDto | 
   if (id === null) {
     return null
   }
-  const result = await pool.query<ChapterRecord>(
-    `${CHAPTER_DETAIL_SELECT} where c.id = $1`,
-    [id]
-  )
-  const row = result.rows[0]
+  const [row] = await db.select({
+    ...chapterBaseSelection,
+    content: chapter.content
+  }).from(chapter)
+    .innerJoin(novel, eq(novel.id, chapter.novelId))
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(eq(chapter.id, id))
+    .limit(1)
   return row ? toChapter(row) : null
 }
 
@@ -2151,31 +2015,37 @@ export async function getChapterPage(
   if (volumeIdNumber === null) {
     return null
   }
-  const volume = await pool.query<{ id: number }>(
-    `select v.id
-     from volume v
-     join novel n on n.id = v.novel_id
-     where n.external_id = $1 and v.id = $2`,
-    [novelId, volumeIdNumber]
-  )
-  if (!volume.rows[0]) {
+  const [volumeRow] = await db.select({ id: volume.id }).from(volume)
+    .innerJoin(novel, eq(novel.id, volume.novelId))
+    .where(and(
+      eq(novel.externalId, novelId),
+      eq(volume.id, volumeIdNumber)
+    ))
+    .limit(1)
+  if (!volumeRow) {
     return null
   }
-  const totalResult = await pool.query<{ count: number }>(
-    'select count(*)::int as count from chapter_volume where volume_id = $1',
-    [volumeIdNumber]
-  )
-  const total = totalResult.rows[0]?.count ?? 0
+  const [totalRow] = await db.select({
+    count: sql<number>`count(*)::int`
+  }).from(chapterVolume).where(eq(chapterVolume.volumeId, volumeIdNumber))
+  const total = totalRow?.count ?? 0
   const offset = (page - 1) * pageSize
-  const items = await pool.query<ChapterBaseRecord>(
-    `${CHAPTER_BASE_SELECT}
-     where cv.volume_id = $1
-     order by cv.sort_order asc, c.id asc
-     limit $2 offset $3`,
-    [volumeIdNumber, pageSize, offset]
-  )
+  const items = await db.select(chapterBaseSelection).from(chapter)
+    .innerJoin(novel, eq(novel.id, chapter.novelId))
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(eq(chapterVolume.volumeId, volumeIdNumber))
+    .orderBy(asc(chapterVolume.sortOrder), asc(chapter.id))
+    .limit(pageSize)
+    .offset(offset)
   return {
-    items: items.rows.map(toChapterSummary),
+    items: items.map(toChapterSummary),
     total,
     page,
     pageSize
@@ -2186,26 +2056,27 @@ export async function getChapterPage(
  * @param novelId - 项目 ID
  */
 export async function getChapterStats(novelId: string): Promise<ChapterStatsDto | null> {
-  const existing = await pool.query('select 1 from novel where external_id = $1 limit 1', [novelId])
-  if (!existing.rows[0]) {
+  const [existing] = await db.select({ id: novel.id }).from(novel)
+    .where(eq(novel.externalId, novelId))
+    .limit(1)
+  if (!existing) {
     return null
   }
-  const result = await pool.query<{ volumeId: number, count: number }>(
-    `select v.id as "volumeId", count(cv.chapter_id)::int as count
-     from volume v
-     left join chapter_volume cv on cv.volume_id = v.id
-     join novel n on n.id = v.novel_id
-     where n.external_id = $1
-     group by v.id, v.sort_order
-     order by v.sort_order asc, v.id asc`,
-    [novelId]
-  )
-  const volumes = result.rows.map(row => ({
+  const rows = await db.select({
+    volumeId: volume.id,
+    count: sql<number>`count(${chapterVolume.chapterId})::int`
+  }).from(volume)
+    .leftJoin(chapterVolume, eq(chapterVolume.volumeId, volume.id))
+    .innerJoin(novel, eq(novel.id, volume.novelId))
+    .where(eq(novel.externalId, novelId))
+    .groupBy(volume.id, volume.sortOrder)
+    .orderBy(asc(volume.sortOrder), asc(volume.id))
+  const volumes = rows.map(row => ({
     volumeId: String(row.volumeId),
     count: row.count
   }))
   return {
-    total: volumes.reduce((total, volume) => total + volume.count, 0),
+    total: volumes.reduce((total, item) => total + item.count, 0),
     volumes
   }
 }
@@ -2214,31 +2085,40 @@ export async function getChapterStats(novelId: string): Promise<ChapterStatsDto 
  * @param novelId - 项目 ID
  */
 export async function getContinueChapter(novelId: string): Promise<ChapterSummaryDto | null> {
-  const result = await pool.query<ChapterBaseRecord>(
-    `${CHAPTER_BASE_SELECT} where n.external_id = $1 ${CHAPTER_ORDER}`,
-    [novelId]
-  )
-  const chapters = result.rows.map(toChapterSummary)
-  const chapter = chapters.find(item => item.status === 'draft')
+  const rows = await db.select(chapterBaseSelection).from(chapter)
+    .innerJoin(novel, eq(novel.id, chapter.novelId))
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(volume.sortOrder), asc(volume.id), asc(chapterVolume.sortOrder), asc(chapter.id))
+  const chapters = rows.map(toChapterSummary)
+  const selectedChapter = chapters.find(item => item.status === 'draft')
     ?? chapters.find(item => item.status === 'review')
     ?? [...chapters].reverse().find(item => item.status === 'canon')
     ?? chapters[0]
-  return chapter ?? null
+  return selectedChapter ?? null
 }
 
 /** 刷新小说 Stats。
- * @param client - client
+ * @param tx - 事务
  * @param novelId - 小说 ID
  */
-async function refreshNovelStats(client: PoolClient, novelId: number): Promise<void> {
-  await client.query(
-    `update novel n
-     set chapter_count = (select count(*)::int from chapter c where c.novel_id = n.id),
-         word_count = (select coalesce(sum(c.word_count), 0)::int from chapter c where c.novel_id = n.id),
-         updated_at = now()
-     where n.id = $1`,
-    [novelId]
-  )
+async function refreshNovelStats(tx: DbTransaction, novelId: number): Promise<void> {
+  const [stats] = await tx.select({
+    chapterCount: sql<number>`count(*)::int`,
+    wordCount: sql<number>`coalesce(sum(${chapter.wordCount}), 0)::int`
+  }).from(chapter).where(eq(chapter.novelId, novelId))
+  await tx.update(novel).set({
+    chapterCount: stats?.chapterCount ?? 0,
+    wordCount: stats?.wordCount ?? 0,
+    updatedAt: sql`now()`
+  }).where(eq(novel.id, novelId))
 }
 
 /** 添加章节。
@@ -2249,107 +2129,82 @@ export async function addChapter(
   novelId: string,
   input: CreateChapterDto
 ): Promise<ChapterDto | null> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const novelResult = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1',
-      [novelId]
-    )
-    const novel = novelResult.rows[0]
-    if (!novel) {
-      await client.query('rollback')
+  return db.transaction(async (tx) => {
+    const [novelRow] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.externalId, novelId))
+    if (!novelRow) {
       return null
     }
     let volumeRow: { id: number, title: string } | undefined
     if (input.volumeId !== undefined) {
       const volumeIdNumber = parseDbId(input.volumeId)
       if (volumeIdNumber === null) {
-        await client.query('rollback')
         return null
       }
-      const volumeResult = await client.query<{ id: number, title: string }>(
-        'select id, title from volume where id = $1 and novel_id = $2',
-        [volumeIdNumber, novel.id]
-      )
-      volumeRow = volumeResult.rows[0]
+      const [row] = await tx.select({ id: volume.id, title: volume.title }).from(volume)
+        .where(and(eq(volume.id, volumeIdNumber), eq(volume.novelId, novelRow.id)))
+      volumeRow = row
     } else {
-      const volumeResult = await client.query<{ id: number, title: string }>(
-        'select id, title from volume where novel_id = $1 order by sort_order desc, id desc limit 1',
-        [novel.id]
-      )
-      volumeRow = volumeResult.rows[0]
+      const [row] = await tx.select({ id: volume.id, title: volume.title }).from(volume)
+        .where(eq(volume.novelId, novelRow.id))
+        .orderBy(desc(volume.sortOrder), desc(volume.id))
+        .limit(1)
+      volumeRow = row
     }
     if (!volumeRow) {
-      await client.query('rollback')
       return null
     }
-    await lockGroups(client, [`chapter_volume:${volumeRow.id}`])
-    await client.query('select id from novel where id = $1 for update', [novel.id])
-    const volumeResult = await client.query<{ id: number, title: string }>(
-      'select id, title from volume where id = $1 and novel_id = $2',
-      [volumeRow.id, novel.id]
-    )
-    const volume = volumeResult.rows[0]
-    if (!volume) {
-      await client.query('rollback')
+    await lockGroups(tx, [`chapter_volume:${volumeRow.id}`])
+    await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.id, novelRow.id))
+      .for('update')
+    const [targetVolume] = await tx.select({ id: volume.id, title: volume.title }).from(volume)
+      .where(and(eq(volume.id, volumeRow.id), eq(volume.novelId, novelRow.id)))
+    if (!targetVolume) {
       return null
     }
-    const maxResult = await client.query<{ max: number }>(
-      'select coalesce(max(sort_order), 0)::int as max from chapter_volume where volume_id = $1',
-      [volume.id]
-    )
-    const sortOrder = (maxResult.rows[0]?.max ?? 0) + SORT_ORDER_STEP
+    const [maxRow] = await tx.select({
+      max: sql<number>`coalesce(max(${chapterVolume.sortOrder}), 0)::int`
+    }).from(chapterVolume).where(eq(chapterVolume.volumeId, targetVolume.id))
+    const sortOrder = (maxRow?.max ?? 0) + SORT_ORDER_STEP
     const title = input.title?.trim() || '未命名章节'
-    const inserted = await client.query<{
-      /** ID。 */
-      id: number
-      /** 标题。 */
-      title: string
-      /** 摘要。 */
-      summary: string
-      /** 正文。 */
-      content: string
-      /** 状态。 */
-      status: string
-      /** 字数。 */
-      wordCount: number
-      /** 更新时间时间。 */
-      updatedAt: Date | string
-    }>(
-      `insert into chapter (novel_id, title, summary, content, status, word_count)
-       values ($1, $2, $3, $4, 'draft', 0)
-       returning id, title, summary, content, status,
-         word_count as "wordCount", updated_at as "updatedAt"`,
-      [novel.id, title, '尚未填写摘要', '']
-    )
-    const chapter = inserted.rows[0]!
-    await client.query(
-      `insert into chapter_volume (novel_id, chapter_id, volume_id, sort_order)
-       values ($1, $2, $3, $4)`,
-      [novel.id, chapter.id, volume.id, sortOrder]
-    )
-    await refreshNovelStats(client, novel.id)
-    await client.query('commit')
-    return {
-      id: String(chapter.id),
-      novelId,
-      volumeId: String(volume.id),
-      volumeTitle: volume.title,
+    const [chapterRow] = await tx.insert(chapter).values({
+      novelId: novelRow.id,
+      title,
+      summary: '尚未填写摘要',
+      content: '',
+      status: 'draft',
+      wordCount: 0
+    }).returning({
+      id: chapter.id,
       title: chapter.title,
-      status: chapter.status as ChapterSummaryDto['status'],
-      wordCount: chapter.wordCount,
-      updatedAt: toIsoString(chapter.updatedAt),
       summary: chapter.summary,
       content: chapter.content,
+      status: chapter.status,
+      wordCount: chapter.wordCount,
+      updatedAt: chapter.updatedAt
+    })
+    await tx.insert(chapterVolume).values({
+      novelId: novelRow.id,
+      chapterId: chapterRow!.id,
+      volumeId: targetVolume.id,
+      sortOrder
+    })
+    await refreshNovelStats(tx, novelRow.id)
+    return {
+      id: String(chapterRow!.id),
+      novelId,
+      volumeId: String(targetVolume.id),
+      volumeTitle: targetVolume.title,
+      title: chapterRow!.title,
+      status: chapterRow!.status as ChapterSummaryDto['status'],
+      wordCount: chapterRow!.wordCount,
+      updatedAt: toIsoString(chapterRow!.updatedAt),
+      summary: chapterRow!.summary,
+      content: chapterRow!.content,
       sortOrder
     }
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 更新章节。
@@ -2364,58 +2219,42 @@ export async function updateChapter(
   if (id === null) {
     return null
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const found = await client.query<{ novelId: number }>(
-      'select novel_id as "novelId" from chapter where id = $1',
-      [id]
-    )
-    if (!found.rows[0]) {
-      await client.query('rollback')
-      return null
+  const updated = await db.transaction(async (tx) => {
+    const [found] = await tx.select({ novelId: chapter.novelId }).from(chapter)
+      .where(eq(chapter.id, id))
+    if (!found) {
+      return false
     }
-    const novelId = found.rows[0].novelId
-    await client.query('select id from novel where id = $1 for update', [novelId])
-    const current = await client.query(
-      'select id from chapter where id = $1 for update',
-      [id]
-    )
-    if (!current.rows[0]) {
-      await client.query('rollback')
-      return null
+    const novelId = found.novelId
+    await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.id, novelId))
+      .for('update')
+    const [current] = await tx.select({ id: chapter.id }).from(chapter)
+      .where(eq(chapter.id, id))
+      .for('update')
+    if (!current) {
+      return false
     }
-    const sets: string[] = []
-    const params: unknown[] = []
-    /** 添加param。 */
-    const addParam = (value: unknown) => {
-      params.push(value)
-      return `$${params.length}`
+    const updates: PgUpdateSetSource<typeof chapter> = {
+      updatedAt: sql`now()`
     }
     if (patch.title !== undefined) {
-      sets.push(`title = ${addParam(patch.title)}`)
+      updates.title = patch.title
     }
     if (patch.summary !== undefined) {
-      sets.push(`summary = ${addParam(patch.summary)}`)
+      updates.summary = patch.summary
     }
     if (patch.content !== undefined) {
-      sets.push(`content = ${addParam(patch.content)}`)
-      sets.push(`word_count = ${addParam(countWords(patch.content))}`)
+      updates.content = patch.content
+      updates.wordCount = countWords(patch.content)
     }
-    sets.push('updated_at = now()')
-    const idParam = addParam(id)
-    await client.query(`update chapter set ${sets.join(', ')} where id = ${idParam}`, params)
+    await tx.update(chapter).set(updates).where(eq(chapter.id, id))
     if (patch.content !== undefined) {
-      await refreshNovelStats(client, novelId)
+      await refreshNovelStats(tx, novelId)
     }
-    await client.query('commit')
-    return getChapterDetail(chapterId)
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    return true
+  })
+  return updated ? getChapterDetail(chapterId) : null
 }
 
 /** 保存任务 章节 草稿。
@@ -2430,39 +2269,46 @@ export async function saveTaskChapterDraft(
   revision: string,
   patch: { title: string, summary: string, content: string }
 ): Promise<{ id: string, revision: string }> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const novel = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1 for update', [novelId]
-    )
-    if (!novel.rows[0]) throw new Error('未找到作品')
-    const target = await client.query<{ id: number }>(
-      `select c.id from chapter c
-       join goal g on g.novel_id = c.novel_id and g.chapter_id = c.id
-       join task t on t.novel_id = g.novel_id and t.goal_id = g.id
-       where c.novel_id = $1 and t.id = $2
-         and t.status in ('queued', 'running')
-         and c.status = 'draft' and c.updated_at::text = $3
-       for update of c, t`,
-      [novel.rows[0].id, taskId, revision]
-    )
-    if (!target.rows[0]) throw new Error('草稿已变更或任务不可写入，请重新读取')
-    const saved = await client.query<{ id: number, revision: string }>(
-      `update chapter set title = $2, summary = $3, content = $4,
-         word_count = $5, updated_at = clock_timestamp()
-       where id = $1 returning id, updated_at::text as revision`,
-      [target.rows[0].id, patch.title, patch.summary, patch.content, countWords(patch.content)]
-    )
-    await refreshNovelStats(client, novel.rows[0].id)
-    await client.query('commit')
-    return { id: String(saved.rows[0]!.id), revision: saved.rows[0]!.revision }
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  return db.transaction(async (tx) => {
+    const [novelRow] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.externalId, novelId))
+      .for('update')
+    if (!novelRow) {
+      throw new Error('未找到作品')
+    }
+    const [target] = await tx.select({ id: chapter.id }).from(chapter)
+      .innerJoin(goal, and(
+        eq(goal.novelId, chapter.novelId),
+        eq(goal.chapterId, chapter.id)
+      ))
+      .innerJoin(task, and(
+        eq(task.novelId, goal.novelId),
+        eq(task.goalId, goal.id)
+      ))
+      .where(and(
+        eq(chapter.novelId, novelRow.id),
+        eq(task.id, taskId),
+        inArray(task.status, ['queued', 'running']),
+        eq(chapter.status, 'draft'),
+        sql`${chapter.updatedAt}::text = ${revision}`
+      ))
+      .for('update', { of: [chapter, task] })
+    if (!target) {
+      throw new Error('草稿已变更或任务不可写入，请重新读取')
+    }
+    const [saved] = await tx.update(chapter).set({
+      title: patch.title,
+      summary: patch.summary,
+      content: patch.content,
+      wordCount: countWords(patch.content),
+      updatedAt: sql`clock_timestamp()`
+    }).where(eq(chapter.id, target.id)).returning({
+      id: chapter.id,
+      revision: sql<string>`${chapter.updatedAt}::text`
+    })
+    await refreshNovelStats(tx, novelRow.id)
+    return { id: String(saved!.id), revision: saved!.revision }
+  })
 }
 
 /** 删除章节。
@@ -2473,33 +2319,24 @@ export async function deleteChapter(chapterId: string): Promise<boolean> {
   if (id === null) {
     return false
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const found = await client.query<{ novelId: number }>(
-      'select novel_id as "novelId" from chapter where id = $1',
-      [id]
-    )
-    if (!found.rows[0]) {
-      await client.query('rollback')
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ novelId: chapter.novelId }).from(chapter)
+      .where(eq(chapter.id, id))
+    if (!found) {
       return false
     }
-    const novelId = found.rows[0].novelId
-    await client.query('select id from novel where id = $1 for update', [novelId])
-    const deleted = await client.query('delete from chapter where id = $1', [id])
-    if ((deleted.rowCount ?? 0) === 0) {
-      await client.query('rollback')
+    const novelId = found.novelId
+    await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.id, novelId))
+      .for('update')
+    const deleted = await tx.delete(chapter).where(eq(chapter.id, id))
+      .returning({ id: chapter.id })
+    if (!deleted.length) {
       return false
     }
-    await refreshNovelStats(client, novelId)
-    await client.query('commit')
+    await refreshNovelStats(tx, novelId)
     return true
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 提交章节。
@@ -2510,11 +2347,11 @@ export async function submitChapter(chapterId: string): Promise<boolean> {
   if (id === null) {
     return false
   }
-  const result = await pool.query(
-    `update chapter set status = 'review', updated_at = now() where id = $1`,
-    [id]
-  )
-  return (result.rowCount ?? 0) > 0
+  const updated = await db.update(chapter).set({
+    status: 'review',
+    updatedAt: sql`now()`
+  }).where(eq(chapter.id, id)).returning({ id: chapter.id })
+  return updated.length > 0
 }
 
 /** 移动章节。
@@ -2530,120 +2367,96 @@ export async function moveChapter(
     return null
   }
   const targetId = parseDbId(targetVolumeId)
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const chapterResult = await client.query<{
-      /** ID。 */
-      id: number
-      /** 小说ID。 */
-      novelId: number
-      /** 分卷ID。 */
-      volumeId: number | null
-    }>(
-      `select c.id, c.novel_id as "novelId", cv.volume_id as "volumeId"
-       from chapter c
-       left join chapter_volume cv on cv.chapter_id = c.id
-       where c.id = $1`,
-      [id]
-    )
-    const chapter = chapterResult.rows[0]
-    if (!chapter) {
-      await client.query('rollback')
-      return null
+  const moved = await db.transaction(async (tx) => {
+    const [chapterRow] = await tx.select({
+      id: chapter.id,
+      novelId: chapter.novelId,
+      volumeId: chapterVolume.volumeId
+    }).from(chapter)
+      .leftJoin(chapterVolume, eq(chapterVolume.chapterId, chapter.id))
+      .where(eq(chapter.id, id))
+    if (!chapterRow) {
+      return false
     }
-    const targetResult = targetId === null
-      ? null
-      : await client.query<{ id: number, novelId: number }>(
-          'select id, novel_id as "novelId" from volume where id = $1',
-          [targetId]
-        )
-    const target = targetResult?.rows[0]
-    if (!target || target.novelId !== chapter.novelId) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '目标卷不存在或不属于同一部小说' })
+    const [target] = targetId === null
+      ? []
+      : await tx.select({ id: volume.id, novelId: volume.novelId }).from(volume)
+          .where(eq(volume.id, targetId))
+    if (!target || target.novelId !== chapterRow.novelId) {
+      throw createError({ statusCode: 400, message: '目标卷不存在或不属于同一部小说' })
     }
-    if (target.id === chapter.volumeId) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '目标卷不能与当前卷相同' })
+    if (target.id === chapterRow.volumeId) {
+      throw createError({ statusCode: 400, message: '目标卷不能与当前卷相同' })
     }
-    await lockGroups(client, [`chapter_volume:${target.id}`])
-    await client.query('select id from novel where id = $1 for update', [chapter.novelId])
-    await client.query('select id from chapter where id = $1 for update', [id])
-    const targetCheck = await client.query<{ id: number, title: string }>(
-      'select id, title from volume where id = $1 and novel_id = $2',
-      [target.id, chapter.novelId]
-    )
-    if (!targetCheck.rows[0]) {
-      await client.query('rollback')
-      throw createError({ statusCode: 400, statusMessage: '目标卷不存在或不属于同一部小说' })
+    await lockGroups(tx, [`chapter_volume:${target.id}`])
+    await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.id, chapterRow.novelId))
+      .for('update')
+    await tx.select({ id: chapter.id }).from(chapter)
+      .where(eq(chapter.id, id))
+      .for('update')
+    const [targetCheck] = await tx.select({ id: volume.id, title: volume.title }).from(volume)
+      .where(and(eq(volume.id, target.id), eq(volume.novelId, chapterRow.novelId)))
+    if (!targetCheck) {
+      throw createError({ statusCode: 400, message: '目标卷不存在或不属于同一部小说' })
     }
-    const maxResult = await client.query<{ max: number }>(
-      'select coalesce(max(sort_order), 0)::int as max from chapter_volume where volume_id = $1',
-      [target.id]
-    )
-    const nextOrder = (maxResult.rows[0]?.max ?? 0) + SORT_ORDER_STEP
-    const updated = await client.query(
-      `update chapter_volume
-       set volume_id = $1, sort_order = $2
-       where chapter_id = $3`,
-      [target.id, nextOrder, id]
-    )
-    if ((updated.rowCount ?? 0) === 0) {
-      await client.query(
-        `insert into chapter_volume (novel_id, chapter_id, volume_id, sort_order)
-         values ($1, $2, $3, $4)`,
-        [chapter.novelId, id, target.id, nextOrder]
-      )
+    const [maxRow] = await tx.select({
+      max: sql<number>`coalesce(max(${chapterVolume.sortOrder}), 0)::int`
+    }).from(chapterVolume).where(eq(chapterVolume.volumeId, target.id))
+    const nextOrder = (maxRow?.max ?? 0) + SORT_ORDER_STEP
+    const updated = await tx.update(chapterVolume).set({
+      volumeId: target.id,
+      sortOrder: nextOrder
+    }).where(eq(chapterVolume.chapterId, id))
+      .returning({ chapterId: chapterVolume.chapterId })
+    if (!updated.length) {
+      await tx.insert(chapterVolume).values({
+        novelId: chapterRow.novelId,
+        chapterId: id,
+        volumeId: target.id,
+        sortOrder: nextOrder
+      })
     }
-    await client.query('update chapter set updated_at = now() where id = $1', [id])
-    await client.query('update novel set updated_at = now() where id = $1', [chapter.novelId])
-    await client.query('commit')
-    return getChapterDetail(chapterId)
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    await tx.update(chapter).set({ updatedAt: sql`now()` }).where(eq(chapter.id, id))
+    await tx.update(novel).set({ updatedAt: sql`now()` }).where(eq(novel.id, chapterRow.novelId))
+    return true
+  })
+  return moved ? getChapterDetail(chapterId) : null
 }
 
 /** 处理reorder 章节 分卷 Group。
- * @param client - client
+ * @param tx - 事务
  * @param volumeId - 分卷 ID
  * @param orderedIds - ordered ID 列表
  */
 async function reorderChapterVolumeGroup(
-  client: PoolClient,
+  tx: DbTransaction,
   volumeId: number,
   orderedIds: number[]
 ): Promise<void> {
   if (!orderedIds.length) {
     return
   }
-  const currentResult = await client.query<{ max: number }>(
-    'select coalesce(max(sort_order), 0)::int as max from chapter_volume where volume_id = $1',
-    [volumeId]
-  )
-  const maxCurrent = currentResult.rows[0]?.max ?? 0
+  const [currentMax] = await tx.select({
+    max: sql<number>`coalesce(max(${chapterVolume.sortOrder}), 0)::int`
+  }).from(chapterVolume).where(eq(chapterVolume.volumeId, volumeId))
+  const maxCurrent = currentMax?.max ?? 0
   const finalOrders = orderedIds.map((_, index) => (index + 1) * SORT_ORDER_STEP)
   const maxFinal = finalOrders[finalOrders.length - 1] ?? 0
   const base = Math.max(maxCurrent, maxFinal) + SORT_ORDER_STEP
   const temporaryOrders = orderedIds.map((_, index) => base + (index + 1) * SORT_ORDER_STEP)
-  await client.query(
-    `update chapter_volume cv
-     set sort_order = u.sort_order
-     from unnest($1::int[], $2::int[]) as u(chapter_id, sort_order)
-     where cv.volume_id = $3 and cv.chapter_id = u.chapter_id`,
-    [orderedIds, temporaryOrders, volumeId]
-  )
-  await client.query(
-    `update chapter_volume cv
-     set sort_order = u.sort_order
-     from unnest($1::int[], $2::int[]) as u(chapter_id, sort_order)
-     where cv.volume_id = $3 and cv.chapter_id = u.chapter_id`,
-    [orderedIds, finalOrders, volumeId]
-  )
+  for (const [index, id] of orderedIds.entries()) {
+    await tx.update(chapterVolume).set({ sortOrder: temporaryOrders[index]! }).where(and(
+      eq(chapterVolume.volumeId, volumeId),
+      eq(chapterVolume.chapterId, id)
+    ))
+  }
+  for (const [index, id] of orderedIds.entries()) {
+    await tx.update(chapterVolume).set({ sortOrder: finalOrders[index]! }).where(and(
+      eq(chapterVolume.volumeId, volumeId),
+      eq(chapterVolume.chapterId, id)
+    ))
+  }
 }
 
 /** 移动章节 顺序。
@@ -2661,38 +2474,25 @@ export async function moveChapterOrder(
   if (sourceId === null || targetId === null || sourceId === targetId) {
     return false
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const sourceResult = await client.query<{ volumeId: number }>(
-      `select cv.volume_id as "volumeId"
-       from chapter c
-       join chapter_volume cv on cv.chapter_id = c.id
-       where c.id = $1`,
-      [sourceId]
-    )
-    const volumeId = sourceResult.rows[0]?.volumeId
+  return db.transaction(async (tx) => {
+    const [source] = await tx.select({ volumeId: chapterVolume.volumeId }).from(chapter)
+      .innerJoin(chapterVolume, eq(chapterVolume.chapterId, chapter.id))
+      .where(eq(chapter.id, sourceId))
+    const volumeId = source?.volumeId
     if (volumeId === undefined) {
-      await client.query('rollback')
       return false
     }
-    await lockGroups(client, [`chapter_volume:${volumeId}`])
-    const rows = await client.query<{ chapterId: number }>(
-      `select chapter_id as "chapterId"
-       from chapter_volume
-       where volume_id = $1
-       order by sort_order asc, chapter_id asc`,
-      [volumeId]
-    )
-    const ids = rows.rows.map(row => row.chapterId)
+    await lockGroups(tx, [`chapter_volume:${volumeId}`])
+    const rows = await tx.select({ chapterId: chapterVolume.chapterId }).from(chapterVolume)
+      .where(eq(chapterVolume.volumeId, volumeId))
+      .orderBy(asc(chapterVolume.sortOrder), asc(chapterVolume.chapterId))
+    const ids = rows.map(row => row.chapterId)
     if (!ids.includes(sourceId) || !ids.includes(targetId)) {
-      await client.query('rollback')
       return false
     }
     const siblings = ids.filter(id => id !== sourceId)
     const targetIndex = siblings.indexOf(targetId)
     if (targetIndex < 0) {
-      await client.query('rollback')
       return false
     }
     const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
@@ -2701,35 +2501,31 @@ export async function moveChapterOrder(
       sourceId,
       ...siblings.slice(insertIndex)
     ]
-    await reorderChapterVolumeGroup(client, volumeId, orderedIds)
-    await client.query('commit')
+    await reorderChapterVolumeGroup(tx, volumeId, orderedIds)
     return true
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 获取ordered 章节 ID 列表。
- * @param client - client
+ * @param executor - 查询执行器
  * @param novelId - 小说 ID
  */
 async function getOrderedChapterIds(
-  client: PoolClient | typeof pool,
+  executor: DbExecutor,
   novelId: number
 ): Promise<number[]> {
-  const result = await client.query<{ id: number }>(
-    `select c.id
-     from chapter c
-     join chapter_volume cv on cv.chapter_id = c.id and cv.novel_id = c.novel_id
-     join volume v on v.id = cv.volume_id and v.novel_id = c.novel_id
-     where c.novel_id = $1
-     order by v.sort_order asc, v.id asc, cv.sort_order asc, c.id asc`,
-    [novelId]
-  )
-  return result.rows.map(row => row.id)
+  const rows = await executor.select({ id: chapter.id }).from(chapter)
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(eq(chapter.novelId, novelId))
+    .orderBy(asc(volume.sortOrder), asc(volume.id), asc(chapterVolume.sortOrder), asc(chapter.id))
+  return rows.map(row => row.id)
 }
 
 /** 规范化前文 ID 列表。
@@ -2780,37 +2576,32 @@ export async function getPreviousChapterCandidates(
   if (id === null) {
     return null
   }
-  const chapterResult = await pool.query<{ novelId: number }>(
-    'select novel_id as "novelId" from chapter where id = $1',
-    [id]
-  )
-  const chapter = chapterResult.rows[0]
-  if (!chapter) {
+  const [chapterRow] = await db.select({ novelId: chapter.novelId }).from(chapter)
+    .where(eq(chapter.id, id))
+  if (!chapterRow) {
     return null
   }
-  const result = await pool.query<{
-    /** ID。 */
-    id: number
-    /** 标题。 */
-    title: string
-    /** 分卷标题。 */
-    volumeTitle: string
-    /** 摘要。 */
-    summary: string
-  }>(
-    `select c.id, c.title, v.title as "volumeTitle", c.summary
-     from chapter c
-     join chapter_volume cv on cv.chapter_id = c.id and cv.novel_id = c.novel_id
-     join volume v on v.id = cv.volume_id and v.novel_id = c.novel_id
-     where c.novel_id = $1
-     order by v.sort_order asc, v.id asc, cv.sort_order asc, c.id asc`,
-    [chapter.novelId]
-  )
-  const currentIndex = result.rows.findIndex(row => row.id === id)
+  const rows = await db.select({
+    id: chapter.id,
+    title: chapter.title,
+    volumeTitle: volume.title,
+    summary: chapter.summary
+  }).from(chapter)
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(eq(chapter.novelId, chapterRow.novelId))
+    .orderBy(asc(volume.sortOrder), asc(volume.id), asc(chapterVolume.sortOrder), asc(chapter.id))
+  const currentIndex = rows.findIndex(row => row.id === id)
   if (currentIndex < 0) {
     return []
   }
-  return result.rows.slice(0, currentIndex).map(row => ({
+  return rows.slice(0, currentIndex).map(row => ({
     id: String(row.id),
     title: row.title,
     volumeTitle: row.volumeTitle,
@@ -2826,51 +2617,45 @@ export async function getChapterRelations(chapterId: string): Promise<ChapterRel
   if (id === null) {
     return null
   }
-  const chapterResult = await pool.query<{ novelId: number }>(
-    'select novel_id as "novelId" from chapter where id = $1',
-    [id]
-  )
-  const chapter = chapterResult.rows[0]
-  if (!chapter) {
+  const [chapterRow] = await db.select({ novelId: chapter.novelId }).from(chapter)
+    .where(eq(chapter.id, id))
+  if (!chapterRow) {
     return null
   }
   const [nodes, previous, rules, orderedIds] = await Promise.all([
-    pool.query<{ nodeId: number, relation: string, note: string }>(
-      `select node_id as "nodeId", relation, note
-       from chapter_node_relation
-       where chapter_id = $1
-       order by created_at asc, node_id asc`,
-      [id]
-    ),
-    pool.query<{ previousChapterId: number }>(
-      `select previous_chapter_id as "previousChapterId"
-       from chapter_previous
-       where chapter_id = $1`,
-      [id]
-    ),
-    pool.query<{ ruleId: number, enabled: boolean }>(
-      `select rule_id as "ruleId", enabled
-       from chapter_rule_relation
-       where chapter_id = $1
-       order by created_at asc, rule_id asc`,
-      [id]
-    ),
-    getOrderedChapterIds(pool, chapter.novelId)
+    db.select({
+      nodeId: chapterNodeRelation.nodeId,
+      relation: chapterNodeRelation.relation,
+      note: chapterNodeRelation.note
+    }).from(chapterNodeRelation)
+      .where(eq(chapterNodeRelation.chapterId, id))
+      .orderBy(asc(chapterNodeRelation.createdAt), asc(chapterNodeRelation.nodeId)),
+    db.select({
+      previousChapterId: chapterPrevious.previousChapterId
+    }).from(chapterPrevious)
+      .where(eq(chapterPrevious.chapterId, id)),
+    db.select({
+      ruleId: chapterRuleRelation.ruleId,
+      enabled: chapterRuleRelation.enabled
+    }).from(chapterRuleRelation)
+      .where(eq(chapterRuleRelation.chapterId, id))
+      .orderBy(asc(chapterRuleRelation.createdAt), asc(chapterRuleRelation.ruleId)),
+    getOrderedChapterIds(db, chapterRow.novelId)
   ])
   const previousIds = normalizePreviousIds(
     id,
-    previous.rows.map(row => row.previousChapterId),
+    previous.map(row => row.previousChapterId),
     orderedIds
   )
   return {
     chapterId: String(id),
-    nodeRelations: nodes.rows.map(row => ({
+    nodeRelations: nodes.map(row => ({
       nodeId: String(row.nodeId),
       relation: row.relation,
       note: row.note
     })),
     previousChapterIds: previousIds.map(String),
-    ruleRelations: rules.rows.map(row => ({
+    ruleRelations: rules.map(row => ({
       ruleId: String(row.ruleId),
       enabled: row.enabled
     }))
@@ -2878,13 +2663,13 @@ export async function getChapterRelations(chapterId: string): Promise<ChapterRel
 }
 
 /** 替换章节 节点 关系集合。
- * @param client - client
+ * @param tx - 事务
  * @param novelId - 小说 ID
  * @param chapterId - 章节 ID
  * @param items - 条目列表
  */
 async function replaceChapterNodeRelations(
-  client: PoolClient,
+  tx: DbTransaction,
   novelId: number,
   chapterId: number,
   items: NonNullable<UpdateChapterRelationsDto['nodeRelations']>
@@ -2899,11 +2684,11 @@ async function replaceChapterNodeRelations(
   ]
   const validIds = new Set<number>()
   if (requestedIds.length) {
-    const result = await client.query<{ id: number }>(
-      'select id from node where novel_id = $1 and id = any($2::int[])',
-      [novelId, requestedIds]
-    )
-    for (const row of result.rows) {
+    const rows = await tx.select({ id: node.id }).from(node).where(and(
+      eq(node.novelId, novelId),
+      inArray(node.id, requestedIds)
+    ))
+    for (const row of rows) {
       validIds.add(row.id)
     }
   }
@@ -2920,24 +2705,26 @@ async function replaceChapterNodeRelations(
       note: item.note?.trim() ?? ''
     })
   }
-  await client.query('delete from chapter_node_relation where chapter_id = $1', [chapterId])
-  for (const row of rows) {
-    await client.query(
-      `insert into chapter_node_relation (novel_id, chapter_id, node_id, relation, note)
-       values ($1, $2, $3, $4, $5)`,
-      [novelId, chapterId, row.nodeId, row.relation, row.note]
-    )
+  await tx.delete(chapterNodeRelation).where(eq(chapterNodeRelation.chapterId, chapterId))
+  if (rows.length) {
+    await tx.insert(chapterNodeRelation).values(rows.map(row => ({
+      novelId,
+      chapterId,
+      nodeId: row.nodeId,
+      relation: row.relation,
+      note: row.note
+    })))
   }
 }
 
 /** 替换章节 规则 关系集合。
- * @param client - client
+ * @param tx - 事务
  * @param novelId - 小说 ID
  * @param chapterId - 章节 ID
  * @param items - 条目列表
  */
 async function replaceChapterRuleRelations(
-  client: PoolClient,
+  tx: DbTransaction,
   novelId: number,
   chapterId: number,
   items: Array<{ ruleId: string, enabled?: boolean }>
@@ -2951,11 +2738,14 @@ async function replaceChapterRuleRelations(
   ]
   const defaults = new Map<number, boolean>()
   if (requestedIds.length) {
-    const result = await client.query<{ id: number, enabled: boolean }>(
-      'select id, enabled from validation_rule where novel_id = $1 and id = any($2::int[])',
-      [novelId, requestedIds]
-    )
-    for (const row of result.rows) {
+    const rows = await tx.select({
+      id: validationRule.id,
+      enabled: validationRule.enabled
+    }).from(validationRule).where(and(
+      eq(validationRule.novelId, novelId),
+      inArray(validationRule.id, requestedIds)
+    ))
+    for (const row of rows) {
       defaults.set(row.id, row.enabled)
     }
   }
@@ -2971,13 +2761,14 @@ async function replaceChapterRuleRelations(
       enabled: item.enabled ?? defaults.get(item.ruleId)!
     })
   }
-  await client.query('delete from chapter_rule_relation where chapter_id = $1', [chapterId])
-  for (const row of rows) {
-    await client.query(
-      `insert into chapter_rule_relation (novel_id, chapter_id, rule_id, enabled)
-       values ($1, $2, $3, $4)`,
-      [novelId, chapterId, row.ruleId, row.enabled]
-    )
+  await tx.delete(chapterRuleRelation).where(eq(chapterRuleRelation.chapterId, chapterId))
+  if (rows.length) {
+    await tx.insert(chapterRuleRelation).values(rows.map(row => ({
+      novelId,
+      chapterId,
+      ruleId: row.ruleId,
+      enabled: row.enabled
+    })))
   }
 }
 
@@ -2993,22 +2784,17 @@ export async function updateChapterRelations(
   if (id === null) {
     return null
   }
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const chapterResult = await client.query<{ novelId: number }>(
-      'select novel_id as "novelId" from chapter where id = $1 for update',
-      [id]
-    )
-    const chapter = chapterResult.rows[0]
-    if (!chapter) {
-      await client.query('rollback')
-      return null
+  const updated = await db.transaction(async (tx) => {
+    const [chapterRow] = await tx.select({ novelId: chapter.novelId }).from(chapter)
+      .where(eq(chapter.id, id))
+      .for('update')
+    if (!chapterRow) {
+      return false
     }
-    const novelId = chapter.novelId
+    const novelId = chapterRow.novelId
 
     if (patch.nodeRelations !== undefined) {
-      await replaceChapterNodeRelations(client, novelId, id, patch.nodeRelations)
+      await replaceChapterNodeRelations(tx, novelId, id, patch.nodeRelations)
     }
 
     let incomingPreviousIds: number[]
@@ -3017,33 +2803,28 @@ export async function updateChapterRelations(
         .map(value => parseDbId(value))
         .filter((value): value is number => value !== null)
     } else {
-      const existing = await client.query<{ id: number }>(
-        'select previous_chapter_id as id from chapter_previous where chapter_id = $1',
-        [id]
-      )
-      incomingPreviousIds = existing.rows.map(row => row.id)
+      const existing = await tx.select({
+        previousChapterId: chapterPrevious.previousChapterId
+      }).from(chapterPrevious)
+        .where(eq(chapterPrevious.chapterId, id))
+      incomingPreviousIds = existing.map(row => row.previousChapterId)
     }
-    const orderedIds = await getOrderedChapterIds(client, novelId)
+    const orderedIds = await getOrderedChapterIds(tx, novelId)
     const previousIds = normalizePreviousIds(id, incomingPreviousIds, orderedIds)
-    await client.query('delete from chapter_previous where chapter_id = $1', [id])
-    for (const previousId of previousIds) {
-      await client.query(
-        `insert into chapter_previous (novel_id, chapter_id, previous_chapter_id)
-         values ($1, $2, $3)`,
-        [novelId, id, previousId]
-      )
+    await tx.delete(chapterPrevious).where(eq(chapterPrevious.chapterId, id))
+    if (previousIds.length) {
+      await tx.insert(chapterPrevious).values(previousIds.map(previousChapterId => ({
+        novelId,
+        chapterId: id,
+        previousChapterId
+      })))
     }
 
     if (patch.ruleRelations !== undefined) {
-      await replaceChapterRuleRelations(client, novelId, id, patch.ruleRelations)
+      await replaceChapterRuleRelations(tx, novelId, id, patch.ruleRelations)
     }
 
-    await client.query('commit')
-    return getChapterRelations(chapterId)
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    return true
+  })
+  return updated ? getChapterRelations(chapterId) : null
 }

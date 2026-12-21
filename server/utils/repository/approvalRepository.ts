@@ -1,22 +1,48 @@
 /** 读取审批记录并处理审批决定。 */
-import { pool } from '../../database/client.ts'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { db } from '../../database/client.ts'
+import { approval, chapter, novel, task } from '../../database/schema.ts'
 
-/** 审批数据库记录类型。 */
-type ApprovalRecord = Omit<ApprovalDto, 'createdAt'> & { createdAt: Date }
-
-const select = `select a.id, n.external_id as "novelId", a.task_id as "taskId",
-  a.kind, a.title, a.description, a.source, a.risk, a.evidence, a.diff,
-  a.model, a.status, a.review, a.created_at as "createdAt"
-  from approval a join novel n on n.id = a.novel_id`
+const APPROVAL_SELECT = {
+  id: approval.id,
+  novelId: novel.externalId,
+  taskId: approval.taskId,
+  kind: approval.kind,
+  title: approval.title,
+  description: approval.description,
+  source: approval.source,
+  risk: approval.risk,
+  evidence: approval.evidence,
+  diff: approval.diff,
+  status: approval.status,
+  review: approval.review,
+  createdAt: approval.createdAt
+}
 
 /** 列出审批列表。
  * @param novelId - 项目 ID
  */
 export async function listApprovals(novelId: string): Promise<ApprovalDto[]> {
-  const result = await pool.query<ApprovalRecord>(
-    `${select} where n.external_id = $1 order by a.created_at desc, a.id`, [novelId]
-  )
-  return result.rows.map(row => ({ ...row, createdAt: row.createdAt.toISOString() }))
+  const rows = await db.select(APPROVAL_SELECT)
+    .from(approval)
+    .innerJoin(novel, eq(novel.id, approval.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(desc(approval.createdAt), asc(approval.id))
+  return rows.map(row => ({
+    id: row.id,
+    novelId: row.novelId,
+    taskId: row.taskId,
+    kind: row.kind as ApprovalKind,
+    title: row.title,
+    description: row.description,
+    source: row.source,
+    risk: row.risk as ApprovalRisk,
+    evidence: row.evidence,
+    diff: row.diff,
+    status: row.status as ApprovalStatus,
+    review: row.review,
+    createdAt: row.createdAt.toISOString()
+  }))
 }
 
 /** 处理审批审批。
@@ -24,48 +50,46 @@ export async function listApprovals(novelId: string): Promise<ApprovalDto[]> {
  * @param decision - decision
  */
 export async function decideApproval(id: string, decision: ApprovalDecision) {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const locked = await client.query<{ novelId: number, kind: string, diff: ApprovalDto['diff'] }>(
-      `select novel_id as "novelId", kind, diff from approval
-       where id = $1 and status = 'pending' for update`, [id]
-    )
-    const approval = locked.rows[0]
-    if (!approval) {
-      await client.query('rollback')
+  return db.transaction(async (tx) => {
+    const locked = await tx.select({
+      novelId: approval.novelId,
+      kind: approval.kind,
+      diff: approval.diff
+    })
+      .from(approval)
+      .where(and(eq(approval.id, id), eq(approval.status, 'pending')))
+      .for('update')
+    const current = locked[0]
+    if (!current) {
       return false
     }
     if (decision === 'approved') {
-      if (approval.kind !== 'chapter_submit') {
-        throw createError({ statusCode: 409, statusMessage: '此类变更尚无可验证的应用流程' })
+      if (current.kind !== 'chapter_submit') {
+        throw createError({ statusCode: 409, message: '此类变更尚无可验证的应用流程' })
       }
-      const chapterId = approval.diff.find(item => item.label === 'chapterId')?.value
-      const revision = approval.diff.find(item => item.label === 'revision')?.value
+      const chapterId = current.diff.find(item => item.label === 'chapterId')?.value
+      const revision = current.diff.find(item => item.label === 'revision')?.value
       if (!chapterId || !/^\d+$/.test(chapterId) || !revision) {
-        throw createError({ statusCode: 409, statusMessage: '章节审查缺少版本依据' })
+        throw createError({ statusCode: 409, message: '章节审查缺少版本依据' })
       }
-      const applied = await client.query(
-        `update chapter set status = 'canon', updated_at = clock_timestamp()
-         where novel_id = $1 and id = $2 and status = 'draft' and updated_at::text = $3
-         returning id`, [approval.novelId, chapterId, revision]
-      )
-      if (!applied.rowCount) {
-        throw createError({ statusCode: 409, statusMessage: '章节版本已变化，请重新提交审查' })
+      const applied = await tx.update(chapter)
+        .set({ status: 'canon', updatedAt: sql`clock_timestamp()` })
+        .where(and(
+          eq(chapter.novelId, current.novelId),
+          eq(chapter.id, Number(chapterId)),
+          eq(chapter.status, 'draft'),
+          sql`${chapter.updatedAt}::text = ${revision}`
+        ))
+        .returning({ id: chapter.id })
+      if (!applied.length) {
+        throw createError({ statusCode: 409, message: '章节版本已变化，请重新提交审查' })
       }
     }
-    await client.query(
-      'update approval set status = $2, decided_at = now(), updated_at = now() where id = $1',
-      [id, decision]
-    )
-    await client.query('commit')
+    await tx.update(approval)
+      .set({ status: decision, decidedAt: sql`now()`, updatedAt: sql`now()` })
+      .where(eq(approval.id, id))
     return true
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 /** 提交检查结论，并自动流转到用户审批队列或退回原任务重新入池。
@@ -84,48 +108,56 @@ export interface CompleteApprovalReviewInput {
 }
 
 export async function completeApprovalReview(input: CompleteApprovalReviewInput): Promise<ApprovalReviewResultDto> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const locked = await client.query<{ novelId: number, taskId: string }>(
-      `select a.novel_id as "novelId", a.task_id as "taskId"
-       from approval a join novel n on n.id = a.novel_id
-       where a.id = $1 and n.external_id = $2 and a.status = 'running'
-       for update of a`,
-      [input.approvalId, input.novelId]
-    )
-    const approval = locked.rows[0]
-    if (!approval) throw new Error('当前审批不可提交检查结论')
+  return db.transaction(async (tx) => {
+    const locked = await tx.select({
+      novelId: approval.novelId,
+      taskId: approval.taskId
+    })
+      .from(approval)
+      .innerJoin(novel, eq(novel.id, approval.novelId))
+      .where(and(
+        eq(approval.id, input.approvalId),
+        eq(novel.externalId, input.novelId),
+        eq(approval.status, 'running')
+      ))
+      .for('update', { of: approval })
+    const current = locked[0]
+    if (!current) throw new Error('当前审批不可提交检查结论')
     if (input.passed) {
-      await client.query(
-        `update approval set status = 'pending', review = $2, checked_at = now(), updated_at = now()
-         where id = $1`,
-        [input.approvalId, input.summary]
-      )
-      await client.query('commit')
-      return { id: input.approvalId, status: 'pending' }
+      await tx.update(approval)
+        .set({
+          status: 'pending',
+          review: input.summary,
+          checkedAt: sql`now()`,
+          updatedAt: sql`now()`
+        })
+        .where(eq(approval.id, input.approvalId))
+      return { id: input.approvalId, status: 'pending' as const }
     }
-    await client.query(
-      `update approval set status = 'changes_requested', review = $2, checked_at = now(), updated_at = now()
-       where id = $1`,
-      [input.approvalId, input.summary]
-    )
-    const requeued = await client.query(
-      `update task
-       set status = 'queued', model = null, provider_id = null, model_id = null,
-           progress = null, summary = '',
-           brief = case when btrim(brief) = '' then $3 else brief || E'\n\n检查意见：' || $3 end,
-           updated_at = now()
-       where novel_id = $1 and id = $2 and status = 'done'`,
-      [approval.novelId, approval.taskId, input.summary]
-    )
-    if (!requeued.rowCount) throw new Error('原任务状态已变化，无法退回修改')
-    await client.query('commit')
-    return { id: input.approvalId, status: 'changes_requested', taskId: approval.taskId }
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
+    await tx.update(approval)
+      .set({
+        status: 'changes_requested',
+        review: input.summary,
+        checkedAt: sql`now()`,
+        updatedAt: sql`now()`
+      })
+      .where(eq(approval.id, input.approvalId))
+    const requeued = await tx.update(task)
+      .set({
+        status: 'queued',
+        progress: null,
+        summary: '',
+        brief: sql`case when btrim(brief) = '' then ${input.summary}
+          else brief || E'\n\n检查意见：' || ${input.summary} end`,
+        updatedAt: sql`now()`
+      })
+      .where(and(
+        eq(task.novelId, current.novelId),
+        eq(task.id, current.taskId),
+        eq(task.status, 'done')
+      ))
+      .returning({ id: task.id })
+    if (!requeued.length) throw new Error('原任务状态已变化，无法退回修改')
+    return { id: input.approvalId, status: 'changes_requested' as const, taskId: current.taskId }
+  })
 }

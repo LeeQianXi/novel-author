@@ -228,7 +228,6 @@ export interface NodeTypeDto {
 }
 
 export interface CreateNodeTypeDto {
-  novelId: string
   type: string
   name: string
   description?: string | null
@@ -263,7 +262,6 @@ export interface LevelDto {
 }
 
 export interface CreateLevelDto {
-  novelId: string
   name: string
   level: number
   description?: string | null
@@ -291,7 +289,6 @@ export interface CanonNodeDto {
 }
 
 export interface CreateNodeDto {
-  novelId: string
   nodeTypeId: string
   levelId: string
   name: string
@@ -322,7 +319,6 @@ export interface ApprovalDto {
   risk: ApprovalRisk
   evidence: string
   diff: NodeField[]
-  model: string | null
   status: ApprovalStatus
   review: string
   /** ISO 8601 时间字符串。 */
@@ -349,7 +345,6 @@ export interface TaskDto {
   novelId: string
   goalId: number
   title: string
-  model: string | null
   status: TaskStatus
   progress?: number
   /** ISO 8601 时间字符串。 */
@@ -363,7 +358,6 @@ export interface GoalDto {
   title: string
   description: string
   chapterId: number | null
-  model: string | null
   status: TaskStatus
   summary: string
 }
@@ -430,10 +424,8 @@ export interface UpdateProviderDto {
 }
 
 export interface ProviderCheckResultDto {
-  ok: boolean
-  message?: string
-  latencyMs?: number
-  modelCount?: number
+  latencyMs: number
+  modelCount: number
 }
 
 export interface ModelInfoDto {
@@ -448,9 +440,7 @@ export interface ModelInfoDto {
 }
 
 export interface ModelTestResultDto {
-  ok: boolean
-  output?: string
-  error?: string
+  output: string
   latencyMs: number
 }
 
@@ -517,9 +507,7 @@ export interface SemanticSearchResultDto {
 }
 
 export interface SemanticSearchResponseDto {
-  available: boolean
-  reason: string | null
-  modelId: string | null
+  modelId: string
   results: SemanticSearchResultDto[]
 }
 

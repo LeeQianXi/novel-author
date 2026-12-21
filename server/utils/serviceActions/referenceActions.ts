@@ -19,8 +19,6 @@ export function registerReferenceActions() {
     async execute(input, context) {
       const result = await searchNovelEmbeddings(context.novelId, input.query, input.limit)
       return {
-        available: result.available,
-        reason: result.reason,
         results: result.results
           .map(({ sourceType, sourceId, title, snippet }) => ({ sourceType, sourceId, title, snippet }))
       }

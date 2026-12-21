@@ -4,12 +4,20 @@ const route = useRoute()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const novelsQuery = useNovelsQuery()
-await Promise.all([novelQuery.refresh(), novelsQuery.refresh()])
+const {
+  data: novel,
+  error: novelError,
+  isLoading: novelLoading,
+  refresh: refreshNovel
+} = useNovelQuery(novelId)
+const { data: novels } = useNovelsQuery()
 
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value ?? null)
-const novelList = computed(() => novelStore.list)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value ?? null)
+const novelList = computed(() => novels.value)
+const novelNotFound = computed(() => getErrorStatusCode(novelError.value) === 404)
+const novelErrorMessage = computed(() => (
+  novelError.value ? getErrorMessage(novelError.value, '请稍后重试') : ''
+))
 </script>
 
 <template>
@@ -82,13 +90,46 @@ const novelList = computed(() => novelStore.list)
     v-else
     class="project-missing"
   >
+    <UIcon
+      v-if="novelLoading"
+      name="i-lucide-loader-circle"
+      class="project-missing__loading animate-spin"
+    />
     <UEmpty
+      v-else-if="!novelError || novelNotFound"
       icon="i-lucide-book-x"
       title="找不到这部作品"
       variant="naked"
       size="xl"
-      :actions="[{ label: '返回工作台', icon: 'i-lucide-arrow-left', to: '/' }]"
-    />
+    >
+      <template #actions>
+        <UButton
+          icon="i-lucide-arrow-left"
+          label="返回工作台"
+          to="/"
+        />
+      </template>
+    </UEmpty>
+
+    <div
+      v-else
+      class="project-missing__error"
+    >
+      <InlineError
+        title="加载作品失败"
+        :message="novelErrorMessage"
+        @retry="refreshNovel()"
+      />
+      <div class="project-missing__actions">
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          label="返回工作台"
+          to="/"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -99,5 +140,21 @@ const novelList = computed(() => novelStore.list)
   padding: 0 1.5rem;
   place-items: center;
   background-color: var(--ui-bg);
+}
+
+.project-missing__error {
+  width: min(100%, 28rem);
+}
+
+.project-missing__loading {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ui-text-muted);
+}
+
+.project-missing__actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 0.75rem;
 }
 </style>

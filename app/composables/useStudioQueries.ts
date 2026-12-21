@@ -15,6 +15,31 @@ import type {
 
 const NOVEL_STALE_TIME = 5 * 60 * 1000
 
+/** 将请求错误转换为 Nuxt 错误对象，走框架的错误序列化与信息提取。
+ * @param error - 原始请求错误
+ */
+function toQueryError(error: unknown) {
+  return createError({
+    statusCode: getErrorStatusCode(error) ?? 500,
+    message: getErrorMessage(error, '请求失败')
+  })
+}
+
+/** 请求接口并将失败错误转换为 Nuxt 错误对象。
+ * @param url - 请求地址
+ * @param options - 请求选项
+ */
+export async function queryFetch<T>(
+  url: string,
+  options: { query?: Record<string, string | number> } = {}
+): Promise<T> {
+  try {
+    return await $fetch(url, options) as T
+  } catch (error) {
+    throw toQueryError(error)
+  }
+}
+
 /** 订阅项目 ID。
  * @param novelId - 项目 ID
  */
@@ -36,7 +61,7 @@ function useNovelListQuery<Dto, Vo>(
   const id = useNovelId(novelId)
   return useQuery({
     key: () => [...key(id.value)],
-    query: async () => (await $fetch<Dto[]>(url(id.value))).map(map),
+    query: async () => (await queryFetch<Dto[]>(url(id.value))).map(map),
     enabled: () => Boolean(id.value),
     initialData: () => [] as Vo[],
     initialDataUpdatedAt: 0
@@ -49,7 +74,7 @@ export function useNovelsQuery() {
   return useQuery({
     key: queryKeys.novels,
     query: async () => {
-      const novels = (await $fetch<NovelDto[]>('/api/novels')).map(toNovelVo)
+      const novels = (await queryFetch<NovelDto[]>('/api/novels')).map(toNovelVo)
       novelStore.setList(novels)
       return novels
     },
@@ -68,7 +93,7 @@ export function useNovelQuery(novelId: MaybeRefOrGetter<string>) {
   return useQuery({
     key: () => [...queryKeys.novel(id.value)],
     query: async () => {
-      const novel = toNovelVo(await $fetch<NovelDto>(`/api/novels/${id.value}`))
+      const novel = toNovelVo(await queryFetch<NovelDto>(`/api/novels/${id.value}`))
       novelStore.upsert(novel)
       return novel
     },
@@ -85,7 +110,7 @@ export function useDashboardQuery() {
   return useQuery({
     key: queryKeys.dashboard,
     query: async () => {
-      const dashboard = toDashboardVo(await $fetch<DashboardDto>('/api/dashboard'))
+      const dashboard = toDashboardVo(await queryFetch<DashboardDto>('/api/dashboard'))
       novelStore.upsertMany(dashboard.novels)
       return dashboard
     },
@@ -116,7 +141,7 @@ export function useNovelChapterStatsQuery(novelId: MaybeRefOrGetter<string>) {
   const id = useNovelId(novelId)
   return useQuery({
     key: () => queryKeys.chapterStats(id.value),
-    query: async () => toChapterStatsVo(await $fetch<ChapterStatsDto>(`/api/novels/${id.value}/chapters/stats`)),
+    query: async () => toChapterStatsVo(await queryFetch<ChapterStatsDto>(`/api/novels/${id.value}/chapters/stats`)),
     enabled: () => Boolean(id.value),
     initialData: () => ({ total: 0, volumes: [] as ChapterStatsVo['volumes'] }),
     initialDataUpdatedAt: 0
@@ -131,7 +156,7 @@ export function useNovelContinueChapterQuery(novelId: MaybeRefOrGetter<string>) 
   return useQuery({
     key: () => queryKeys.continueChapter(id.value),
     query: async () => {
-      const chapter = await $fetch<ChapterSummaryDto | null>(`/api/novels/${id.value}/chapters/continue`)
+      const chapter = await queryFetch<ChapterSummaryDto | null>(`/api/novels/${id.value}/chapters/continue`)
       return chapter ? toChapterSummaryVo(chapter) : null
     },
     enabled: () => Boolean(id.value),
@@ -153,26 +178,30 @@ export function useNovelValidationRulesQuery(novelId: MaybeRefOrGetter<string>) 
 }
 
 /** 订阅章节 查询。
+ * @param novelId - 项目 ID
  * @param chapterId - 章节 ID
  */
-export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
+export function useChapterQuery(novelId: MaybeRefOrGetter<string>, chapterId: MaybeRefOrGetter<string>) {
+  const targetNovelId = computed(() => toValue(novelId))
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapter(id.value),
-    query: async () => toChapterVo(await $fetch<ChapterDto>(`/api/chapters/${id.value}`)),
-    enabled: () => Boolean(id.value)
+    query: async () => toChapterVo(await queryFetch<ChapterDto>(`/api/novels/${targetNovelId.value}/chapters/${id.value}`)),
+    enabled: () => Boolean(targetNovelId.value && id.value)
   })
 }
 
 /** 订阅章节 关系集合 查询。
+ * @param novelId - 项目 ID
  * @param chapterId - 章节 ID
  */
-export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
+export function useChapterRelationsQuery(novelId: MaybeRefOrGetter<string>, chapterId: MaybeRefOrGetter<string>) {
+  const targetNovelId = computed(() => toValue(novelId))
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapterRelations(id.value),
-    query: async () => toChapterRelationsVo(await $fetch<ChapterRelationsDto>(`/api/chapters/${id.value}/relations`)),
-    enabled: () => Boolean(id.value),
+    query: async () => toChapterRelationsVo(await queryFetch<ChapterRelationsDto>(`/api/novels/${targetNovelId.value}/chapters/${id.value}/relations`)),
+    enabled: () => Boolean(targetNovelId.value && id.value),
     initialData: (): ChapterRelationsVo => ({
       chapterId: id.value,
       nodeRelations: [],
@@ -184,15 +213,17 @@ export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
 }
 
 /** 订阅章节 前文 Candidates 查询。
+ * @param novelId - 项目 ID
  * @param chapterId - 章节 ID
  */
-export function useChapterPreviousCandidatesQuery(chapterId: MaybeRefOrGetter<string>) {
+export function useChapterPreviousCandidatesQuery(novelId: MaybeRefOrGetter<string>, chapterId: MaybeRefOrGetter<string>) {
+  const targetNovelId = computed(() => toValue(novelId))
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapterPreviousCandidates(id.value),
-    query: async () => (await $fetch<ChapterPreviousCandidateDto[]>(`/api/chapters/${id.value}/previous-candidates`))
+    query: async () => (await queryFetch<ChapterPreviousCandidateDto[]>(`/api/novels/${targetNovelId.value}/chapters/${id.value}/previous-candidates`))
       .map(toChapterPreviousCandidateVo),
-    enabled: () => Boolean(id.value),
+    enabled: () => Boolean(targetNovelId.value && id.value),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -240,7 +271,7 @@ export function useNovelGoalsQuery(novelId: MaybeRefOrGetter<string>) {
   const id = useNovelId(novelId)
   return useQuery({
     key: () => queryKeys.goals(id.value),
-    query: async () => toGoalsVo(await $fetch<GoalsDto>(`/api/novels/${id.value}/goals`)),
+    query: async () => toGoalsVo(await queryFetch<GoalsDto>(`/api/novels/${id.value}/goals`)),
     enabled: () => Boolean(id.value),
     initialData: () => ({ goals: [] as GoalVo[], currentGoalId: null }),
     initialDataUpdatedAt: 0
@@ -254,7 +285,7 @@ export function useModelPoolQuery(role?: MaybeRefOrGetter<AgentIdentity | undefi
   const roleRef = computed(() => toValue(role))
   return useQuery({
     key: () => [...queryKeys.modelPool(roleRef.value)],
-    query: async () => (await $fetch<ModelPoolEntryDto[]>('/api/model-pool', {
+    query: async () => (await queryFetch<ModelPoolEntryDto[]>('/api/model-pool', {
       query: roleRef.value ? { role: roleRef.value } : undefined
     })).map(toModelPoolEntryVo),
     initialData: () => [],
@@ -266,7 +297,7 @@ export function useModelPoolQuery(role?: MaybeRefOrGetter<AgentIdentity | undefi
 export function useWorkspaceSettingsQuery() {
   return useQuery({
     key: queryKeys.settings,
-    query: async () => toWorkspaceSettingsVo(await $fetch<WorkspaceSettingsDto>('/api/settings')),
+    query: async () => toWorkspaceSettingsVo(await queryFetch<WorkspaceSettingsDto>('/api/settings')),
     initialData: () => ({ ...DEFAULT_WORKSPACE_SETTINGS }),
     initialDataUpdatedAt: 0
   })
@@ -276,7 +307,7 @@ export function useWorkspaceSettingsQuery() {
 export function useProvidersQuery() {
   return useQuery({
     key: queryKeys.providers,
-    query: async () => (await $fetch<ProviderDto[]>('/api/providers')).map(toProviderVo),
+    query: async () => (await queryFetch<ProviderDto[]>('/api/providers')).map(toProviderVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -286,7 +317,7 @@ export function useProvidersQuery() {
 export function useModelsQuery() {
   return useQuery({
     key: queryKeys.models,
-    query: async () => (await $fetch<ModelInfoDto[]>('/api/models')).map(toModelInfoVo),
+    query: async () => (await queryFetch<ModelInfoDto[]>('/api/models')).map(toModelInfoVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -296,7 +327,7 @@ export function useModelsQuery() {
 export function useCallLogsQuery() {
   return useQuery({
     key: queryKeys.callLogs,
-    query: async () => (await $fetch<CallLogDto[]>('/api/call-logs')).map(toCallLogVo),
+    query: async () => (await queryFetch<CallLogDto[]>('/api/call-logs')).map(toCallLogVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -323,7 +354,7 @@ export function useEmbeddingStatusQuery(novelId: MaybeRefOrGetter<string>) {
   const id = useNovelId(novelId)
   return useQuery({
     key: () => [...queryKeys.embeddings(id.value)],
-    query: async () => toEmbeddingIndexStatusVo(await $fetch<EmbeddingIndexStatusDto>(`/api/novels/${id.value}/embeddings`)),
+    query: async () => toEmbeddingIndexStatusVo(await queryFetch<EmbeddingIndexStatusDto>(`/api/novels/${id.value}/embeddings`)),
     enabled: () => Boolean(id.value),
     initialData: () => ({ ...EMPTY_EMBEDDING_STATUS }),
     initialDataUpdatedAt: 0

@@ -1,6 +1,15 @@
 /** 注册小说资料读取动作。 */
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { pool } from '../../database/client.ts'
+import { db } from '../../database/client.ts'
+import {
+  chapter,
+  chapterVolume,
+  node,
+  novel,
+  validationRule,
+  volume
+} from '../../database/schema.ts'
 
 const READ_IDENTITIES = AGENT_IDENTITIES
 const pageSchema = z.number().int().min(1).default(1)
@@ -20,58 +29,44 @@ export function registerNovelReadActions() {
      * @param context - 上下文
      */
     async execute(_input, context) {
-      const novel = await pool.query<{
-        /** 内部ID。 */
-        internalId: number
-        /** 标题。 */
-        title: string
-        /** 状态。 */
-        status: string
-        /** 前情提要。 */
-        premise: string
-      }>(
-        `select id as "internalId", title, status, summary as premise
-         from novel
-         where external_id = $1
-         limit 1`,
-        [context.novelId]
-      )
-      const row = novel.rows[0]
+      const [row] = await db.select({
+        internalId: novel.id,
+        title: novel.title,
+        status: novel.status,
+        premise: novel.summary
+      }).from(novel)
+        .where(eq(novel.externalId, context.novelId))
+        .limit(1)
       if (!row) {
         throw new Error('未找到作品')
       }
-      const volumes = await pool.query<{
-        /** ID。 */
-        id: number
-        /** 标题。 */
-        title: string
-        /** 描述。 */
-        description: string | null
-        /** 章节数。 */
-        chapterCount: number
-      }>(
-        `with selected_volumes as (
-           select id, title, description, sort_order
-           from volume
-           where novel_id = $1
-           order by sort_order asc, id asc
-           limit $2
-         )
-         select v.id, v.title, v.description,
-           (select count(*)::int from chapter_volume cv where cv.volume_id = v.id) as "chapterCount"
-         from selected_volumes v
-         order by v.sort_order asc, v.id asc`,
-        [row.internalId, 5]
-      )
+      const selectedVolumes = await db.select({
+        id: volume.id,
+        title: volume.title,
+        description: volume.description
+      }).from(volume)
+        .where(eq(volume.novelId, row.internalId))
+        .orderBy(asc(volume.sortOrder), asc(volume.id))
+        .limit(5)
+      const volumeIds = selectedVolumes.map(volumeItem => volumeItem.id)
+      const chapterCounts = volumeIds.length
+        ? await db.select({
+            volumeId: chapterVolume.volumeId,
+            chapterCount: sql<number>`count(*)::int`.as('chapterCount')
+          }).from(chapterVolume)
+            .where(inArray(chapterVolume.volumeId, volumeIds))
+            .groupBy(chapterVolume.volumeId)
+        : []
+      const chapterCountByVolumeId = new Map(chapterCounts.map(item => [item.volumeId, item.chapterCount]))
       return {
         title: row.title,
         status: row.status,
         premise: row.premise,
-        volumes: volumes.rows.map(volume => ({
-          id: String(volume.id),
-          title: volume.title,
-          description: volume.description,
-          chapterCount: volume.chapterCount
+        volumes: selectedVolumes.map(volumeItem => ({
+          id: String(volumeItem.id),
+          title: volumeItem.title,
+          description: volumeItem.description,
+          chapterCount: chapterCountByVolumeId.get(volumeItem.id) ?? 0
         }))
       }
     }
@@ -91,45 +86,37 @@ export function registerNovelReadActions() {
      * @param context - 上下文
      */
     async execute(input, context) {
-      const novel = await pool.query<{ internalId: number }>(
-        'select id as "internalId" from novel where external_id = $1 limit 1',
-        [context.novelId]
-      )
-      const row = novel.rows[0]
+      const [row] = await db.select({ internalId: novel.id })
+        .from(novel)
+        .where(eq(novel.externalId, context.novelId))
+        .limit(1)
       if (!row) {
         throw new Error('未找到作品')
       }
-      const totalResult = await pool.query<{ total: number }>(
-        'select count(*)::int as total from volume where novel_id = $1',
-        [row.internalId]
-      )
+      const [totalRow] = await db.select({
+        total: sql<number>`count(*)::int`.as('total')
+      }).from(volume)
+        .where(eq(volume.novelId, row.internalId))
       const offset = (input.page - 1) * input.limit
-      const volumes = await pool.query<{
-        /** ID。 */
-        id: number
-        /** 标题。 */
-        title: string
-        /** 描述。 */
-        description: string | null
-        /** 状态。 */
-        status: string
-      }>(
-        `select v.id, v.title, v.description, v.status
-         from volume v
-         where v.novel_id = $1
-         order by v.sort_order asc, v.id asc
-         limit $2 offset $3`,
-        [row.internalId, input.limit, offset]
-      )
+      const volumes = await db.select({
+        id: volume.id,
+        title: volume.title,
+        description: volume.description,
+        status: volume.status
+      }).from(volume)
+        .where(eq(volume.novelId, row.internalId))
+        .orderBy(asc(volume.sortOrder), asc(volume.id))
+        .limit(input.limit)
+        .offset(offset)
       return {
-        total: totalResult.rows[0]?.total ?? 0,
+        total: totalRow?.total ?? 0,
         page: input.page,
         limit: input.limit,
-        volumes: volumes.rows.map(volume => ({
-          id: String(volume.id),
-          title: volume.title,
-          description: volume.description,
-          status: volume.status
+        volumes: volumes.map(volumeItem => ({
+          id: String(volumeItem.id),
+          title: volumeItem.title,
+          description: volumeItem.description,
+          status: volumeItem.status
         }))
       }
     }
@@ -150,47 +137,41 @@ export function registerNovelReadActions() {
      * @param context - 上下文
      */
     async execute(input, context) {
-      const volume = await pool.query<{ id: number }>(
-        `select v.id
-         from volume v
-         join novel n on n.id = v.novel_id
-         where n.external_id = $1 and v.id::text = $2
-         limit 1`,
-        [context.novelId, input.volumeId]
-      )
-      const volumeId = volume.rows[0]?.id
+      const [volumeRow] = await db.select({ id: volume.id })
+        .from(volume)
+        .innerJoin(novel, eq(novel.id, volume.novelId))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          sql`${volume.id}::text = ${input.volumeId}`
+        ))
+        .limit(1)
+      const volumeId = volumeRow?.id
       if (!volumeId) {
         throw new Error('未找到卷')
       }
-      const totalResult = await pool.query<{ total: number }>(
-        'select count(*)::int as total from chapter_volume where volume_id = $1',
-        [volumeId]
-      )
+      const [totalRow] = await db.select({
+        total: sql<number>`count(*)::int`.as('total')
+      }).from(chapterVolume)
+        .where(eq(chapterVolume.volumeId, volumeId))
       const offset = (input.page - 1) * input.limit
-      const chapters = await pool.query<{
-        /** ID。 */
-        id: number
-        /** 标题。 */
-        title: string
-        /** 摘要。 */
-        summary: string
-      }>(
-        `select c.id, c.title, c.summary
-         from chapter_volume cv
-         join chapter c on c.id = cv.chapter_id
-         where cv.volume_id = $1
-         order by cv.sort_order asc, c.id asc
-         limit $2 offset $3`,
-        [volumeId, input.limit, offset]
-      )
+      const chapters = await db.select({
+        id: chapter.id,
+        title: chapter.title,
+        summary: chapter.summary
+      }).from(chapterVolume)
+        .innerJoin(chapter, eq(chapter.id, chapterVolume.chapterId))
+        .where(eq(chapterVolume.volumeId, volumeId))
+        .orderBy(asc(chapterVolume.sortOrder), asc(chapter.id))
+        .limit(input.limit)
+        .offset(offset)
       return {
-        total: totalResult.rows[0]?.total ?? 0,
+        total: totalRow?.total ?? 0,
         page: input.page,
         limit: input.limit,
-        items: chapters.rows.map(chapter => ({
-          id: String(chapter.id),
-          title: chapter.title,
-          summary: chapter.summary
+        items: chapters.map(chapterRow => ({
+          id: String(chapterRow.id),
+          title: chapterRow.title,
+          summary: chapterRow.summary
         }))
       }
     }
@@ -236,15 +217,15 @@ export function registerNovelReadActions() {
      * @param context - 上下文
      */
     async execute(input, context) {
-      const chapter = await pool.query<{ id: number }>(
-        `select c.id
-         from chapter c
-         join novel n on n.id = c.novel_id
-         where n.external_id = $1 and c.id::text = $2
-         limit 1`,
-        [context.novelId, input.chapterId]
-      )
-      if (!chapter.rows[0]) {
+      const [chapterRow] = await db.select({ id: chapter.id })
+        .from(chapter)
+        .innerJoin(novel, eq(novel.id, chapter.novelId))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          sql`${chapter.id}::text = ${input.chapterId}`
+        ))
+        .limit(1)
+      if (!chapterRow) {
         throw new Error('未找到章节')
       }
       const relations = await getChapterRelations(input.chapterId)
@@ -253,24 +234,24 @@ export function registerNovelReadActions() {
       }
       const previousIds = relations.previousChapterIds
       const previousChapters = previousIds.length
-        ? await pool.query<{ id: number, title: string, summary: string }>(
-            `select c.id, c.title, c.summary
-             from chapter c
-             where c.id::text = any($1::text[])`,
-            [previousIds]
-          )
-        : { rows: [] }
+        ? await db.select({
+            id: chapter.id,
+            title: chapter.title,
+            summary: chapter.summary
+          }).from(chapter)
+            .where(inArray(sql`${chapter.id}::text`, previousIds))
+        : []
       const nodeIds = relations.nodeRelations.map(item => item.nodeId)
       const nodes = nodeIds.length
-        ? await pool.query<{ id: number, name: string, description: string | null }>(
-            `select n.id, n.name, n.description
-             from node n
-             where n.id::text = any($1::text[])`,
-            [nodeIds]
-          )
-        : { rows: [] }
-      const nodesById = new Map(nodes.rows.map(node => [String(node.id), node]))
-      const previousChaptersById = new Map(previousChapters.rows.map(item => [String(item.id), item]))
+        ? await db.select({
+            id: node.id,
+            name: node.name,
+            description: node.description
+          }).from(node)
+            .where(inArray(sql`${node.id}::text`, nodeIds))
+        : []
+      const nodesById = new Map(nodes.map(nodeItem => [String(nodeItem.id), nodeItem]))
+      const previousChaptersById = new Map(previousChapters.map(item => [String(item.id), item]))
       return {
         previousChapters: previousIds
           .map(id => previousChaptersById.get(String(id)))
@@ -282,12 +263,12 @@ export function registerNovelReadActions() {
           })),
         nodes: relations.nodeRelations
           .map((relation) => {
-            const node = nodesById.get(String(relation.nodeId))
-            return node
+            const nodeItem = nodesById.get(String(relation.nodeId))
+            return nodeItem
               ? {
-                  id: String(node.id),
-                  title: node.name,
-                  description: node.description
+                  id: String(nodeItem.id),
+                  title: nodeItem.name,
+                  description: nodeItem.description
                 }
               : null
           })
@@ -335,27 +316,21 @@ export function registerNovelReadActions() {
      * @param context - 上下文
      */
     async execute(input, context) {
-      const rules = await pool.query<{
-        /** 名称。 */
-        name: string
-        /** 描述。 */
-        description: string
-        /** 执行指令。 */
-        instruction: string
-        /** 严重程度。 */
-        severity: string
-        /** 是否启用。 */
-        enabled: boolean
-      }>(
-        `select r.name, r.description, r.instruction, r.severity, r.enabled
-         from validation_rule r
-         join novel n on n.id = r.novel_id
-         where n.external_id = $1 and ($2::boolean or r.enabled = true)
-         order by r.id asc`,
-        [context.novelId, input.includeDisabled]
-      )
+      const rules = await db.select({
+        name: validationRule.name,
+        description: validationRule.description,
+        instruction: validationRule.instruction,
+        severity: validationRule.severity,
+        enabled: validationRule.enabled
+      }).from(validationRule)
+        .innerJoin(novel, eq(novel.id, validationRule.novelId))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          input.includeDisabled ? undefined : eq(validationRule.enabled, true)
+        ))
+        .orderBy(asc(validationRule.id))
       return {
-        items: rules.rows.map(rule => ({
+        items: rules.map(rule => ({
           name: rule.name,
           description: rule.description,
           instruction: rule.instruction,

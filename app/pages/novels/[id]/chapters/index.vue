@@ -1,6 +1,7 @@
 <!-- 管理分卷和章节列表。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { ChapterSummaryVo } from '~/types/vo'
 
 const route = useRoute()
@@ -9,32 +10,38 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const chapterStatsQuery = useNovelChapterStatsQuery(novelId)
-await Promise.all([
-  novelQuery.refresh(),
-  chapterStatsQuery.refresh()
-])
-const { data: stats } = chapterStatsQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: stats,
+  error: chapterStatsQueryError,
+  refresh: refreshChapterStats
+} = useNovelChapterStatsQuery(novelId)
+const statsError = computed(() => (
+  chapterStatsQueryError.value
+    ? getErrorMessage(chapterStatsQueryError.value, '加载章节目录失败')
+    : ''
+))
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 
 const createOpen = ref(false)
-const createForm = reactive({
-  volumeId: '',
-  title: ''
-})
 const createSchema = z.object({
   volumeId: z.string().min(1, '请选择所属卷'),
   title: z.string().trim().min(1, '请填写章节标题')
 })
+type CreateSchema = z.output<typeof createSchema>
+const createForm = reactive<Partial<CreateSchema>>({
+  volumeId: '',
+  title: ''
+})
 
 const moveOpen = ref(false)
 const movingChapter = ref<ChapterSummaryVo | null>(null)
-const moveForm = reactive({
-  targetVolumeId: ''
-})
 const moveSchema = z.object({
   targetVolumeId: z.string().min(1, '请选择目标卷')
+})
+type MoveSchema = z.output<typeof moveSchema>
+const moveForm = reactive<Partial<MoveSchema>>({
+  targetVolumeId: ''
 })
 
 const deleteOpen = ref(false)
@@ -44,7 +51,7 @@ const layoutVersion = ref(0)
 const volumesOpen = ref(false)
 
 const { mutateAsync: createChapterMutation, isLoading: creating } = useMutation({
-  mutation: async (input: { volumeId: string, title: string }) => toChapterVo(await $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters`, {
+  mutation: async (input: CreateSchema) => toChapterVo(await $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters`, {
     method: 'POST',
     body: input
   })),
@@ -55,7 +62,7 @@ const { mutateAsync: createChapterMutation, isLoading: creating } = useMutation(
 })
 
 const { mutateAsync: moveChapterMutation, isLoading: moving } = useMutation({
-  mutation: (input: { chapterId: string, targetVolumeId: string }) => $fetch(`/api/chapters/${input.chapterId}/move`, {
+  mutation: (input: { chapterId: string, targetVolumeId: string }) => $fetch(`/api/novels/${novelId.value}/chapters/${input.chapterId}/move`, {
     method: 'POST',
     body: { targetVolumeId: input.targetVolumeId }
   }),
@@ -66,7 +73,7 @@ const { mutateAsync: moveChapterMutation, isLoading: moving } = useMutation({
 })
 
 const { mutateAsync: deleteChapterMutation, isLoading: deleting } = useMutation({
-  mutation: (id: string) => $fetch(`/api/chapters/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch<{ ok: boolean }>(`/api/novels/${novelId.value}/chapters/${id}`, { method: 'DELETE' }),
   /** on是否成功。 */
   async onSuccess() {
     await refreshChapterData()
@@ -168,25 +175,22 @@ function openDelete(chapter: ChapterSummaryVo) {
 }
 
 /** 创建章节。 */
-async function createChapter() {
+async function createChapter(event: FormSubmitEvent<CreateSchema>) {
   try {
-    const chapter = await createChapterMutation({
-      volumeId: createForm.volumeId,
-      title: createForm.title.trim()
-    })
+    const chapter = await createChapterMutation(event.data)
     createOpen.value = false
     await navigateTo(`/novels/${novelId.value}/chapters/${chapter.id}`)
   } catch (error) {
     toast.add({
       title: '新建章节失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
 }
 
 /** 移动章节。 */
-async function moveChapter() {
+async function moveChapter(event: FormSubmitEvent<MoveSchema>) {
   const chapter = movingChapter.value
   if (!chapter) {
     return
@@ -195,7 +199,7 @@ async function moveChapter() {
   try {
     await moveChapterMutation({
       chapterId: chapter.id,
-      targetVolumeId: moveForm.targetVolumeId
+      targetVolumeId: event.data.targetVolumeId
     })
     toast.add({
       title: `已移动章节「${chapter.title}」`,
@@ -205,7 +209,7 @@ async function moveChapter() {
   } catch (error) {
     toast.add({
       title: '移动章节失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -228,7 +232,7 @@ async function deleteChapter() {
   } catch (error) {
     toast.add({
       title: '删除章节失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -283,6 +287,13 @@ useHead({
           </div>
         </section>
 
+        <InlineError
+          v-if="statsError"
+          title="加载章节目录失败"
+          :message="statsError"
+          @retry="refreshChapterStats()"
+        />
+
         <div class="page-columns">
           <section>
             <div class="section-head">
@@ -292,7 +303,7 @@ useHead({
             </div>
 
             <div
-              v-if="volumeSummaries.length"
+              v-if="!statsError && volumeSummaries.length"
               class="volume-list"
             >
               <div
@@ -314,7 +325,7 @@ useHead({
             </div>
 
             <UEmpty
-              v-else
+              v-else-if="!statsError"
               icon="i-lucide-book-open-text"
               title="暂无卷"
               variant="naked"
@@ -328,6 +339,12 @@ useHead({
                 />
               </template>
             </UEmpty>
+            <p
+              v-else
+              class="page-intro__hint"
+            >
+              章节统计加载失败，暂无法加载章节列表。
+            </p>
           </section>
 
           <section>
@@ -337,7 +354,7 @@ useHead({
               </h2>
             </div>
             <div
-              v-if="volumeSummaries.length"
+              v-if="!statsError && volumeSummaries.length"
               class="distribution-list"
             >
               <div
@@ -360,7 +377,7 @@ useHead({
               v-else
               class="page-intro__hint"
             >
-              暂无卷
+              {{ statsError ? '章节统计加载失败' : '暂无卷' }}
             </p>
           </section>
         </div>

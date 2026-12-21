@@ -28,16 +28,16 @@ export async function resolveLanguageModel(modelGlobalId: string): Promise<Langu
     getProvider(providerId)
   ])
   if (!model) {
-    throw new Error('成员配置的模型不存在')
+    throw createError({ statusCode: 400, message: '成员配置的模型不存在' })
   }
   if (!provider) {
-    throw new Error('成员模型对应的 Provider 不存在')
+    throw createError({ statusCode: 400, message: '成员模型对应的 Provider 不存在' })
   }
 
   const apiKey = await getProviderCredential(provider.id)
   if (provider.protocol === 'anthropic') {
     if (!apiKey) {
-      throw new Error('Anthropic 协议的 Provider 未配置 API Key')
+      throw createError({ statusCode: 400, message: 'Anthropic 协议的 Provider 未配置 API Key' })
     }
     return createAnthropic({
       name: provider.name,
@@ -58,5 +58,5 @@ export async function resolveLanguageModel(modelGlobalId: string): Promise<Langu
     }).chatModel(modelId)
   }
 
-  throw new Error(`不支持的 Provider 协议：${provider.protocol}`)
+  throw createError({ statusCode: 400, message: `不支持的 Provider 协议：${provider.protocol}` })
 }

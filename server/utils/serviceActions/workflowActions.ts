@@ -1,7 +1,20 @@
 /** 注册任务资料读取、草稿保存与完成动作。 */
 import { randomUUID } from 'node:crypto'
+import { and, asc, eq, inArray, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { pool } from '../../database/client.ts'
+import { db } from '../../database/client.ts'
+import {
+  approval,
+  chapter,
+  chapterNodeRelation,
+  chapterPrevious,
+  chapterRuleRelation,
+  goal,
+  node,
+  novel,
+  task,
+  validationRule
+} from '../../database/schema.ts'
 
 /** 注册workflow Actions。 */
 export function registerWorkflowActions() {
@@ -21,23 +34,46 @@ export function registerWorkflowActions() {
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const id = `approval-${randomUUID()}`
-      const result = await pool.query(
-        `insert into approval (id, novel_id, task_id, kind, title, description, source, risk, evidence, diff, status)
-         select $1, t.novel_id, t.id, 'chapter_submit', c.title, '章节草稿审查', t.id, 'medium', $4,
-           jsonb_build_array(jsonb_build_object('label', 'chapterId', 'value', c.id::text),
-                             jsonb_build_object('label', 'revision', 'value', c.updated_at::text)),
-           'queued'
-         from task t join novel n on n.id = t.novel_id
-         join goal g on g.novel_id = t.novel_id and g.id = t.goal_id
-         join chapter c on c.novel_id = g.novel_id and c.id = g.chapter_id
-         where n.external_id = $2 and t.id = $3
-           and t.status = 'running' and c.status = 'draft' and c.updated_at::text = $5
-           and not exists (select 1 from approval a where a.novel_id = t.novel_id
-             and a.task_id = t.id and a.kind = 'chapter_submit'
-             and a.status in ('queued', 'running', 'pending'))`,
-        [id, context.novelId, context.taskId, input.evidence, input.revision]
-      )
-      if (!result.rowCount) throw new Error('草稿版本已变化、任务不可提交或已有待审查申请')
+      const [target] = await db.select({
+        novelId: task.novelId,
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        revision: sql<string>`${chapter.updatedAt}::text`.as('revision')
+      }).from(task)
+        .innerJoin(novel, eq(novel.id, task.novelId))
+        .innerJoin(goal, and(eq(goal.novelId, task.novelId), eq(goal.id, task.goalId)))
+        .innerJoin(chapter, and(eq(chapter.novelId, goal.novelId), eq(chapter.id, goal.chapterId)))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          eq(task.id, context.taskId),
+          eq(task.status, 'running'),
+          eq(chapter.status, 'draft'),
+          sql`${chapter.updatedAt}::text = ${input.revision}`,
+          notExists(db.select({ id: approval.id }).from(approval).where(and(
+            eq(approval.novelId, task.novelId),
+            eq(approval.taskId, task.id),
+            eq(approval.kind, 'chapter_submit'),
+            inArray(approval.status, ['queued', 'running', 'pending'])
+          )))
+        ))
+        .limit(1)
+      if (!target) throw new Error('草稿版本已变化、任务不可提交或已有待审查申请')
+      await db.insert(approval).values({
+        id,
+        novelId: target.novelId,
+        taskId: context.taskId,
+        kind: 'chapter_submit',
+        title: target.chapterTitle,
+        description: '章节草稿审查',
+        source: context.taskId,
+        risk: 'medium',
+        evidence: input.evidence,
+        diff: [
+          { label: 'chapterId', value: String(target.chapterId) },
+          { label: 'revision', value: target.revision }
+        ],
+        status: 'queued'
+      })
       return { id, status: 'queued' }
     }
   })
@@ -78,44 +114,77 @@ export function registerWorkflowActions() {
      */
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
-      const chapter = await pool.query<{ id: number, novelId: number }>(
-        `select c.id, c.novel_id as "novelId"
-         from task t join novel n on n.id = t.novel_id
-         join goal g on g.novel_id = t.novel_id and g.id = t.goal_id
-         join chapter c on c.novel_id = g.novel_id and c.id = g.chapter_id
-         where n.external_id = $1 and t.id = $2`,
-        [context.novelId, context.taskId]
-      )
-      const target = chapter.rows[0]
+      const [target] = await db.select({
+        id: chapter.id,
+        novelId: chapter.novelId
+      }).from(task)
+        .innerJoin(novel, eq(novel.id, task.novelId))
+        .innerJoin(goal, and(eq(goal.novelId, task.novelId), eq(goal.id, task.goalId)))
+        .innerJoin(chapter, and(eq(chapter.novelId, goal.novelId), eq(chapter.id, goal.chapterId)))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          eq(task.id, context.taskId)
+        ))
+        .limit(1)
       if (!target) throw new Error('当前任务未绑定章节')
       if (input.kind === 'chapter') {
-        const result = await pool.query(
-          `select c.id::text as id, c.title, c.summary
-           from chapter_previous p join chapter c on c.id = p.previous_chapter_id and c.novel_id = p.novel_id
-           where p.novel_id = $1 and p.chapter_id = $2 and ($3::text is null or c.id::text = $3)
-           order by c.id`,
-          [target.novelId, target.id, input.id ?? null]
-        )
-        return { items: input.id ? result.rows : result.rows.map(({ id, title }) => ({ id, title })) }
+        const rows = await db.select({
+          id: sql<string>`${chapter.id}::text`.as('id'),
+          title: chapter.title,
+          summary: chapter.summary
+        }).from(chapterPrevious)
+          .innerJoin(chapter, and(
+            eq(chapter.id, chapterPrevious.previousChapterId),
+            eq(chapter.novelId, chapterPrevious.novelId)
+          ))
+          .where(and(
+            eq(chapterPrevious.novelId, target.novelId),
+            eq(chapterPrevious.chapterId, target.id),
+            input.id !== undefined ? sql`${chapter.id}::text = ${input.id}` : undefined
+          ))
+          .orderBy(asc(chapter.id))
+        return { items: input.id ? rows : rows.map(({ id, title }) => ({ id, title })) }
       }
       if (input.kind === 'node') {
-        const result = await pool.query(
-          `select n.id::text as id, n.name, n.description, n.data, r.relation, r.note
-           from chapter_node_relation r join node n on n.id = r.node_id and n.novel_id = r.novel_id
-           where r.novel_id = $1 and r.chapter_id = $2 and ($3::text is null or n.id::text = $3)
-           order by n.id`,
-          [target.novelId, target.id, input.id ?? null]
-        )
-        return { items: input.id ? result.rows : result.rows.map(({ id, name }) => ({ id, name })) }
+        const rows = await db.select({
+          id: sql<string>`${node.id}::text`.as('id'),
+          name: node.name,
+          description: node.description,
+          data: node.data,
+          relation: chapterNodeRelation.relation,
+          note: chapterNodeRelation.note
+        }).from(chapterNodeRelation)
+          .innerJoin(node, and(
+            eq(node.id, chapterNodeRelation.nodeId),
+            eq(node.novelId, chapterNodeRelation.novelId)
+          ))
+          .where(and(
+            eq(chapterNodeRelation.novelId, target.novelId),
+            eq(chapterNodeRelation.chapterId, target.id),
+            input.id !== undefined ? sql`${node.id}::text = ${input.id}` : undefined
+          ))
+          .orderBy(asc(node.id))
+        return { items: input.id ? rows : rows.map(({ id, name }) => ({ id, name })) }
       }
-      const result = await pool.query(
-        `select r.id::text as id, r.name, r.instruction, r.severity
-         from chapter_rule_relation cr join validation_rule r on r.id = cr.rule_id and r.novel_id = cr.novel_id
-         where cr.novel_id = $1 and cr.chapter_id = $2 and cr.enabled and r.enabled
-           and ($3::text is null or r.id::text = $3) order by r.id`,
-        [target.novelId, target.id, input.id ?? null]
-      )
-      return { items: input.id ? result.rows : result.rows.map(({ id, name }) => ({ id, name })) }
+      const rows = await db.select({
+        id: sql<string>`${validationRule.id}::text`.as('id'),
+        name: validationRule.name,
+        instruction: validationRule.instruction,
+        severity: validationRule.severity
+      }).from(chapterRuleRelation)
+        .innerJoin(validationRule, and(
+          eq(validationRule.id, chapterRuleRelation.ruleId),
+          eq(validationRule.novelId, chapterRuleRelation.novelId)
+        ))
+        .where(and(
+          eq(chapterRuleRelation.novelId, target.novelId),
+          eq(chapterRuleRelation.chapterId, target.id),
+          eq(chapterRuleRelation.enabled, true),
+          eq(validationRule.enabled, true),
+          input.id !== undefined ? sql`${validationRule.id}::text = ${input.id}` : undefined
+        ))
+        .orderBy(asc(validationRule.id))
+      return { items: input.id ? rows : rows.map(({ id, name }) => ({ id, name })) }
     }
   })
 
@@ -131,17 +200,24 @@ export function registerWorkflowActions() {
      */
     async execute(_input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
-      const result = await pool.query(
-        `select c.id::text as id, c.title, c.summary, c.content, c.status,
-                c.updated_at::text as revision
-         from task t join goal g on g.novel_id = t.novel_id and g.id = t.goal_id
-         join chapter c on c.novel_id = g.novel_id and c.id = g.chapter_id
-         join novel n on n.id = t.novel_id
-         where n.external_id = $1 and t.id = $2`,
-        [context.novelId, context.taskId]
-      )
-      if (!result.rows[0]) throw new Error('当前任务未绑定章节')
-      return result.rows[0]
+      const [row] = await db.select({
+        id: sql<string>`${chapter.id}::text`.as('id'),
+        title: chapter.title,
+        summary: chapter.summary,
+        content: chapter.content,
+        status: chapter.status,
+        revision: sql<string>`${chapter.updatedAt}::text`.as('revision')
+      }).from(task)
+        .innerJoin(goal, and(eq(goal.novelId, task.novelId), eq(goal.id, task.goalId)))
+        .innerJoin(chapter, and(eq(chapter.novelId, goal.novelId), eq(chapter.id, goal.chapterId)))
+        .innerJoin(novel, eq(novel.id, task.novelId))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          eq(task.id, context.taskId)
+        ))
+        .limit(1)
+      if (!row) throw new Error('当前任务未绑定章节')
+      return row
     }
   })
 
@@ -190,15 +266,29 @@ export function registerWorkflowActions() {
     async execute(input, context) {
       if (!context.taskId) throw new Error('当前没有任务')
       const id = `approval-${randomUUID()}`
-      const result = await pool.query(
-        `insert into approval (id, novel_id, task_id, kind, title, description, source, risk, evidence, diff, status)
-         select $1, t.novel_id, t.id, $4, $5, $6, t.id, 'medium', $7, $8::jsonb, 'queued'
-         from task t join novel n on n.id = t.novel_id
-         where n.external_id = $2 and t.id = $3 and t.status in ('queued', 'running')`,
-        [id, context.novelId, context.taskId, input.kind,
-          input.title, input.description, input.evidence, JSON.stringify(input.changes)]
-      )
-      if (!result.rowCount) throw new Error('任务不可提交提议')
+      const [target] = await db.select({ novelId: task.novelId })
+        .from(task)
+        .innerJoin(novel, eq(novel.id, task.novelId))
+        .where(and(
+          eq(novel.externalId, context.novelId),
+          eq(task.id, context.taskId),
+          inArray(task.status, ['queued', 'running'])
+        ))
+        .limit(1)
+      if (!target) throw new Error('任务不可提交提议')
+      await db.insert(approval).values({
+        id,
+        novelId: target.novelId,
+        taskId: context.taskId,
+        kind: input.kind,
+        title: input.title,
+        description: input.description,
+        source: context.taskId,
+        risk: 'medium',
+        evidence: input.evidence,
+        diff: input.changes,
+        status: 'queued'
+      })
       return { id, status: 'queued' }
     }
   })

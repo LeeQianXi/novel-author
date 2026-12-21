@@ -5,21 +5,51 @@ const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
 const typeSlug = computed(() => String(route.params.type))
-const novelQuery = useNovelQuery(novelId)
-const nodeTypesQuery = useNovelNodeTypesQuery(novelId)
-const nodesQuery = useNovelNodesQuery(novelId)
-const levelsQuery = useNovelLevelsQuery(novelId)
-await Promise.all([
-  novelQuery.refresh(),
-  nodeTypesQuery.refresh(),
-  nodesQuery.refresh(),
-  levelsQuery.refresh()
-])
-const { data: nodeTypes } = nodeTypesQuery
-const { data: nodes } = nodesQuery
-const { data: levels } = levelsQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: nodeTypes,
+  error: nodeTypesQueryError,
+  isLoading: nodeTypesLoading,
+  refresh: refreshNodeTypes
+} = useNovelNodeTypesQuery(novelId)
+const {
+  data: nodes,
+  error: nodesError,
+  refresh: refreshNodes
+} = useNovelNodesQuery(novelId)
+const {
+  data: levels,
+  error: levelsError,
+  refresh: refreshLevels
+} = useNovelLevelsQuery(novelId)
+const nodeTypesError = computed(() => (
+  nodeTypesQueryError.value
+    ? getErrorMessage(nodeTypesQueryError.value, '加载节点类型失败')
+    : ''
+))
+const nodeDataError = computed(() => {
+  const error = nodesError.value ?? levelsError.value
+  return error ? getErrorMessage(error, '加载节点失败') : ''
+})
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 const nodeType = computed(() => nodeTypes.value.find(type => type.type === typeSlug.value))
+
+/** 重试加载节点类型与节点数据。 */
+async function retryNodeTypes() {
+  await Promise.all([
+    refreshNodeTypes(),
+    refreshNodes(),
+    refreshLevels()
+  ])
+}
+
+/** 重试加载节点数据。 */
+async function retryNodeData() {
+  await Promise.all([
+    refreshNodes(),
+    refreshLevels()
+  ])
+}
 
 useHead({
   title: () => project.value && nodeType.value
@@ -57,7 +87,14 @@ useHead({
         >
           {{ nodeType.description }}
         </p>
+        <InlineError
+          v-if="nodeDataError"
+          title="加载节点失败"
+          :message="nodeDataError"
+          @retry="retryNodeData"
+        />
         <NodeCollection
+          v-else
           :novel-id="novelId"
           :type-id="nodeType.id"
           :nodes="nodes"
@@ -67,6 +104,46 @@ useHead({
       </div>
     </template>
   </UDashboardPanel>
+
+  <UDashboardPanel
+    v-else-if="nodeTypesError"
+    id="node-type-panel"
+  >
+    <template #header>
+      <UDashboardNavbar title="节点">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+      </UDashboardNavbar>
+    </template>
+    <template #body>
+      <div class="page-stack">
+        <InlineError
+          title="加载节点类型失败"
+          :message="nodeTypesError"
+          @retry="retryNodeTypes"
+        />
+        <UButton
+          class="self-start"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-arrow-left"
+          label="返回节点"
+          :to="`/novels/${novelId}/nodes`"
+        />
+      </div>
+    </template>
+  </UDashboardPanel>
+
+  <div
+    v-else-if="nodeTypesLoading"
+    class="node-type-missing node-type-loading"
+  >
+    <UIcon
+      name="i-lucide-loader-circle"
+      class="node-type-loading__icon animate-spin"
+    />
+  </div>
 
   <UEmpty
     v-else
@@ -93,5 +170,16 @@ useHead({
 
 .node-type-missing {
   min-height: 60vh;
+}
+
+.node-type-loading {
+  display: grid;
+  place-items: center;
+}
+
+.node-type-loading__icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ui-text-muted);
 }
 </style>

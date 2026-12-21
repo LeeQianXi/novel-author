@@ -4,7 +4,7 @@ export default defineEventHandler(async (event) => {
 
   const stats = await getChapterStats(novelId)
   if (!stats) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
   return stats
 })

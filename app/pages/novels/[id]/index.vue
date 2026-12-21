@@ -2,38 +2,46 @@
 <script setup lang="ts">
 const route = useRoute()
 const router = useRouter()
+const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const chapterStatsQuery = useNovelChapterStatsQuery(novelId)
-const continueChapterQuery = useNovelContinueChapterQuery(novelId)
-const approvalsQuery = useNovelApprovalsQuery(novelId)
-const nodesQuery = useNovelNodesQuery(novelId)
-const nodeTypesQuery = useNovelNodeTypesQuery(novelId)
-const tasksQuery = useNovelTasksQuery(novelId)
-await Promise.all([
-  novelQuery.refresh(),
-  chapterStatsQuery.refresh(),
-  continueChapterQuery.refresh(),
-  approvalsQuery.refresh(),
-  nodesQuery.refresh(),
-  nodeTypesQuery.refresh(),
-  tasksQuery.refresh()
-])
-const { data: chapterStats } = chapterStatsQuery
-const { data: approvals } = approvalsQuery
-const { data: allNodes } = nodesQuery
-const { data: nodeTypes } = nodeTypesQuery
-const { data: tasks } = tasksQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: chapterStats,
+  error: chapterStatsQueryError,
+  refresh: refreshChapterStats
+} = useNovelChapterStatsQuery(novelId)
+const { data: continueChapterData } = useNovelContinueChapterQuery(novelId)
+const {
+  data: approvals,
+  error: approvalsQueryError
+} = useNovelApprovalsQuery(novelId)
+const {
+  data: allNodes,
+  error: nodesQueryError
+} = useNovelNodesQuery(novelId)
+const {
+  data: nodeTypes,
+  error: nodeTypesQueryError
+} = useNovelNodeTypesQuery(novelId)
+const {
+  data: tasks,
+  error: tasksQueryError
+} = useNovelTasksQuery(novelId)
+const chapterStatsError = computed(() => (
+  chapterStatsQueryError.value
+    ? getErrorMessage(chapterStatsQueryError.value, '加载章节概览失败')
+    : ''
+))
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 
 useHead({ title: () => project.value ? `${project.value.title} · 概览` : '作品概览' })
 
 const pending = computed(() => approvals.value.filter(item => item.status === 'pending'))
 
-const continueChapter = computed(() => continueChapterQuery.data.value ?? null)
+const continueChapter = computed(() => continueChapterData.value ?? null)
 
 const volumeSummaries = computed(() => {
   const counts = new Map((chapterStats.value?.volumes ?? []).map(item => [item.volumeId, item.count]))
@@ -48,6 +56,9 @@ const volumeSummaries = computed(() => {
  * @param typeId - 类型 ID
  */
 function nodeCountOfType(typeId: string) {
+  if (nodesQueryError.value) {
+    return '—'
+  }
   return allNodes.value.filter(node => node.nodeTypeId === typeId).length
 }
 
@@ -68,22 +79,22 @@ const stats = computed(() => {
     },
     {
       label: '已写章节',
-      value: String(chapterStats.value?.total ?? 0),
+      value: chapterStatsQueryError.value ? '—' : String(chapterStats.value?.total ?? 0),
       icon: 'i-lucide-file-text'
     },
     {
       label: '待审批',
-      value: String(pending.value.length),
+      value: approvalsQueryError.value ? '—' : String(pending.value.length),
       icon: 'i-lucide-stamp'
     },
     {
       label: 'AI 任务在运行',
-      value: String(tasks.value.filter(task => task.status === 'running').length),
+      value: tasksQueryError.value ? '—' : String(tasks.value.filter(task => task.status === 'running').length),
       icon: 'i-lucide-workflow'
     },
     {
       label: 'AI 任务排队中',
-      value: String(tasks.value.filter(task => task.status === 'queued').length),
+      value: tasksQueryError.value ? '—' : String(tasks.value.filter(task => task.status === 'queued').length),
       icon: 'i-lucide-list'
     }
   ]
@@ -105,8 +116,16 @@ const { mutateAsync: createChapterMutation, isLoading: creatingChapter } = useMu
 
 /** new章节。 */
 async function newChapter() {
-  const chapter = await createChapterMutation()
-  router.push(`/novels/${novelId.value}/chapters/${chapter.id}`)
+  try {
+    const chapter = await createChapterMutation()
+    await router.push(`/novels/${novelId.value}/chapters/${chapter.id}`)
+  } catch (error) {
+    toast.add({
+      title: '新建章节失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
+    })
+  }
 }
 
 const layoutVersion = ref(0)
@@ -192,8 +211,15 @@ function handleLayoutChange() {
               />
             </div>
 
+            <InlineError
+              v-if="chapterStatsError"
+              title="加载章节概览失败"
+              :message="chapterStatsError"
+              @retry="refreshChapterStats()"
+            />
+
             <div
-              v-if="chapterStats.total"
+              v-else-if="chapterStats.total"
               class="volume-list"
             >
               <div
@@ -252,8 +278,14 @@ function handleLayoutChange() {
                 />
               </div>
 
+              <p
+                v-if="nodeTypesQueryError"
+                class="aside-empty text-error"
+              >
+                节点类型加载失败
+              </p>
               <ul
-                v-if="nodeTypes.length"
+                v-else-if="nodeTypes.length"
                 class="node-type-list"
               >
                 <li
@@ -296,8 +328,14 @@ function handleLayoutChange() {
                 </NuxtLink>
               </div>
 
+              <p
+                v-if="approvalsQueryError"
+                class="aside-empty text-error"
+              >
+                待审批加载失败
+              </p>
               <ul
-                v-if="pending.length"
+                v-else-if="pending.length"
                 class="approval-list"
               >
                 <li

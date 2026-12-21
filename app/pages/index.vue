@@ -1,6 +1,7 @@
 <!-- 展示工作台首页。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
 useHead({ title: '工作台' })
@@ -11,21 +12,6 @@ const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const newOpen = ref(false)
-const form = reactive<{
-  /** 标题。 */
-  title: string
-  /** 题材。 */
-  genre: string
-  /** 前情提要。 */
-  premise: string
-  /** target字数。 */
-  targetWords: number
-}>({
-  title: '',
-  genre: DEFAULT_NOVEL_GENRE,
-  premise: '',
-  targetWords: 200000
-})
 
 const novelSchema = z.object({
   title: z.string().trim().min(1, '请先填写作品名称'),
@@ -33,15 +19,25 @@ const novelSchema = z.object({
   premise: z.string(),
   targetWords: z.number().positive('目标字数必须大于 0')
 })
+type NovelSchema = z.output<typeof novelSchema>
+const form = reactive<Partial<NovelSchema>>({
+  title: '',
+  genre: DEFAULT_NOVEL_GENRE,
+  premise: '',
+  targetWords: 200000
+})
 
-const settingsQuery = useWorkspaceSettingsQuery()
-const dashboardQuery = useDashboardQuery()
-await Promise.all([
-  dashboardQuery.refresh(),
-  settingsQuery.refresh()
-])
-const { data: dashboard } = dashboardQuery
-const { data: settings } = settingsQuery
+const {
+  data: dashboard,
+  error: dashboardQueryError,
+  refresh: refreshDashboard
+} = useDashboardQuery()
+const { data: settings } = useWorkspaceSettingsQuery()
+const dashboardError = computed(() => (
+  dashboardQueryError.value
+    ? getErrorMessage(dashboardQueryError.value, '加载工作台失败')
+    : ''
+))
 
 const targetItems = computed(() => {
   const presets = [100000, 200000, 300000, 500000]
@@ -60,7 +56,7 @@ function applyWorkspaceDefaults() {
   form.genre = settings.value.defaultGenre
   form.targetWords = settings.value.defaultTargetWords
 }
-applyWorkspaceDefaults()
+watch(settings, applyWorkspaceDefaults, { immediate: true })
 
 const novels = computed(() => dashboard.value.novels)
 const pending = computed(() => dashboard.value.pendingApprovals)
@@ -109,7 +105,7 @@ const stats = computed(() => [
 ])
 
 const { mutateAsync: createNovelMutation, isLoading: creating } = useMutation({
-  mutation: async (body: z.infer<typeof novelSchema>) => toNovelVo(await $fetch<NovelDto>('/api/novels', {
+  mutation: async (body: NovelSchema) => toNovelVo(await $fetch<NovelDto>('/api/novels', {
     method: 'POST',
     body
   })),
@@ -126,9 +122,9 @@ const { mutateAsync: createNovelMutation, isLoading: creating } = useMutation({
 })
 
 /** 创建项目。 */
-async function createNovel() {
+async function createNovel(event: FormSubmitEvent<NovelSchema>) {
   try {
-    const project = await createNovelMutation({ ...form })
+    const project = await createNovelMutation(event.data)
     newOpen.value = false
     form.title = ''
     form.premise = ''
@@ -141,7 +137,7 @@ async function createNovel() {
   } catch (error) {
     toast.add({
       title: '创建作品失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -166,7 +162,16 @@ async function createNovel() {
     </template>
     <template #body>
       <UContainer>
-        <div class="metric-grid">
+        <InlineError
+          v-if="dashboardError"
+          title="加载工作台失败"
+          :message="dashboardError"
+          @retry="refreshDashboard()"
+        />
+        <div
+          v-if="!dashboardError"
+          class="metric-grid"
+        >
           <MetricCard
             v-for="stat in stats"
             :key="stat.label"
@@ -176,7 +181,10 @@ async function createNovel() {
           />
         </div>
 
-        <div class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div
+          v-if="!dashboardError"
+          class="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]"
+        >
           <section>
             <div class="mb-3 flex items-center justify-between">
               <h2 class="font-serif text-lg font-semibold text-highlighted">
@@ -297,7 +305,7 @@ async function createNovel() {
                     {{ task.title }}
                   </p>
                   <p class="mt-1 text-xs text-dimmed">
-                    {{ projectTitle(task.novelId) }} · {{ task.model ?? '等待模型池领取' }}
+                    {{ projectTitle(task.novelId) }}
                   </p>
                   <UProgress
                     v-if="task.progress"

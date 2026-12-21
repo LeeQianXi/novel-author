@@ -234,7 +234,6 @@ export function toApprovalVo(dto: ApprovalDto): ApprovalVo {
     risk: dto.risk,
     evidence: dto.evidence,
     diff: dto.diff,
-    model: dto.model,
     status: dto.status,
     review: dto.review,
     createdAt: dto.createdAt,
@@ -248,7 +247,6 @@ export function toTaskVo(dto: TaskDto): TaskVo {
     novelId: dto.novelId,
     goalId: dto.goalId,
     title: dto.title,
-    model: dto.model,
     status: dto.status,
     progress: dto.progress,
     updatedAt: dto.updatedAt,
@@ -264,7 +262,6 @@ export function toGoalVo(dto: GoalDto): GoalVo {
     title: dto.title,
     description: dto.description,
     chapterId: dto.chapterId,
-    model: dto.model,
     status: dto.status,
     summary: dto.summary
   }
@@ -367,8 +364,6 @@ export function toEmbeddingIndexStatusVo(dto: EmbeddingIndexStatusDto): Embeddin
 
 export function toSemanticSearchResponseVo(dto: SemanticSearchResponseDto): SemanticSearchResponseVo {
   return {
-    available: dto.available,
-    reason: dto.reason,
     modelId: dto.modelId,
     results: dto.results.map(item => ({ ...item }))
   }

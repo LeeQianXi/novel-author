@@ -25,7 +25,6 @@ export function registerPoolActions() {
         novelId: context.novelId,
         goalId: goal.id,
         title: input.task,
-        model: null,
         brief: input.brief
       })
       return { id: task.id }

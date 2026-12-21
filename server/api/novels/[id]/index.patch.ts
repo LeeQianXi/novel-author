@@ -4,13 +4,13 @@ export default defineEventHandler(async (event) => {
 
   const currentNovel = await getNovel(novelId)
   if (!currentNovel) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
 
   const body = await readValidatedBody(event, data => novelUpdateSchema.parse(data ?? {}))
   const novel = await updateNovel(novelId, body)
   if (!novel) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
   return novel
 })

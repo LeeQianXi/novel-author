@@ -2,7 +2,7 @@
 export default defineEventHandler(async (event) => {
   const novelId = await readIdParam(event, '小说')
   if (!(await novelExists(novelId))) {
-    throw createError({ statusCode: 404, statusMessage: '未找到小说' })
+    throw createError({ statusCode: 404, message: '未找到小说' })
   }
   const body = await readValidatedBody(event, data => goalCreateSchema.parse(data))
   return createGoal(novelId, {

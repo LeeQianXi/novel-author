@@ -1,7 +1,21 @@
 /** 管理供应方、模型目录及其凭据引用。 */
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
-import { pool } from '../database/client'
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { db } from '../database/client.ts'
+import {
+  chapterEmbedding,
+  modelPool,
+  nodeEmbedding,
+  provider,
+  providerCredential,
+  providerModel,
+  workspaceSetting
+} from '../database/schema.ts'
+
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** 可在事务内执行的数据库操作器。 */
+type DbExecutor = typeof db | DbTransaction
 
 /** 供应方 Row的数据结构。 */
 interface ProviderRecord {
@@ -18,7 +32,7 @@ interface ProviderRecord {
   /** 键Hint。 */
   keyHint: string
   /** 最后一个Synced时间。 */
-  lastSyncedAt: Date | string | null
+  lastSyncedAt: Date | null
   /** has键。 */
   hasKey: boolean
   /** 模型数量。 */
@@ -45,33 +59,37 @@ interface ProviderModelRecord {
   price: string
 }
 
-const PROVIDER_SELECT = `
-  select p.id, p.name, p.protocol, p.base_url as "baseUrl", p.status,
-    p.key_hint as "keyHint", p.last_synced_at as "lastSyncedAt",
-    (c.provider_id is not null) as "hasKey",
-    (select count(*) from provider_model pm where pm.provider_id = p.id)::int as "modelCount"
-  from provider p
-  left join provider_credential c on c.provider_id = p.id
-`
+const providerSelection = {
+  id: provider.id,
+  name: provider.name,
+  protocol: provider.protocol,
+  baseUrl: provider.baseUrl,
+  status: provider.status,
+  keyHint: provider.keyHint,
+  lastSyncedAt: provider.lastSyncedAt,
+  hasKey: sql<boolean>`(${providerCredential.providerId} is not null)`.as('hasKey'),
+  modelCount: sql<number>`(select count(*) from ${providerModel} where ${providerModel.providerId} = ${provider.id})::int`.as('modelCount')
+}
 
-const PROVIDER_ORDER = `
-  order by case p.id
-    when 'openai' then 0
-    when 'anthropic' then 1
-    when 'ollama' then 2
-    when 'openrouter' then 3
-    when 'bge-api' then 4
-    else 10
-  end, p.created_at, p.id
-`
+const providerOrderSql = sql`case ${provider.id}
+  when 'openai' then 0
+  when 'anthropic' then 1
+  when 'ollama' then 2
+  when 'openrouter' then 3
+  when 'bge-api' then 4
+  else 10
+end`
 
-const MODEL_SELECT = `
-  select pm.provider_id as "providerId", p.name as "providerName",
-    pm.model_id as "modelId", pm.name, pm.context_window as "contextWindow",
-    pm.max_output as "maxOutput", pm.caps, pm.price
-  from provider_model pm
-  join provider p on p.id = pm.provider_id
-`
+const modelSelection = {
+  providerId: providerModel.providerId,
+  providerName: provider.name,
+  modelId: providerModel.modelId,
+  name: providerModel.name,
+  contextWindow: providerModel.contextWindow,
+  maxOutput: providerModel.maxOutput,
+  caps: providerModel.caps,
+  price: providerModel.price
+}
 
 /** 处理键 Hint For。
  * @param protocol - 协议
@@ -136,7 +154,7 @@ export function modelGlobalId(providerId: string, modelId: string) {
 export function resolveModelRef(value: string) {
   const separator = value.indexOf(':')
   if (separator <= 0 || separator === value.length - 1) {
-    throw new Error('模型标识格式无效')
+    throw createError({ statusCode: 400, message: '模型标识格式无效' })
   }
   return {
     providerId: value.slice(0, separator),
@@ -161,51 +179,51 @@ function toModelInfo(row: ProviderModelRecord): ModelInfoDto {
 }
 
 /** 获取供应方 Row。
- * @param client - client
+ * @param executor - 数据库操作器
  * @param providerId - 供应方 ID
  */
-async function getProviderRecord(client: PoolClient | typeof pool, providerId: string) {
-  const result = await client.query<ProviderRecord>(
-    `${PROVIDER_SELECT} where p.id = $1 limit 1`,
-    [providerId]
-  )
-  return result.rows[0] ?? null
+async function getProviderRecord(executor: DbExecutor, providerId: string) {
+  const [row] = await executor.select(providerSelection)
+    .from(provider)
+    .leftJoin(providerCredential, eq(providerCredential.providerId, provider.id))
+    .where(eq(provider.id, providerId))
+    .limit(1)
+  return row ?? null
 }
 
 /** 获取凭据 Row。
  * @param providerId - 供应方 ID
- * @param client - client
+ * @param executor - 数据库操作器
  */
-async function getCredentialRow(providerId: string, client: PoolClient | typeof pool) {
-  const result = await client.query<{
+async function getCredentialRow(providerId: string, executor: DbExecutor) {
+  const [row] = await executor.select({
     /** 密文。 */
-    ciphertext: string
+    ciphertext: providerCredential.apiKeyCiphertext,
     /** 初始化向量。 */
-    iv: string
+    iv: providerCredential.apiKeyIv,
     /** 认证标签。 */
-    authTag: string
+    authTag: providerCredential.apiKeyAuthTag,
     /** 键Version。 */
-    keyVersion: number
-  }>(
-    `select api_key_ciphertext as ciphertext, api_key_iv as "iv",
-      api_key_auth_tag as "authTag", key_version as "keyVersion"
-     from provider_credential where provider_id = $1`,
-    [providerId]
-  )
-  return result.rows[0] ?? null
+    keyVersion: providerCredential.keyVersion
+  }).from(providerCredential)
+    .where(eq(providerCredential.providerId, providerId))
+  return row ?? null
 }
 
 /** 列出供应方列表。 */
 export async function listProviders(): Promise<ProviderDto[]> {
-  const result = await pool.query<ProviderRecord>(`${PROVIDER_SELECT} ${PROVIDER_ORDER}`)
-  return result.rows.map(toProvider)
+  const rows = await db.select(providerSelection)
+    .from(provider)
+    .leftJoin(providerCredential, eq(providerCredential.providerId, provider.id))
+    .orderBy(providerOrderSql, asc(provider.createdAt), asc(provider.id))
+  return rows.map(toProvider)
 }
 
 /** 获取供应方。
  * @param providerId - 供应方 ID
  */
 export async function getProvider(providerId: string): Promise<ProviderDto | null> {
-  const row = await getProviderRecord(pool, providerId)
+  const row = await getProviderRecord(db, providerId)
   return row ? toProvider(row) : null
 }
 
@@ -213,7 +231,7 @@ export async function getProvider(providerId: string): Promise<ProviderDto | nul
  * @param providerId - 供应方 ID
  */
 export async function getProviderCredential(providerId: string): Promise<string | null> {
-  const credential = await getCredentialRow(providerId, pool)
+  const credential = await getCredentialRow(providerId, db)
   if (!credential) {
     return null
   }
@@ -224,55 +242,44 @@ export async function getProviderCredential(providerId: string): Promise<string 
  * @param input - 输入
  */
 export async function createProvider(input: CreateProviderDto): Promise<ProviderDto> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const apiKey = input.apiKey?.trim() ?? ''
-    const hasKey = Boolean(apiKey)
-    const status = configuredStatus(hasKey, input.protocol, input.baseUrl.trim())
-    const id = `provider-${Date.now()}-${randomUUID().slice(0, 8)}`
-    await client.query(
-      `insert into provider (id, name, protocol, base_url, status, key_hint)
-       values ($1, $2, $3, $4, $5, $6)`,
-      [
-        id,
-        input.name.trim(),
-        input.protocol,
-        input.baseUrl.trim(),
-        status,
-        keyHintFor(input.protocol, apiKey)
-      ]
-    )
+  const apiKey = input.apiKey?.trim() ?? ''
+  const hasKey = Boolean(apiKey)
+  const status = configuredStatus(hasKey, input.protocol, input.baseUrl.trim())
+  const id = `provider-${Date.now()}-${randomUUID().slice(0, 8)}`
+  await db.transaction(async (tx) => {
+    await tx.insert(provider).values({
+      id,
+      name: input.name.trim(),
+      protocol: input.protocol,
+      baseUrl: input.baseUrl.trim(),
+      status,
+      keyHint: keyHintFor(input.protocol, apiKey)
+    })
     if (apiKey) {
-      await insertCredential(client, id, apiKey)
+      await insertCredential(tx, id, apiKey)
     }
-    await client.query('commit')
-    const provider = await getProvider(id)
-    if (!provider) {
-      throw new Error('Provider 创建失败')
-    }
-    return provider
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
+  })
+  const providerRow = await getProvider(id)
+  if (!providerRow) {
+    throw new Error('Provider 创建失败')
   }
+  return providerRow
 }
 
 /** 处理insert 凭据。
- * @param client - client
+ * @param executor - 数据库操作器
  * @param providerId - 供应方 ID
  * @param apiKey - API 键
  */
-async function insertCredential(client: PoolClient, providerId: string, apiKey: string) {
+async function insertCredential(executor: DbExecutor, providerId: string, apiKey: string) {
   const encrypted = encryptProviderApiKey(apiKey)
-  await client.query(
-    `insert into provider_credential
-       (provider_id, api_key_ciphertext, api_key_iv, api_key_auth_tag, key_version)
-     values ($1, $2, $3, $4, $5)`,
-    [providerId, encrypted.ciphertext, encrypted.iv, encrypted.authTag, encrypted.keyVersion]
-  )
+  await executor.insert(providerCredential).values({
+    providerId,
+    apiKeyCiphertext: encrypted.ciphertext,
+    apiKeyIv: encrypted.iv,
+    apiKeyAuthTag: encrypted.authTag,
+    keyVersion: encrypted.keyVersion
+  })
 }
 
 /** 更新供应方。
@@ -283,13 +290,10 @@ export async function updateProvider(
   providerId: string,
   patch: UpdateProviderDto
 ): Promise<ProviderDto | null> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const current = await getProviderRecord(client, providerId)
+  const found = await db.transaction(async (tx) => {
+    const current = await getProviderRecord(tx, providerId)
     if (!current) {
-      await client.query('rollback')
-      return null
+      return false
     }
 
     const nextName = patch.name !== undefined ? patch.name.trim() : current.name
@@ -303,15 +307,15 @@ export async function updateProvider(
     let hasKey = current.hasKey
 
     if (patch.clearApiKey) {
-      await client.query('delete from provider_credential where provider_id = $1', [providerId])
+      await tx.delete(providerCredential).where(eq(providerCredential.providerId, providerId))
       hasKey = false
     } else if (incomingKey) {
-      await client.query('delete from provider_credential where provider_id = $1', [providerId])
-      await insertCredential(client, providerId, incomingKey)
+      await tx.delete(providerCredential).where(eq(providerCredential.providerId, providerId))
+      await insertCredential(tx, providerId, incomingKey)
       nextKey = incomingKey
       hasKey = true
     } else if (connectionChanged) {
-      const credential = await getCredentialRow(providerId, client)
+      const credential = await getCredentialRow(providerId, tx)
       nextKey = credential ? decryptProviderApiKey(credential) : null
     }
 
@@ -320,7 +324,7 @@ export async function updateProvider(
     let lastSyncedAt = current.lastSyncedAt
     if (connectionChanged) {
       if (nextKey === null && hasKey) {
-        const credential = await getCredentialRow(providerId, client)
+        const credential = await getCredentialRow(providerId, tx)
         nextKey = credential ? decryptProviderApiKey(credential) : null
       }
       status = configuredStatus(hasKey, nextProtocol, nextBaseUrl)
@@ -328,44 +332,52 @@ export async function updateProvider(
       lastSyncedAt = null
     }
 
-    await client.query(
-      `update provider
-       set name = $2, protocol = $3, base_url = $4, status = $5,
-           key_hint = $6, last_synced_at = $7, updated_at = now()
-       where id = $1`,
-      [providerId, nextName, nextProtocol, nextBaseUrl, status, keyHint, lastSyncedAt]
-    )
-    await client.query('commit')
-    return getProvider(providerId)
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
+    await tx.update(provider).set({
+      name: nextName,
+      protocol: nextProtocol,
+      baseUrl: nextBaseUrl,
+      status,
+      keyHint,
+      lastSyncedAt,
+      updatedAt: sql`now()`
+    }).where(eq(provider.id, providerId))
+    return true
+  })
+  if (!found) {
+    return null
   }
+  return getProvider(providerId)
 }
 
 /** 移除供应方。
  * @param providerId - 供应方 ID
  */
 export async function removeProvider(providerId: string): Promise<{ removed: boolean, inUse: boolean }> {
-  const existing = await pool.query<{ id: string }>('select id from provider where id = $1', [providerId])
-  if (!existing.rows[0]) {
+  const [existing] = await db.select({ id: provider.id })
+    .from(provider)
+    .where(eq(provider.id, providerId))
+    .limit(1)
+  if (!existing) {
     return { removed: false, inUse: false }
   }
-  const inUse = await pool.query<{ id: string }>(
-    `select id from model_pool where split_part(provider_model, ':', 1) = $1
-     union all
-     select id from workspace_setting
-     where embedding_provider_model is not null
-       and split_part(embedding_provider_model, ':', 1) = $1
-     limit 1`,
-    [providerId]
-  )
-  if (inUse.rows[0]) {
+  const [poolUsage] = await db.select({ id: modelPool.id })
+    .from(modelPool)
+    .where(sql`split_part(${modelPool.providerModel}, ':', 1) = ${providerId}`)
+    .limit(1)
+  if (poolUsage) {
     return { removed: false, inUse: true }
   }
-  await pool.query('delete from provider where id = $1', [providerId])
+  const [settingUsage] = await db.select({ id: workspaceSetting.id })
+    .from(workspaceSetting)
+    .where(and(
+      isNotNull(workspaceSetting.embeddingProviderModel),
+      sql`split_part(${workspaceSetting.embeddingProviderModel}, ':', 1) = ${providerId}`
+    ))
+    .limit(1)
+  if (settingUsage) {
+    return { removed: false, inUse: true }
+  }
+  await db.delete(provider).where(eq(provider.id, providerId))
   return { removed: true, inUse: false }
 }
 
@@ -374,17 +386,17 @@ export async function removeProvider(providerId: string): Promise<{ removed: boo
  * @param connected - connected
  */
 export async function setProviderConnectionStatus(providerId: string, connected: boolean): Promise<ProviderDto | null> {
-  const current = await getProviderRecord(pool, providerId)
+  const current = await getProviderRecord(db, providerId)
   if (!current) {
     return null
   }
   const status = connected
     ? 'connected'
     : configuredStatus(current.hasKey, current.protocol as ProviderProtocol, current.baseUrl)
-  await pool.query(
-    'update provider set status = $2, updated_at = now() where id = $1',
-    [providerId, status]
-  )
+  await db.update(provider).set({
+    status,
+    updatedAt: sql`now()`
+  }).where(eq(provider.id, providerId))
   return getProvider(providerId)
 }
 
@@ -396,38 +408,36 @@ export async function replaceProviderModels(
   providerId: string,
   incoming: ProviderModelSync[]
 ): Promise<ModelInfoDto[] | null> {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    const provider = await getProviderRecord(client, providerId)
-    if (!provider) {
-      await client.query('rollback')
-      return null
+  const found = await db.transaction(async (tx) => {
+    const currentProvider = await getProviderRecord(tx, providerId)
+    if (!currentProvider) {
+      return false
     }
-    const previous = await client.query<ProviderModelRecord>(
-      `${MODEL_SELECT} where pm.provider_id = $1`,
-      [providerId]
-    )
-    const previousById = new Map(previous.rows.map(model => [model.modelId, model]))
+    const previous = await tx.select(modelSelection)
+      .from(providerModel)
+      .innerJoin(provider, eq(provider.id, providerModel.providerId))
+      .where(eq(providerModel.providerId, providerId))
+    const previousById = new Map(previous.map(model => [model.modelId, model]))
     const incomingIds = new Set(incoming.map(model => model.id).filter(Boolean))
     const lostEmbeddingModels = new Set<string>()
-    const bound = await client.query<{ modelId: string }>(
-      `select substr(provider_model, strpos(provider_model, ':') + 1) as "modelId"
-       from model_pool where split_part(provider_model, ':', 1) = $1
-       union
-       select substr(embedding_provider_model, strpos(embedding_provider_model, ':') + 1) as "modelId"
-       from workspace_setting
-       where embedding_provider_model is not null
-         and split_part(embedding_provider_model, ':', 1) = $1`,
-      [providerId]
-    )
-    const usedBound = bound.rows
-      .map(row => row.modelId)
+    const poolBound = await tx.select({
+      modelId: sql<string>`substr(${modelPool.providerModel}, strpos(${modelPool.providerModel}, ':') + 1)`.as('modelId')
+    }).from(modelPool)
+      .where(sql`split_part(${modelPool.providerModel}, ':', 1) = ${providerId}`)
+    const settingBound = await tx.select({
+      modelId: sql<string>`substr(${workspaceSetting.embeddingProviderModel}, strpos(${workspaceSetting.embeddingProviderModel}, ':') + 1)`.as('modelId')
+    }).from(workspaceSetting)
+      .where(and(
+        isNotNull(workspaceSetting.embeddingProviderModel),
+        sql`split_part(${workspaceSetting.embeddingProviderModel}, ':', 1) = ${providerId}`
+      ))
+    const usedBound = [...new Set([...poolBound, ...settingBound].map(row => row.modelId))]
       .filter(modelId => !incomingIds.has(modelId))
     if (usedBound.length) {
-      const error = new Error(`以下模型仍被向量化配置或模型池使用，无法移除：${usedBound.join('、')}`)
-      Object.assign(error, { statusCode: 409, statusMessage: '模型仍被向量化配置或模型池使用' })
-      throw error
+      throw createError({
+        statusCode: 409,
+        message: `以下模型仍被向量化配置或模型池使用，无法移除：${usedBound.join('、')}`
+      })
     }
 
     const seen = new Set<string>()
@@ -442,85 +452,80 @@ export async function replaceProviderModels(
       if (oldCaps.includes('Embedding') && !nextCaps.includes('Embedding')) {
         lostEmbeddingModels.add(item.id)
       }
-      await client.query(
-        `insert into provider_model
-           (provider_id, model_id, name, context_window, max_output, caps, price)
-         values ($1, $2, $3, $4, $5, $6::jsonb, $7)
-         on conflict (provider_id, model_id) do update set
-           name = excluded.name,
-           context_window = excluded.context_window,
-           max_output = excluded.max_output,
-           caps = excluded.caps,
-           price = excluded.price,
-           updated_at = now()`,
-        [
-          providerId,
-          item.id,
-          item.name.trim() || item.id,
-          item.contextWindow,
-          item.maxOutput,
-          JSON.stringify(item.caps),
-          item.price
-        ]
-      )
+      const name = item.name.trim() || item.id
+      await tx.insert(providerModel).values({
+        providerId,
+        modelId: item.id,
+        name,
+        contextWindow: item.contextWindow,
+        maxOutput: item.maxOutput,
+        caps: item.caps,
+        price: item.price
+      }).onConflictDoUpdate({
+        target: [providerModel.providerId, providerModel.modelId],
+        set: {
+          name,
+          contextWindow: item.contextWindow,
+          maxOutput: item.maxOutput,
+          caps: item.caps,
+          price: item.price,
+          updatedAt: sql`now()`
+        }
+      })
     }
-    const removed = previous.rows
+    const removed = previous
       .map(model => model.modelId)
       .filter(modelId => !seen.has(modelId))
     if (removed.length) {
-      await client.query(
-        'delete from provider_model where provider_id = $1 and model_id = any($2::text[])',
-        [providerId, removed]
-      )
+      await tx.delete(providerModel).where(and(
+        eq(providerModel.providerId, providerId),
+        inArray(providerModel.modelId, removed)
+      ))
     }
     if (lostEmbeddingModels.size) {
-      const setting = await client.query<{ providerModel: string | null }>(
-        `select embedding_provider_model as "providerModel"
-         from workspace_setting where id = 'default'`
-      )
-      const configuredModel = setting.rows[0]?.providerModel ?? null
+      const [setting] = await tx.select({ providerModel: workspaceSetting.embeddingProviderModel })
+        .from(workspaceSetting)
+        .where(eq(workspaceSetting.id, 'default'))
+        .limit(1)
+      const configuredModel = setting?.providerModel ?? null
       const lostKeys = new Set([...lostEmbeddingModels].map(modelId => modelGlobalId(providerId, modelId)))
       if (configuredModel && lostKeys.has(configuredModel)) {
-        await client.query('delete from chapter_embedding')
-        await client.query('delete from node_embedding')
+        await tx.delete(chapterEmbedding)
+        await tx.delete(nodeEmbedding)
       }
     }
-    await client.query(
-      `update provider set status = 'connected', last_synced_at = now(), updated_at = now()
-       where id = $1`,
-      [providerId]
-    )
-    await client.query('commit')
-    return listProviderModels(providerId)
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
+    await tx.update(provider).set({
+      status: 'connected',
+      lastSyncedAt: sql`now()`,
+      updatedAt: sql`now()`
+    }).where(eq(provider.id, providerId))
+    return true
+  })
+  if (!found) {
+    return null
   }
+  return listProviderModels(providerId)
 }
 
 /** 列出供应方 模型列表。
  * @param providerId - 供应方 ID
  */
 async function listProviderModels(providerId: string): Promise<ModelInfoDto[]> {
-  const result = await pool.query<ProviderModelRecord>(
-    `${MODEL_SELECT} where pm.provider_id = $1 order by pm.name, pm.model_id`,
-    [providerId]
-  )
-  return result.rows.map(toModelInfo)
+  const rows = await db.select(modelSelection)
+    .from(providerModel)
+    .innerJoin(provider, eq(provider.id, providerModel.providerId))
+    .where(eq(providerModel.providerId, providerId))
+    .orderBy(asc(providerModel.name), asc(providerModel.modelId))
+  return rows.map(toModelInfo)
 }
 
 /** 列出模型列表。 */
 export async function listModels(): Promise<ModelInfoDto[]> {
-  const result = await pool.query<ProviderModelRecord>(
-    `${MODEL_SELECT}
-     order by case pm.provider_id
-       when 'openai' then 0 when 'anthropic' then 1 when 'ollama' then 2
-       when 'openrouter' then 3 when 'bge-api' then 4 else 10 end,
-       p.created_at, pm.name, pm.model_id`
-  )
-  return result.rows.map(toModelInfo)
+  const rows = await db.select(modelSelection)
+    .from(providerModel)
+    .innerJoin(provider, eq(provider.id, providerModel.providerId))
+    .orderBy(providerOrderSql, asc(provider.createdAt), asc(providerModel.name), asc(providerModel.modelId))
+  return rows.map(toModelInfo)
 }
 
 /** 获取模型。
@@ -533,9 +538,13 @@ export async function getModel(modelId: string): Promise<ModelInfoDto | null> {
   } catch {
     return null
   }
-  const result = await pool.query<ProviderModelRecord>(
-    `${MODEL_SELECT} where pm.provider_id = $1 and pm.model_id = $2`,
-    [ref.providerId, ref.modelId]
-  )
-  return result.rows[0] ? toModelInfo(result.rows[0]) : null
+  const [row] = await db.select(modelSelection)
+    .from(providerModel)
+    .innerJoin(provider, eq(provider.id, providerModel.providerId))
+    .where(and(
+      eq(providerModel.providerId, ref.providerId),
+      eq(providerModel.modelId, ref.modelId)
+    ))
+    .limit(1)
+  return row ? toModelInfo(row) : null
 }

@@ -23,8 +23,6 @@ export function registerNovelSearchActions() {
         input.limit
       )
       return {
-        available: result.available,
-        reason: result.reason,
         results: result.results.map(item => ({
           sourceType: item.sourceType,
           sourceId: item.sourceId,

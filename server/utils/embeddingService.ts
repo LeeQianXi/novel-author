@@ -232,28 +232,34 @@ async function resolveEmbeddingConfig(): Promise<EmbeddingConfig> {
   const settings = await getWorkspaceSettings()
   const providerModel = settings.embeddingProviderModel
   if (!providerModel) {
-    throw new Error('未配置向量化模型，请先在「设置 · 向量化」中选择 Embedding 模型')
+    throw createError({
+      statusCode: 400,
+      message: '未配置向量化模型，请先在「设置 · 向量化」中选择 Embedding 模型'
+    })
   }
   const model = await getModel(providerModel)
   if (!model) {
-    throw new Error('向量化配置的模型不存在，请重新选择模型')
+    throw createError({ statusCode: 400, message: '向量化配置的模型不存在，请重新选择模型' })
   }
   if (!model.caps.includes('Embedding')) {
-    throw new Error('向量化配置的模型不支持 Embedding')
+    throw createError({ statusCode: 400, message: '向量化配置的模型不支持 Embedding' })
   }
   const provider = await getProvider(model.providerId)
   if (!provider) {
-    throw new Error('向量化模型所属的 ProviderDto 不存在')
+    throw createError({ statusCode: 400, message: '向量化模型所属的 ProviderDto 不存在' })
   }
   if (provider.protocol === 'anthropic') {
-    throw new Error('Anthropic 暂不支持 Embedding API，请改用 OpenAI 兼容或 Ollama 模型')
+    throw createError({
+      statusCode: 400,
+      message: 'Anthropic 暂不支持 Embedding API，请改用 OpenAI 兼容或 Ollama 模型'
+    })
   }
   if (!provider.baseUrl.trim()) {
-    throw new Error('向量化 ProviderDto 未配置 Base URL')
+    throw createError({ statusCode: 400, message: '向量化 ProviderDto 未配置 Base URL' })
   }
   const apiKey = await getProviderCredential(provider.id)
   if (!apiKey && providerNeedsApiKey(provider)) {
-    throw new Error('向量化 ProviderDto 未配置 API Key')
+    throw createError({ statusCode: 400, message: '向量化 ProviderDto 未配置 API Key' })
   }
   return { provider, model, apiKey }
 }
@@ -401,16 +407,18 @@ async function requestEmbeddings(
       return values
     })
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('Embedding 请求超时', { cause: error })
-    }
-    if (error instanceof Error && /^Embedding/.test(error.message)) {
+    if (isError(error)) {
       throw error
     }
-    throw new Error(
-      error instanceof Error ? `Embedding 调用失败：${error.message}` : 'Embedding 调用失败',
-      { cause: error }
-    )
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw createError({ statusCode: 502, message: 'Embedding 请求超时', cause: error })
+    }
+    const message = error instanceof Error && /^Embedding/.test(error.message)
+      ? error.message
+      : error instanceof Error
+        ? `Embedding 调用失败：${error.message}`
+        : 'Embedding 调用失败'
+    throw createError({ statusCode: 502, message, cause: error })
   } finally {
     clearTimeout(timer)
   }
@@ -652,24 +660,19 @@ export async function searchNovelEmbeddings(
   query: string,
   limit = 8
 ): Promise<SemanticSearchResponseDto> {
-  const { config, reason } = await tryResolveEmbeddingConfig()
-  if (!config) {
-    return { available: false, reason, modelId: null, results: [] }
-  }
+  const config = await resolveEmbeddingConfig()
   const text = query.trim()
   if (!text) {
-    return { available: true, reason: null, modelId: config.model.id, results: [] }
+    return { modelId: config.model.id, results: [] }
   }
   if (!(await hasStoredEmbeddings(novelId))) {
-    return { available: true, reason: null, modelId: config.model.id, results: [] }
+    return { modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])
   if (!queryVector) {
-    return { available: false, reason: '未能生成查询向量', modelId: config.model.id, results: [] }
+    throw createError({ statusCode: 502, message: '未能生成查询向量' })
   }
   return {
-    available: true,
-    reason: null,
     modelId: config.model.id,
     results: await searchVectorRecords(
       novelId,
@@ -692,13 +695,10 @@ export async function recallChapterContext(
   if (!chapter) {
     return null
   }
-  const { config, reason } = await tryResolveEmbeddingConfig()
-  if (!config) {
-    return { available: false, reason, modelId: null, results: [] }
-  }
+  const config = await resolveEmbeddingConfig()
   const text = chapterRecallQueryText(chapter)
   if (!text) {
-    return { available: true, reason: null, modelId: config.model.id, results: [] }
+    return { modelId: config.model.id, results: [] }
   }
   const orderedChapters = await getNovelChapters(chapter.novelId)
   const currentIndex = orderedChapters.findIndex(item => item.id === chapterId)
@@ -706,11 +706,11 @@ export async function recallChapterContext(
     orderedChapters.slice(0, Math.max(0, currentIndex)).map(item => item.id)
   )
   if (!(await hasStoredEmbeddings(chapter.novelId))) {
-    return { available: true, reason: null, modelId: config.model.id, results: [] }
+    return { modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])
   if (!queryVector) {
-    return { available: false, reason: '未能生成查询向量', modelId: config.model.id, results: [] }
+    throw createError({ statusCode: 502, message: '未能生成查询向量' })
   }
   const results = await searchVectorRecords(
     chapter.novelId,
@@ -719,7 +719,7 @@ export async function recallChapterContext(
     limit,
     { chapterIds: [...previousChapterIds] }
   )
-  return { available: true, reason: null, modelId: config.model.id, results }
+  return { modelId: config.model.id, results }
 }
 
 const pendingRefreshes = new Map<string, ReturnType<typeof setTimeout>>()
@@ -739,7 +739,7 @@ export function scheduleSourceEmbeddingRefresh(
   }
   const timer = setTimeout(() => {
     pendingRefreshes.delete(key)
-    void refreshEmbeddingSource(sourceType, sourceId).catch(() => undefined)
+    void refreshEmbeddingSource(sourceType, sourceId).catch(error => console.error('[embedding]', error))
   }, AUTO_INDEX_DELAY)
   timer.unref?.()
   pendingRefreshes.set(key, timer)

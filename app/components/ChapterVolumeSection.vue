@@ -49,9 +49,16 @@ const scrollMargin = ref(0)
 const draggingChapterId = ref<string | null>(null)
 const dragOverChapterId = ref<string | null>(null)
 
-const pagesQuery = useInfiniteQuery(() => ({
+const {
+  data: pagesData,
+  error: pagesError,
+  isLoading: loading,
+  hasNextPage,
+  refresh: refreshPages,
+  loadNextPage
+} = useInfiniteQuery(() => ({
   key: queryKeys.chapterPages(props.novelId, props.volume.id),
-  query: async ({ pageParam }: { pageParam: number }) => toChapterPageVo(await $fetch<ChapterPageDto>(
+  query: async ({ pageParam }: { pageParam: number }) => toChapterPageVo(await queryFetch<ChapterPageDto>(
     `/api/novels/${props.novelId}/chapters/page`,
     {
       query: {
@@ -69,17 +76,16 @@ const pagesQuery = useInfiniteQuery(() => ({
   enabled: expanded.value && props.total > 0
 }))
 
-const loading = pagesQuery.isLoading
 const loadError = computed(() => {
-  const error = pagesQuery.error.value
+  const error = pagesError.value
   if (!error) {
     return ''
   }
-  return error instanceof Error ? error.message : '加载章节失败'
+  return getErrorMessage(error, '加载章节失败')
 })
 const loadedItems = computed<ChapterSummaryVo[]>(() => {
   const seen = new Set<string>()
-  return (pagesQuery.data.value?.pages ?? [])
+  return (pagesData.value?.pages ?? [])
     .flatMap(page => page.items)
     .filter((chapter) => {
       if (seen.has(chapter.id)) {
@@ -93,12 +99,12 @@ const totalCount = computed(() => {
   if (props.total === 0) {
     return 0
   }
-  return pagesQuery.data.value?.pages.at(-1)?.total ?? props.total
+  return pagesData.value?.pages.at(-1)?.total ?? props.total
 })
 
 const { mutateAsync: orderMutation, isLoading: reordering } = useMutation({
   mutation: (input: { sourceId: string, targetChapterId: string, position: OrderPosition }) =>
-    $fetch(`/api/chapters/${input.sourceId}/order`, {
+    $fetch(`/api/novels/${props.novelId}/chapters/${input.sourceId}/order`, {
       method: 'POST',
       body: {
         targetChapterId: input.targetChapterId,
@@ -107,7 +113,7 @@ const { mutateAsync: orderMutation, isLoading: reordering } = useMutation({
     }),
   /** on是否成功。 */
   async onSuccess() {
-    await pagesQuery.refresh()
+    await refreshPages()
   }
 })
 
@@ -144,14 +150,14 @@ async function notifyLayoutChange() {
  * @param instance - instance
  */
 function handleVirtualizerChange(instance: unknown) {
-  if (loading.value || !pagesQuery.hasNextPage.value) {
+  if (loading.value || !hasNextPage.value) {
     return
   }
   const virtualizer = instance as { getVirtualItems: () => Array<{ index: number }> }
   const virtualItems = virtualizer.getVirtualItems()
   const last = virtualItems[virtualItems.length - 1]
   if (last && last.index >= loadedItems.value.length - 4) {
-    void pagesQuery.loadNextPage()
+    void loadNextPage()
   }
 }
 
@@ -171,9 +177,9 @@ onMounted(() => {
 /** retryLoad。 */
 function retryLoad() {
   if (loadedItems.value.length) {
-    void pagesQuery.loadNextPage()
+    void loadNextPage()
   } else {
-    void pagesQuery.refresh()
+    void refreshPages()
   }
 }
 
@@ -238,7 +244,7 @@ async function dropOnChapter(target: ChapterSummaryVo) {
   } catch (error) {
     toast.add({
       title: '调整章节顺序失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

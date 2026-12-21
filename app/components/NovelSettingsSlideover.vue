@@ -1,6 +1,7 @@
 <!-- 编辑作品设置。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { NovelVo } from '~/types/vo'
 import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
@@ -17,35 +18,22 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const settingsForm = reactive<{
-  /** 标题。 */
-  title: string
-  /** 题材。 */
-  genre: string
-  /** 前情提要。 */
-  premise: string
-  /** 状态。 */
-  status: NovelStatus
-  /** 封面。 */
-  cover: NovelCover
-  /** target字数。 */
-  targetWords: number
-}>({
+const settingsSchema = z.object({
+  title: z.string().trim().min(1, '请填写作品名称'),
+  genre: z.string().trim().min(1, '请填写作品类型').max(NOVEL_GENRE_MAX_LENGTH, '作品类型过长'),
+  premise: z.string().trim(),
+  status: z.enum(NOVEL_STATUSES, '作品状态无效'),
+  cover: z.enum(NOVEL_COVERS, '封面色无效'),
+  targetWords: z.number('目标字数必须大于 0').positive('目标字数必须大于 0').transform(value => Math.round(value))
+})
+type SettingsSchema = z.output<typeof settingsSchema>
+const settingsForm = reactive<Partial<SettingsSchema>>({
   title: '',
   genre: DEFAULT_NOVEL_GENRE,
   premise: '',
   status: 'draft',
   cover: 'amber',
   targetWords: 0
-})
-
-const settingsSchema = z.object({
-  title: z.string().trim().min(1, '请填写作品名称'),
-  genre: z.string().trim().min(1, '请填写作品类型').max(NOVEL_GENRE_MAX_LENGTH, '作品类型过长'),
-  premise: z.string(),
-  status: z.enum(NOVEL_STATUSES, '作品状态无效'),
-  cover: z.enum(NOVEL_COVERS, '封面色无效'),
-  targetWords: z.number('目标字数必须大于 0').positive('目标字数必须大于 0')
 })
 
 const statusItems = computed(() => (Object.entries(NOVEL_STATUS_META) as [NovelStatus, { label: string }][])
@@ -71,20 +59,7 @@ watch(open, (isOpen) => {
 }, { immediate: true })
 
 const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
-  mutation: async (payload: {
-    /** 标题。 */
-    title: string
-    /** 题材。 */
-    genre: string
-    /** 前情提要。 */
-    premise: string
-    /** 状态。 */
-    status: NovelStatus
-    /** 封面。 */
-    cover: NovelCover
-    /** target字数。 */
-    targetWords: number
-  }) => toNovelVo(await $fetch<NovelDto>(`/api/novels/${props.novelId}`, {
+  mutation: async (payload: SettingsSchema) => toNovelVo(await $fetch<NovelDto>(`/api/novels/${props.novelId}`, {
     method: 'PATCH',
     body: payload
   })),
@@ -102,23 +77,15 @@ const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
 })
 
 /** 保存settings。 */
-async function saveSettings() {
-  const payload = {
-    title: settingsForm.title.trim(),
-    genre: settingsForm.genre.trim(),
-    premise: settingsForm.premise.trim(),
-    status: settingsForm.status,
-    cover: settingsForm.cover,
-    targetWords: Math.round(settingsForm.targetWords)
-  }
+async function saveSettings(event: FormSubmitEvent<SettingsSchema>) {
   try {
-    await saveSettingsMutation(payload)
+    await saveSettingsMutation(event.data)
     toast.add({ title: '作品设置已保存', color: 'success' })
     open.value = false
   } catch (error) {
     toast.add({
       title: '保存作品设置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

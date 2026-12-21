@@ -8,17 +8,30 @@ const toast = useToast()
 const queryCache = useQueryCache()
 
 const novelId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(novelId)
-const nodesQuery = useNovelNodesQuery(novelId)
-const nodeTypesQuery = useNovelNodeTypesQuery(novelId)
-await Promise.all([
-  novelQuery.refresh(),
-  nodesQuery.refresh(),
-  nodeTypesQuery.refresh()
-])
-const { data: nodes } = nodesQuery
-const { data: nodeTypes } = nodeTypesQuery
-const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
+const { data: novel } = useNovelQuery(novelId)
+const {
+  data: nodes,
+  error: nodesError,
+  refresh: refreshNodes
+} = useNovelNodesQuery(novelId)
+const {
+  data: nodeTypes,
+  error: nodeTypesError,
+  refresh: refreshNodeTypes
+} = useNovelNodeTypesQuery(novelId)
+const loadError = computed(() => {
+  const error = nodesError.value ?? nodeTypesError.value
+  return error ? getErrorMessage(error, '加载节点类型失败') : ''
+})
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
+
+/** 重试加载节点与节点类型。 */
+async function retryLoad() {
+  await Promise.all([
+    refreshNodes(),
+    refreshNodeTypes()
+  ])
+}
 
 const typeModalOpen = ref(false)
 const editingType = ref<NodeTypeVo | null>(null)
@@ -56,7 +69,7 @@ function nodePercent(typeId: string) {
 
 const { mutateAsync: moveTypeMutation, isLoading: reorderingTypes } = useMutation({
   mutation: (input: { id: string, targetTypeId: string, position: 'before' | 'after' }) =>
-    $fetch(`/api/node-types/${input.id}/order`, {
+    $fetch(`/api/novels/${novelId.value}/node-types/${input.id}/order`, {
       method: 'POST',
       body: {
         targetTypeId: input.targetTypeId,
@@ -86,7 +99,7 @@ async function moveType(type: NodeTypeVo, direction: 'up' | 'down') {
   } catch (error) {
     toast.add({
       title: '调整节点类型顺序失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -130,6 +143,13 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
           </div>
         </section>
 
+        <InlineError
+          v-if="loadError"
+          title="加载节点类型失败"
+          :message="loadError"
+          @retry="retryLoad"
+        />
+
         <div class="page-columns">
           <section>
             <div class="section-head">
@@ -137,7 +157,7 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
                 类型列表
               </h2>
             </div>
-            <UPageColumns v-if="nodeTypes.length">
+            <UPageColumns v-if="!loadError && nodeTypes.length">
               <NodeTypeCard
                 v-for="(type, index) in nodeTypes"
                 :key="type.id"
@@ -152,7 +172,7 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
             </UPageColumns>
 
             <UEmpty
-              v-else
+              v-else-if="!loadError"
               icon="i-lucide-shapes"
               title="暂无节点类型"
               variant="naked"
@@ -165,6 +185,12 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
                 />
               </template>
             </UEmpty>
+            <p
+              v-else
+              class="page-intro__hint"
+            >
+              节点数据加载失败，请重试。
+            </p>
           </section>
 
           <section>
@@ -174,7 +200,7 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
               </h2>
             </div>
             <div
-              v-if="nodeTypes.length"
+              v-if="!loadError && nodeTypes.length"
               class="distribution-list"
             >
               <div
@@ -200,7 +226,7 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
               v-else
               class="page-intro__hint"
             >
-              暂无节点类型
+              {{ loadError ? '节点数据加载失败' : '暂无节点类型' }}
             </p>
           </section>
         </div>

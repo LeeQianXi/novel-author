@@ -1,6 +1,7 @@
 <!-- 编辑设定层级。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type { LevelVo } from '~/types/vo'
 
 const props = defineProps<{
@@ -17,20 +18,20 @@ const open = defineModel<boolean>('open', { required: true })
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const levelForm = reactive({
-  name: '',
-  level: 0,
-  description: ''
-})
-
 const levelSchema = z.object({
   name: z.string().trim().min(1, '请填写层级名称'),
   level: z.number('层级值必须是非负整数').int('层级值必须是非负整数').min(0, '层级值必须是非负整数'),
-  description: z.string()
+  description: z.string().trim()
 }).superRefine((value, ctx) => {
   if (props.levels.some(level => level.level === value.level && level.id !== props.level?.id)) {
     ctx.addIssue({ code: 'custom', message: '同一部小说下层级已存在', path: ['level'] })
   }
+})
+type LevelSchema = z.output<typeof levelSchema>
+const levelForm = reactive<Partial<LevelSchema>>({
+  name: '',
+  level: 0,
+  description: ''
 })
 
 /** 下一个层级。 */
@@ -77,17 +78,16 @@ interface LevelPayload {
 
 const { mutateAsync: saveLevelMutation, isLoading: saving } = useMutation({
   mutation: async (payload: LevelPayload) => toLevelVo(props.level
-    ? await $fetch<LevelDto>(`/api/levels/${props.level.id}`, { method: 'PATCH', body: payload })
-    : await $fetch<LevelDto>('/api/levels', { method: 'POST', body: { novelId: props.novelId, ...payload } })),
+    ? await $fetch<LevelDto>(`/api/novels/${props.novelId}/levels/${props.level.id}`, { method: 'PATCH', body: payload })
+    : await $fetch<LevelDto>(`/api/novels/${props.novelId}/levels`, { method: 'POST', body: payload })),
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.levels(props.novelId) })
 })
 
 /** 保存层级。 */
-async function saveLevel() {
-  const payload = {
-    name: levelForm.name.trim(),
-    level: levelForm.level,
-    description: levelForm.description.trim() || null
+async function saveLevel(event: FormSubmitEvent<LevelSchema>) {
+  const payload: LevelPayload = {
+    ...event.data,
+    description: event.data.description || null
   }
 
   try {
@@ -100,7 +100,7 @@ async function saveLevel() {
   } catch (error) {
     toast.add({
       title: '保存层级失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

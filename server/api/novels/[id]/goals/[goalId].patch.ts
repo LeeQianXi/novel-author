@@ -6,7 +6,7 @@
 function readGoalId(event: Parameters<typeof readRouteParam>[0]) {
   const value = Number(readRouteParam(event, 'goalId', '目标'))
   if (!Number.isInteger(value) || value <= 0) {
-    throw createError({ statusCode: 400, statusMessage: '目标 id 无效' })
+    throw createError({ statusCode: 400, message: '目标 id 无效' })
   }
   return value
 }
@@ -34,7 +34,7 @@ export default defineEventHandler(async (event) => {
   }
   const goal = await updateGoal(novelId, goalId, patch)
   if (!goal) {
-    throw createError({ statusCode: 404, statusMessage: '未找到目标' })
+    throw createError({ statusCode: 404, message: '未找到目标' })
   }
   return goal
 })

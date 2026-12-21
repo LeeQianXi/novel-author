@@ -4,10 +4,10 @@ export default defineEventHandler(async (event) => {
   if (body.embeddingProviderModel) {
     const model = await getModel(body.embeddingProviderModel)
     if (!model) {
-      throw createError({ statusCode: 400, statusMessage: '向量化模型不存在' })
+      throw createError({ statusCode: 400, message: '向量化模型不存在' })
     }
     if (!model.caps.includes('Embedding')) {
-      throw createError({ statusCode: 400, statusMessage: '向量化配置只能选择 Embedding 模型' })
+      throw createError({ statusCode: 400, message: '向量化配置只能选择 Embedding 模型' })
     }
   }
   const previous = await getWorkspaceSettings()

@@ -1,6 +1,7 @@
 <!-- 编辑章节关联。 -->
 <script setup lang="ts">
 import { z } from 'zod'
+import type { FormSubmitEvent } from '@nuxt/ui'
 import type {
   ChapterNodeRelationVo,
   ChapterPreviousCandidateVo,
@@ -19,21 +20,57 @@ const props = defineProps<{
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const relationsQuery = useChapterRelationsQuery(() => props.chapterId)
-const previousCandidatesQuery = useChapterPreviousCandidatesQuery(() => props.chapterId)
-const nodesQuery = useNovelNodesQuery(() => props.novelId)
-const nodeTypesQuery = useNovelNodeTypesQuery(() => props.novelId)
-const levelsQuery = useNovelLevelsQuery(() => props.novelId)
-const validationRulesQuery = useNovelValidationRulesQuery(() => props.novelId)
+const {
+  data: relations,
+  error: relationsQueryError,
+  refresh: refreshRelations
+} = useChapterRelationsQuery(() => props.novelId, () => props.chapterId)
+const {
+  data: previousCandidatesData,
+  error: previousCandidatesError,
+  refresh: refreshPreviousCandidates
+} = useChapterPreviousCandidatesQuery(() => props.novelId, () => props.chapterId)
+const {
+  data: nodesData,
+  error: nodesError,
+  refresh: refreshNodes
+} = useNovelNodesQuery(() => props.novelId)
+const {
+  data: nodeTypesData,
+  error: nodeTypesError,
+  refresh: refreshNodeTypes
+} = useNovelNodeTypesQuery(() => props.novelId)
+const {
+  data: levelsData,
+  error: levelsError,
+  refresh: refreshLevels
+} = useNovelLevelsQuery(() => props.novelId)
+const {
+  data: validationRulesData,
+  error: validationRulesError,
+  refresh: refreshValidationRules
+} = useNovelValidationRulesQuery(() => props.novelId)
+const loadError = computed(() => {
+  const error = relationsQueryError.value
+    ?? previousCandidatesError.value
+    ?? nodesError.value
+    ?? nodeTypesError.value
+    ?? levelsError.value
+    ?? validationRulesError.value
+  return error ? getErrorMessage(error, '加载章节关联失败') : ''
+})
 
-await Promise.all([
-  relationsQuery.refresh(),
-  previousCandidatesQuery.refresh(),
-  nodesQuery.refresh(),
-  nodeTypesQuery.refresh(),
-  levelsQuery.refresh(),
-  validationRulesQuery.refresh()
-])
+/** 重试加载章节关联数据。 */
+async function retryLoad() {
+  await Promise.all([
+    refreshRelations(),
+    refreshPreviousCandidates(),
+    refreshNodes(),
+    refreshNodeTypes(),
+    refreshLevels(),
+    refreshValidationRules()
+  ])
+}
 
 const RELATION_TABS = ['nodes', 'previous', 'validation', 'recall'] as const
 /** 关系 Tab的类型定义。 */
@@ -54,7 +91,6 @@ const tabs: { label: string, value: RelationTab, icon: string, slot: RelationTab
   slot: value
 }))
 
-const { data: relations } = relationsQuery
 const nodeRelations = ref<ChapterNodeRelationVo[]>([])
 const previousSelection = ref<string[]>([])
 const ruleRelations = ref<ChapterRuleRelationVo[]>([])
@@ -71,9 +107,9 @@ watch(relations, (value) => {
   ruleRelations.value = (next.ruleRelations ?? []).map(item => ({ ...item }))
 }, { immediate: true })
 
-const nodes = computed(() => nodesQuery.data.value ?? [])
-const nodeTypes = computed(() => nodeTypesQuery.data.value ?? [])
-const levels = computed(() => levelsQuery.data.value ?? [])
+const nodes = computed(() => nodesData.value ?? [])
+const nodeTypes = computed(() => nodeTypesData.value ?? [])
+const levels = computed(() => levelsData.value ?? [])
 const nodeById = computed(() => new Map(nodes.value.map(node => [node.id, node])))
 const nodeTypeById = computed(() => new Map(nodeTypes.value.map(type => [type.id, type])))
 const levelById = computed(() => new Map(levels.value.map(level => [level.id, level])))
@@ -109,16 +145,16 @@ const nodeOptions = computed(() => nodes.value.map(node => ({
 
 const editingNodeId = ref<string | null>(null)
 const nodeFormOpen = ref(false)
-const relationForm = reactive({
-  nodeId: '',
-  relation: '',
-  note: ''
-})
-
 const relationSchema = z.object({
   nodeId: z.string().min(1, '请选择节点'),
   relation: z.string().trim().min(1, '请填写关系'),
-  note: z.string()
+  note: z.string().trim()
+})
+type RelationSchema = z.output<typeof relationSchema>
+const relationForm = reactive<Partial<RelationSchema>>({
+  nodeId: '',
+  relation: '',
+  note: ''
 })
 
 const availableNodeOptions = computed(() => nodeOptions.value.filter(option =>
@@ -158,7 +194,7 @@ function editNodeRelation(relation: ChapterNodeRelationVo) {
 }
 
 const previousCandidates = computed<ChapterPreviousCandidateVo[]>(() =>
-  previousCandidatesQuery.data.value ?? []
+  previousCandidatesData.value ?? []
 )
 const previousCandidateById = computed(() =>
   new Map(previousCandidates.value.map(candidate => [candidate.id, candidate]))
@@ -192,7 +228,7 @@ watch(immediatePreviousId, (id) => {
 }, { immediate: true })
 
 const validationRules = computed<ValidationRuleVo[]>(() =>
-  validationRulesQuery.data.value ?? []
+  validationRulesData.value ?? []
 )
 const ruleSeverityMeta: Record<ValidationRuleSeverity, { label: string, color: SemanticColor }> = {
   blocker: { label: '阻断', color: 'error' },
@@ -208,7 +244,7 @@ const { mutateAsync: saveRelationsMutation, isLoading: saving } = useMutation({
     previousChapterIds: string[]
     /** 规则关联关系。 */
     ruleRelations: ChapterRuleRelationVo[]
-  }) => toChapterRelationsVo(await $fetch<ChapterRelationsDto>(`/api/chapters/${props.chapterId}/relations`, {
+  }) => toChapterRelationsVo(await $fetch<ChapterRelationsDto>(`/api/novels/${props.novelId}/chapters/${props.chapterId}/relations`, {
     method: 'PUT',
     body: input
   })),
@@ -240,7 +276,7 @@ async function persistRelations(input: {
   } catch (error) {
     toast.add({
       title: '保存关联失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
     return false
@@ -248,12 +284,8 @@ async function persistRelations(input: {
 }
 
 /** 保存节点 关系。 */
-async function saveNodeRelation() {
-  const nextRelation: ChapterNodeRelationVo = {
-    nodeId: relationForm.nodeId,
-    relation: relationForm.relation.trim(),
-    note: relationForm.note.trim()
-  }
+async function saveNodeRelation(event: FormSubmitEvent<RelationSchema>) {
+  const nextRelation: ChapterNodeRelationVo = event.data
   const nextRelations = editingNodeId.value
     ? nodeRelations.value.map(relation =>
         relation.nodeId === editingNodeId.value ? nextRelation : relation
@@ -350,6 +382,13 @@ async function toggleRuleRelation(rule: ValidationRuleVo, enabled: boolean) {
 </script>
 
 <template>
+  <InlineError
+    v-if="loadError"
+    title="加载章节关联失败"
+    :message="loadError"
+    class="mb-3"
+    @retry="retryLoad"
+  />
   <UTabs
     v-model="activeTab"
     :items="tabs"

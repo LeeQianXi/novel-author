@@ -3,11 +3,6 @@ import type { H3Event } from 'h3'
 import { z } from 'zod'
 import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
-/**
- * API 请求校验 schema（外部字符串 ID）。
- * 数据库行结构（数字自增 ID）的校验 schema 见 server/database/validation.ts。
- */
-
 const requiredText = (message: string) => z.string().trim().min(1, message)
 
 const novelGenreSchema = z.string().trim().max(NOVEL_GENRE_MAX_LENGTH, '作品类型过长')
@@ -44,7 +39,7 @@ export async function readIdParam(event: H3Event, label: string) {
 export function readRouteParam(event: H3Event, name: string, label: string) {
   const value = getRouterParam(event, name)
   if (!value) {
-    throw createError({ statusCode: 400, statusMessage: `缺少${label} id` })
+    throw createError({ statusCode: 400, message: `缺少${label} id` })
   }
   return value
 }
@@ -78,6 +73,11 @@ export const modelPoolUpdateSchema = z.object({
 /** 模型池 List 查询校验结构。 */
 export const modelPoolListQuerySchema = z.object({
   role: z.enum(AGENT_IDENTITIES, '角色无效').optional()
+})
+
+/** 模型测试校验结构。 */
+export const modelTestSchema = z.object({
+  model: requiredText('模型不能为空')
 })
 
 /** 工作台全局设置 Update 校验结构。 */
@@ -158,8 +158,7 @@ export const chapterRelationsSchema = z.object({
 
 /** 层级 Create 校验结构。 */
 export const levelCreateSchema = z.object({
-  novelId: requiredText('novelId、name 不能为空'),
-  name: requiredText('novelId、name 不能为空'),
+  name: requiredText('层级名称不能为空'),
   level: z.number('层级必须是非负整数').int('层级必须是非负整数').min(0, '层级必须是非负整数'),
   description: z.string().nullish()
 })
@@ -178,10 +177,9 @@ export const levelMigrateSchema = z.object({
 
 /** 节点 Create 校验结构。 */
 export const nodeCreateSchema = z.object({
-  novelId: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
-  nodeTypeId: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
-  levelId: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
-  name: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
+  nodeTypeId: requiredText('节点类型不能为空'),
+  levelId: requiredText('层级不能为空'),
+  name: requiredText('节点名称不能为空'),
   description: z.string().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
   meta: z.record(z.string(), z.unknown()).optional()
@@ -199,9 +197,8 @@ export const nodeUpdateSchema = z.object({
 
 /** 节点 类型 Create 校验结构。 */
 export const nodeTypeCreateSchema = z.object({
-  novelId: requiredText('novelId、type、name 不能为空'),
-  type: requiredText('novelId、type、name 不能为空'),
-  name: requiredText('novelId、type、name 不能为空'),
+  type: requiredText('节点类型 type 不能为空'),
+  name: requiredText('节点类型名称不能为空'),
   description: z.string().nullish(),
   icon: z.enum(NODE_TYPE_ICONS, '图标不合法').optional(),
   color: semanticColorSchema,

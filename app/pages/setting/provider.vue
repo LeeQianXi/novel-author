@@ -7,14 +7,28 @@ useHead({ title: '工作台设置 · Provider' })
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const providersQuery = useProvidersQuery()
-const modelsQuery = useModelsQuery()
-await Promise.all([
-  providersQuery.refresh(),
-  modelsQuery.refresh()
-])
-const { data: providers } = providersQuery
-const { data: models } = modelsQuery
+const {
+  data: providers,
+  error: providersQueryError,
+  refresh: refreshProviders
+} = useProvidersQuery()
+const {
+  data: models,
+  error: modelsQueryError,
+  refresh: refreshModels
+} = useModelsQuery()
+const loadError = computed(() => {
+  const error = providersQueryError.value ?? modelsQueryError.value
+  return error ? getErrorMessage(error, '加载 Provider 失败') : ''
+})
+
+/** 重试加载 Provider 与模型目录。 */
+async function retryLoad() {
+  await Promise.all([
+    refreshProviders(),
+    refreshModels()
+  ])
+}
 
 const providerFormOpen = ref(false)
 const editingProvider = ref<ProviderVo | null>(null)
@@ -77,32 +91,20 @@ async function testProvider(provider: ProviderVo) {
     const result = await $fetch<ProviderCheckResultDto>(`/api/providers/${provider.id}/test`, {
       method: 'POST'
     })
-    if (result.ok) {
-      const details = [
-        result.modelCount !== undefined ? `${result.modelCount} 个模型` : '',
-        result.latencyMs !== undefined ? `${result.latencyMs}ms` : ''
-      ].filter(Boolean).join(' · ')
-      toast.add({
-        title: `${provider.name} 连接成功`,
-        description: details || undefined,
-        color: 'success'
-      })
-    } else {
-      toast.add({
-        title: `${provider.name} 连接失败`,
-        description: result.message,
-        color: 'error'
-      })
-    }
-    await queryCache.invalidateQueries({ key: queryKeys.providers() })
+    toast.add({
+      title: `${provider.name} 连接成功`,
+      description: `${result.modelCount} 个模型 · ${result.latencyMs}ms`,
+      color: 'success'
+    })
   } catch (error) {
     toast.add({
       title: '连接测试失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   } finally {
     testingProviderId.value = null
+    void queryCache.invalidateQueries({ key: queryKeys.providers() })
   }
 }
 
@@ -115,33 +117,25 @@ async function syncProvider(provider: ProviderVo) {
     const result = await $fetch<ProviderCheckResultDto>(`/api/providers/${provider.id}/sync`, {
       method: 'POST'
     })
-    if (result.ok) {
-      toast.add({
-        title: `${provider.name} 同步完成`,
-        description: result.modelCount !== undefined ? `共 ${result.modelCount} 个模型` : undefined,
-        color: 'success'
-      })
-    } else {
-      toast.add({
-        title: `${provider.name} 同步失败`,
-        description: result.message,
-        color: 'error'
-      })
-    }
-    await Promise.all([
+    toast.add({
+      title: `${provider.name} 同步完成`,
+      description: `共 ${result.modelCount} 个模型`,
+      color: 'success'
+    })
+  } catch (error) {
+    toast.add({
+      title: '同步模型失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
+    })
+  } finally {
+    syncingProviderId.value = null
+    void Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.providers() }),
       queryCache.invalidateQueries({ key: queryKeys.models() }),
       queryCache.invalidateQueries({ key: queryKeys.modelPool() }),
       queryCache.invalidateQueries({ key: queryKeys.settings() })
     ])
-  } catch (error) {
-    toast.add({
-      title: '同步模型失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
-      color: 'error'
-    })
-  } finally {
-    syncingProviderId.value = null
   }
 }
 
@@ -168,7 +162,7 @@ async function removeProvider() {
   } catch (error) {
     toast.add({
       title: '移除 Provider 失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   } finally {
@@ -179,6 +173,12 @@ async function removeProvider() {
 
 <template>
   <div class="page-stack">
+    <InlineError
+      v-if="loadError"
+      title="加载 Provider 失败"
+      :message="loadError"
+      @retry="retryLoad"
+    />
     <section>
       <div class="section-head">
         <div>
@@ -190,7 +190,10 @@ async function removeProvider() {
           </p>
         </div>
         <div class="flex items-center gap-3">
-          <span class="section-count">{{ providers.length }} 个来源</span>
+          <span
+            v-if="!loadError"
+            class="section-count"
+          >{{ providers.length }} 个来源</span>
           <UButton
             icon="i-lucide-plus"
             label="添加 Provider"
@@ -199,7 +202,10 @@ async function removeProvider() {
         </div>
       </div>
 
-      <div class="table-wrap">
+      <div
+        v-if="!loadError"
+        class="table-wrap"
+      >
         <table class="data-table provider-table">
           <thead>
             <tr>
@@ -322,10 +328,16 @@ async function removeProvider() {
             来自各 Provider 已同步的模型；模型池与向量化配置均从此目录选择。
           </p>
         </div>
-        <span class="section-count">{{ models.length }} 个模型</span>
+        <span
+          v-if="!loadError"
+          class="section-count"
+        >{{ models.length }} 个模型</span>
       </div>
 
-      <div class="table-wrap">
+      <div
+        v-if="!loadError"
+        class="table-wrap"
+      >
         <table class="data-table model-table">
           <thead>
             <tr>

@@ -43,7 +43,7 @@ export const TASK_STATUSES = ['queued', 'running', 'blocked', 'paused', 'cancell
 export type TaskStatus = typeof TASK_STATUSES[number]
 
 /** 供应方状态 */
-export const PROVIDER_STATUSES = ['configured', 'connected', 'unconfigured'] as const
+export const PROVIDER_STATUSES = ['connected', 'configured', 'unconfigured'] as const
 export type ProviderStatus = typeof PROVIDER_STATUSES[number]
 
 /** 供应方协议 */

@@ -1,13 +1,20 @@
-/** 按模型池条目的身份与并行数维护全局槽位并领取对应队列。 */
+/** 按模型池条目的角色与副本数维护槽位，领取对应队列的待派发对象并按其类型使用对应身份处理。 */
 import { Client } from 'pg'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { generateText, hasToolCall, stepCountIs } from 'ai'
-import { pool } from '../database/client'
+import { db } from '../database/client'
+import * as schema from '../database/schema'
+import { approval, goal, modelPool, novel, task } from '../database/schema'
+
+/** 数据库事务类型。 */
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 /** 模型池中的一条配置。 */
 interface PoolEntry {
   /** 条目 ID。 */
   id: string
-  /** Agent 角色。 */
+  /** Agent 角色（池）。 */
   role: AgentIdentity
   /** 模型全局 ID。 */
   providerModel: string
@@ -34,12 +41,6 @@ interface ClaimedGoal {
   title: string
   /** 目标描述。 */
   description: string
-  /** 模型。 */
-  model: string
-  /** 供应方 ID。 */
-  providerId: string
-  /** 模型 ID。 */
-  modelId: string
 }
 
 /** 执行者领取的任务。 */
@@ -55,12 +56,6 @@ interface ClaimedTask {
   title: string
   /** 任务交接说明。 */
   brief: string
-  /** 模型。 */
-  model: string
-  /** 供应方 ID。 */
-  providerId: string
-  /** 模型 ID。 */
-  modelId: string
 }
 
 /** 检查者领取的审批。 */
@@ -82,12 +77,6 @@ interface ClaimedApproval {
   evidence: string
   /** 变更内容。 */
   diff: NodeField[]
-  /** 模型。 */
-  model: string
-  /** 供应方 ID。 */
-  providerId: string
-  /** 模型 ID。 */
-  modelId: string
 }
 
 /** 从三类队列领取到的处理对象。 */
@@ -96,6 +85,7 @@ type ClaimedItem = ClaimedGoal | ClaimedTask | ClaimedApproval
 /** 已领取对象及其连接。 */
 interface Claimed {
   connection: Client
+  entry: ResolvedPoolEntry
   item: ClaimedItem
 }
 
@@ -128,95 +118,100 @@ function completionTool(kind: ClaimedItem['kind']) {
 }
 
 /** 领取目标。
- * @param connection - 数据库连接
- * @param entry - 模型池条目
+ * @param tx - 数据库事务
  */
-async function claimGoal(connection: Client, entry: ResolvedPoolEntry): Promise<ClaimedGoal | null> {
-  const candidate = await connection.query<{ id: number }>(
-    `select id from goal
-     where status = 'queued' and provider_id is null
-     order by created_at, id limit 1 for update skip locked`
-  )
-  const id = candidate.rows[0]?.id
-  if (id === undefined) return null
-  await connection.query(
-    'select pg_advisory_lock(hashtextextended($1, 0))',
-    [objectLockKey('goal', id)]
-  )
-  const result = await connection.query<Omit<ClaimedGoal, 'kind'>>(
-    `update goal g
-     set status = 'running', model = $2, provider_id = $3, model_id = $4, updated_at = now()
-     from novel n
-     where g.id = $1 and n.id = g.novel_id
-     returning g.id, n.external_id as "novelId", g.title, g.description,
-       g.model, g.provider_id as "providerId", g.model_id as "modelId"`,
-    [id, modelGlobalId(entry.providerId, entry.modelId), entry.providerId, entry.modelId]
-  )
-  const row = result.rows[0]
+async function claimGoal(tx: DbTransaction): Promise<ClaimedGoal | null> {
+  const [candidate] = await tx.select({ id: goal.id })
+    .from(goal)
+    .where(eq(goal.status, 'queued'))
+    .orderBy(asc(goal.createdAt), asc(goal.id))
+    .limit(1)
+    .for('update', { skipLocked: true })
+  if (!candidate) return null
+  await tx.execute(sql`select pg_advisory_lock(hashtextextended(${objectLockKey('goal', candidate.id)}, 0))`)
+  const [row] = await tx.update(goal)
+    .set({ status: 'running', updatedAt: sql`now()` })
+    .from(novel)
+    .where(and(eq(goal.id, candidate.id), eq(novel.id, goal.novelId)))
+    .returning({
+      id: goal.id,
+      novelId: novel.externalId,
+      title: goal.title,
+      description: goal.description
+    })
   return row ? { kind: 'goal', ...row } : null
 }
 
 /** 领取任务。
- * @param connection - 数据库连接
- * @param entry - 模型池条目
+ * @param tx - 数据库事务
  */
-async function claimTask(connection: Client, entry: ResolvedPoolEntry): Promise<ClaimedTask | null> {
-  const candidate = await connection.query<{ id: string }>(
-    `select id from task
-     where status = 'queued' and provider_id is null
-     order by created_at, id limit 1 for update skip locked`
-  )
-  const id = candidate.rows[0]?.id
-  if (id === undefined) return null
-  await connection.query(
-    'select pg_advisory_lock(hashtextextended($1, 0))',
-    [objectLockKey('task', id)]
-  )
-  const result = await connection.query<Omit<ClaimedTask, 'kind'>>(
-    `update task t
-     set status = 'running', model = $2, provider_id = $3, model_id = $4, updated_at = now()
-     from novel n
-     where t.id = $1 and n.id = t.novel_id
-     returning t.id, n.external_id as "novelId", t.goal_id as "goalId",
-       t.title, t.brief, t.model, t.provider_id as "providerId", t.model_id as "modelId"`,
-    [id, modelGlobalId(entry.providerId, entry.modelId), entry.providerId, entry.modelId]
-  )
-  const row = result.rows[0]
+async function claimTask(tx: DbTransaction): Promise<ClaimedTask | null> {
+  const [candidate] = await tx.select({ id: task.id })
+    .from(task)
+    .where(eq(task.status, 'queued'))
+    .orderBy(asc(task.createdAt), asc(task.id))
+    .limit(1)
+    .for('update', { skipLocked: true })
+  if (!candidate) return null
+  await tx.execute(sql`select pg_advisory_lock(hashtextextended(${objectLockKey('task', candidate.id)}, 0))`)
+  const [row] = await tx.update(task)
+    .set({ status: 'running', updatedAt: sql`now()` })
+    .from(novel)
+    .where(and(eq(task.id, candidate.id), eq(novel.id, task.novelId)))
+    .returning({
+      id: task.id,
+      novelId: novel.externalId,
+      goalId: task.goalId,
+      title: task.title,
+      brief: task.brief
+    })
   return row ? { kind: 'task', ...row } : null
 }
 
 /** 领取审批；来源任务完成后再进入检查。
- * @param connection - 数据库连接
- * @param entry - 模型池条目
+ * @param tx - 数据库事务
  */
-async function claimApproval(connection: Client, entry: ResolvedPoolEntry): Promise<ClaimedApproval | null> {
-  const candidate = await connection.query<{ id: string }>(
-    `select a.id from approval a
-     join task t on t.id = a.task_id and t.novel_id = a.novel_id
-     where a.status = 'queued' and a.provider_id is null and t.status = 'done'
-     order by a.created_at, a.id limit 1 for update of a skip locked`
-  )
-  const id = candidate.rows[0]?.id
-  if (id === undefined) return null
-  await connection.query(
-    'select pg_advisory_lock(hashtextextended($1, 0))',
-    [objectLockKey('approval', id)]
-  )
-  const result = await connection.query<Omit<ClaimedApproval, 'kind'>>(
-    `update approval a
-     set status = 'running', model = $2, provider_id = $3, model_id = $4, updated_at = now()
-     from novel n, task t
-     where a.id = $1 and n.id = a.novel_id and t.id = a.task_id
-     returning a.id, n.external_id as "novelId", t.goal_id as "goalId", t.id as "taskId",
-       a.title, a.description, a.evidence, a.diff, a.model,
-       a.provider_id as "providerId", a.model_id as "modelId"`,
-    [id, modelGlobalId(entry.providerId, entry.modelId), entry.providerId, entry.modelId]
-  )
-  const row = result.rows[0]
-  return row ? { kind: 'approval', ...row } : null
+async function claimApproval(tx: DbTransaction): Promise<ClaimedApproval | null> {
+  const [candidate] = await tx.select({
+    id: approval.id,
+    novelExternalId: novel.externalId,
+    goalId: task.goalId
+  })
+    .from(approval)
+    .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
+    .innerJoin(novel, eq(novel.id, approval.novelId))
+    .where(and(eq(approval.status, 'queued'), eq(task.status, 'done')))
+    .orderBy(asc(approval.createdAt), asc(approval.id))
+    .limit(1)
+    .for('update', { of: approval, skipLocked: true })
+  if (!candidate) return null
+  await tx.execute(sql`select pg_advisory_lock(hashtextextended(${objectLockKey('approval', candidate.id)}, 0))`)
+  const [updated] = await tx.update(approval)
+    .set({ status: 'running', updatedAt: sql`now()` })
+    .where(eq(approval.id, candidate.id))
+    .returning({
+      id: approval.id,
+      taskId: approval.taskId,
+      title: approval.title,
+      description: approval.description,
+      evidence: approval.evidence,
+      diff: approval.diff
+    })
+  if (!updated) return null
+  return {
+    kind: 'approval',
+    id: updated.id,
+    novelId: candidate.novelExternalId,
+    goalId: candidate.goalId,
+    taskId: updated.taskId,
+    title: updated.title,
+    description: updated.description,
+    evidence: updated.evidence,
+    diff: updated.diff
+  }
 }
 
-/** 按身份领取对应队列中的一项。
+/** 按模型池角色领取对应队列中的一项。
  * @param entry - 模型池条目
  * @param slot - 并行槽位
  */
@@ -226,43 +221,40 @@ async function claimItem(entry: ResolvedPoolEntry, slot: number): Promise<Claime
   await connection.connect()
   let claimed = false
   try {
-    const lock = await connection.query<{ locked: boolean }>(
-      'select pg_try_advisory_lock(hashtextextended($1, 0)) as locked',
-      [`novel-model-pool-slot:${entry.id}:${slot}`]
+    const connectionDb = drizzle(connection, { schema })
+    const lock = await connectionDb.execute<{ locked: boolean }>(
+      sql`select pg_try_advisory_lock(hashtextextended(${`novel-model-pool-slot:${entry.id}:${slot}`}, 0)) as locked`
     )
     if (!lock.rows[0]?.locked) return null
-    await connection.query('begin')
-    const item = entry.role === 'planner'
-      ? await claimGoal(connection, entry)
-      : entry.role === 'worker'
-        ? await claimTask(connection, entry)
-        : await claimApproval(connection, entry)
-    if (!item) {
-      await connection.query('rollback')
-      return null
-    }
-    await connection.query('commit')
+    const item = await connectionDb.transaction(async (tx) => {
+      if (entry.role === 'planner') return claimGoal(tx)
+      if (entry.role === 'worker') return claimTask(tx)
+      return claimApproval(tx)
+    })
+    if (!item) return null
     claimed = true
-    return { connection, item }
+    return { connection, entry, item }
   } finally {
     if (!claimed) await connection.end().catch(() => {})
   }
 }
 
 /** 记录一次模型调用日志，日志写入失败不影响处理结果。
+ * @param entry - 模型池条目
  * @param item - 处理对象
  * @param stats - 用量与耗时
  */
 async function logCall(
+  entry: ResolvedPoolEntry,
   item: ClaimedItem,
   stats: { inputTokens: number, outputTokens: number, latencyMs: number, success: boolean }
 ) {
   const base = {
     novelId: item.novelId,
     identity: identityOf(item),
-    model: item.model,
-    providerId: item.providerId,
-    modelId: item.modelId,
+    model: modelGlobalId(entry.providerId, entry.modelId),
+    providerId: entry.providerId,
+    modelId: entry.modelId,
     inputTokens: stats.inputTokens,
     outputTokens: stats.outputTokens,
     latencyMs: stats.latencyMs,
@@ -308,22 +300,23 @@ async function assertCompleted(item: ClaimedItem) {
     if (current?.status !== 'done') throw new Error('Agent 未完成任务，需人工检查后重试')
     return
   }
-  const result = await pool.query<{ status: string }>(
-    `select a.status from approval a join novel n on n.id = a.novel_id
-     where n.external_id = $1 and a.id = $2 limit 1`,
-    [item.novelId, item.id]
-  )
-  const status = result.rows[0]?.status
+  const [current] = await db.select({ status: approval.status })
+    .from(approval)
+    .innerJoin(novel, eq(novel.id, approval.novelId))
+    .where(and(eq(novel.externalId, item.novelId), eq(approval.id, item.id)))
+    .limit(1)
+  const status = current?.status
   if (status !== 'pending' && status !== 'changes_requested') {
     throw new Error('Agent 未完成审批检查，需人工检查后重试')
   }
 }
 
 /** 执行池对象。
+ * @param entry - 模型池条目
  * @param item - 处理对象
  * @param signal - 取消信号
  */
-async function runItem(item: ClaimedItem, signal: AbortSignal) {
+async function runItem(entry: ResolvedPoolEntry, item: ClaimedItem, signal: AbortSignal) {
   const identity = identityOf(item)
   // 每次领取都创建独立动作范围，只注入本对象所属小说、队列上下文与身份。
   const scope = getActionService().forContext(
@@ -334,7 +327,7 @@ async function runItem(item: ClaimedItem, signal: AbortSignal) {
         : { novelId: item.novelId, identity, goalId: item.goalId, taskId: item.taskId, approvalId: item.id }
   )
   const finishTool = completionTool(item.kind)
-  const model = await resolveLanguageModel(item.model)
+  const model = await resolveLanguageModel(modelGlobalId(entry.providerId, entry.modelId))
   const startedAt = Date.now()
   let result
   try {
@@ -347,10 +340,10 @@ async function runItem(item: ClaimedItem, signal: AbortSignal) {
       abortSignal: signal
     })
   } catch (error) {
-    await logCall(item, { inputTokens: 0, outputTokens: 0, latencyMs: Date.now() - startedAt, success: false })
+    await logCall(entry, item, { inputTokens: 0, outputTokens: 0, latencyMs: Date.now() - startedAt, success: false })
     throw error
   }
-  await logCall(item, {
+  await logCall(entry, item, {
     inputTokens: result.usage?.inputTokens ?? 0,
     outputTokens: result.usage?.outputTokens ?? 0,
     latencyMs: Date.now() - startedAt,
@@ -362,47 +355,72 @@ async function runItem(item: ClaimedItem, signal: AbortSignal) {
 /** 将失去执行锁的运行中对象转为待人工处理。 */
 async function recoverOrphanItems() {
   // 锁已释放但仍在运行的对象可能产生过副作用，转待人工检查后再重试。
-  const running = await pool.query<{ kind: ClaimedItem['kind'], id: string }>(
-    `select 'goal'::text as kind, id::text as id from goal where status = 'running'
-     union all
-     select 'task'::text as kind, id from task where status = 'running'
-     union all
-     select 'approval'::text as kind, id from approval where status = 'running'`
-  )
-  if (!running.rows.length) return
+  const running = await db.select({
+    kind: sql<ClaimedItem['kind']>`'goal'::text`,
+    id: sql<string>`${goal.id}::text`
+  })
+    .from(goal)
+    .where(eq(goal.status, 'running'))
+    .unionAll(
+      db.select({
+        kind: sql<ClaimedItem['kind']>`'task'::text`,
+        id: task.id
+      })
+        .from(task)
+        .where(eq(task.status, 'running'))
+    )
+    .unionAll(
+      db.select({
+        kind: sql<ClaimedItem['kind']>`'approval'::text`,
+        id: approval.id
+      })
+        .from(approval)
+        .where(eq(approval.status, 'running'))
+    )
+  if (!running.length) return
   const connection = new Client({ connectionString: process.env.DATABASE_URL })
   await connection.connect()
+  const connectionDb = drizzle(connection, { schema })
   try {
-    for (const item of running.rows) {
+    for (const item of running) {
       const lockKey = objectLockKey(item.kind, item.id)
-      const lock = await connection.query<{ locked: boolean }>(
-        'select pg_try_advisory_lock(hashtextextended($1, 0)) as locked',
-        [lockKey]
+      const lock = await connectionDb.execute<{ locked: boolean }>(
+        sql`select pg_try_advisory_lock(hashtextextended(${lockKey}, 0)) as locked`
       )
       if (!lock.rows[0]?.locked) continue
       try {
         if (item.kind === 'goal') {
-          await connection.query(
-            `update goal set status = 'blocked', summary = '运行中断，请检查已产生的变更后重试',
-             updated_at = now() where id = $1::int and status = 'running'`, [item.id]
-          )
+          await connectionDb.update(goal)
+            .set({
+              status: 'blocked',
+              summary: '运行中断，请检查已产生的变更后重试',
+              updatedAt: sql`now()`
+            })
+            .where(and(eq(goal.id, Number(item.id)), eq(goal.status, 'running')))
         } else if (item.kind === 'task') {
-          await connection.query(
-            `update task set status = 'blocked', summary = '运行中断，请检查已产生的变更后重试',
-             updated_at = now() where id = $1 and status = 'running'`, [item.id]
-          )
-          await connection.query(
-            `update approval set status = 'blocked', updated_at = now()
-             where task_id = $1 and status in ('queued', 'running')`, [item.id]
-          )
+          await connectionDb.update(task)
+            .set({
+              status: 'blocked',
+              summary: '运行中断，请检查已产生的变更后重试',
+              updatedAt: sql`now()`
+            })
+            .where(and(eq(task.id, item.id), eq(task.status, 'running')))
+          await connectionDb.update(approval)
+            .set({ status: 'blocked', updatedAt: sql`now()` })
+            .where(and(eq(approval.taskId, item.id), inArray(approval.status, ['queued', 'running'])))
         } else {
-          await connection.query(
-            `update approval set status = 'blocked', review = '运行中断，请检查已产生的变更后重试',
-             updated_at = now() where id = $1 and status = 'running'`, [item.id]
-          )
+          await connectionDb.update(approval)
+            .set({
+              status: 'blocked',
+              review: '运行中断，请检查已产生的变更后重试',
+              updatedAt: sql`now()`
+            })
+            .where(and(eq(approval.id, item.id), eq(approval.status, 'running')))
         }
       } finally {
-        await connection.query('select pg_advisory_unlock(hashtextextended($1, 0))', [lockKey])
+        await connectionDb.execute(
+          sql`select pg_advisory_unlock(hashtextextended(${lockKey}, 0))`
+        )
       }
     }
   } finally {
@@ -427,30 +445,40 @@ export function startModelPool() {
         await recoverOrphanItems()
         lastRecovery = Date.now()
       }
-      const queued = await pool.query<{ identity: AgentIdentity }>(
-        `select distinct identity from (
-          select 'planner'::text as identity from goal
-          where status = 'queued' and provider_id is null
-          union all
-          select 'worker'::text as identity from task
-          where status = 'queued' and provider_id is null
-          union all
-          select 'checker'::text as identity
-          from approval a join task t on t.id = a.task_id and t.novel_id = a.novel_id
-          where a.status = 'queued' and a.provider_id is null and t.status = 'done'
-        ) queued`
-      )
-      const queuedIdentities = queued.rows.map(row => row.identity)
-      if (!queuedIdentities.length) return
-      const entries = await pool.query<PoolEntry>(
-        `select id, role, provider_model as "providerModel", scale
-         from model_pool where role = any($1::text[])`,
-        [queuedIdentities]
-      )
+      const queued = await db.select({ role: sql<AgentIdentity>`'planner'::text` })
+        .from(goal)
+        .where(eq(goal.status, 'queued'))
+        .union(
+          db.select({ role: sql<AgentIdentity>`'worker'::text` })
+            .from(task)
+            .where(eq(task.status, 'queued'))
+        )
+        .union(
+          db.select({ role: sql<AgentIdentity>`'checker'::text` })
+            .from(approval)
+            .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
+            .where(and(eq(approval.status, 'queued'), eq(task.status, 'done')))
+        )
+      const pendingRoles = queued.map(row => row.role)
+      if (!pendingRoles.length) return
+      const entries = await db.select({
+        id: modelPool.id,
+        role: modelPool.role,
+        providerModel: modelPool.providerModel,
+        scale: modelPool.scale
+      })
+        .from(modelPool)
+        .where(inArray(modelPool.role, pendingRoles))
       const resolvedEntries: ResolvedPoolEntry[] = []
-      for (const entry of entries.rows) {
+      for (const entry of entries) {
         try {
-          resolvedEntries.push({ ...entry, ...resolveModelRef(entry.providerModel) })
+          resolvedEntries.push({
+            id: entry.id,
+            role: entry.role as AgentIdentity,
+            providerModel: entry.providerModel,
+            scale: entry.scale,
+            ...resolveModelRef(entry.providerModel)
+          })
         } catch (error) {
           console.error('[model-pool]', error)
         }
@@ -467,32 +495,24 @@ export function startModelPool() {
             const onDisconnect = () => controller.abort()
             claim.connection.on('error', onDisconnect)
             try {
-              await runItem(claim.item, controller.signal)
+              await runItem(claim.entry, claim.item, controller.signal)
             } catch (error) {
               const message = (error instanceof Error ? error.message : 'Agent 执行失败').slice(0, 10000)
               if (claim.item.kind === 'goal') {
-                await pool.query(
-                  `update goal set status = 'blocked', summary = $2, updated_at = now()
-                   where id = $1 and status = 'running'`,
-                  [claim.item.id, message]
-                )
+                await db.update(goal)
+                  .set({ status: 'blocked', summary: message, updatedAt: sql`now()` })
+                  .where(and(eq(goal.id, claim.item.id), eq(goal.status, 'running')))
               } else if (claim.item.kind === 'task') {
-                await pool.query(
-                  `update task set status = 'blocked', summary = $2, updated_at = now()
-                   where id = $1 and status = 'running'`,
-                  [claim.item.id, message]
-                )
-                await pool.query(
-                  `update approval set status = 'blocked', updated_at = now()
-                   where task_id = $1 and status in ('queued', 'running')`,
-                  [claim.item.id]
-                )
+                await db.update(task)
+                  .set({ status: 'blocked', summary: message, updatedAt: sql`now()` })
+                  .where(and(eq(task.id, claim.item.id), eq(task.status, 'running')))
+                await db.update(approval)
+                  .set({ status: 'blocked', updatedAt: sql`now()` })
+                  .where(and(eq(approval.taskId, claim.item.id), inArray(approval.status, ['queued', 'running'])))
               } else {
-                await pool.query(
-                  `update approval set status = 'blocked', review = $2, updated_at = now()
-                   where id = $1 and status = 'running'`,
-                  [claim.item.id, message]
-                )
+                await db.update(approval)
+                  .set({ status: 'blocked', review: message, updatedAt: sql`now()` })
+                  .where(and(eq(approval.id, claim.item.id), eq(approval.status, 'running')))
               }
             } finally {
               // 关闭连接释放跨进程锁，槽位可领取下一项。
