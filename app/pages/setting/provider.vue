@@ -1,13 +1,6 @@
 <!-- 管理模型供应方与模型目录。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { ModelInfo, Provider } from '~/types/studio'
-import {
-  useModelsQuery,
-  useProvidersQuery
-} from '~/composables/useStudioQueries'
-import { queryKeys } from '~/utils/queryKeys'
-import { PROVIDER_PROTOCOL_META, PROVIDER_STATUS_META } from '~/utils/studio'
+import type { ModelInfoVo, ProviderVo } from '~/types/vo'
 
 useHead({ title: '工作台设置 · Provider' })
 
@@ -24,11 +17,11 @@ const { data: providers } = providersQuery
 const { data: models } = modelsQuery
 
 const providerFormOpen = ref(false)
-const editingProvider = ref<Provider | null>(null)
+const editingProvider = ref<ProviderVo | null>(null)
 const testingProviderId = ref<string | null>(null)
 const syncingProviderId = ref<string | null>(null)
 const removeProviderOpen = ref(false)
-const removingProvider = ref<Provider | null>(null)
+const removingProvider = ref<ProviderVo | null>(null)
 const removingProviderBusy = ref(false)
 const modelTestOpen = ref(false)
 const modelTestProviderId = ref<string | null>(null)
@@ -44,7 +37,7 @@ const modelTestModels = computed(() => models.value.filter(model => (
 /** 打开模型测试弹窗。
  * @param model - 模型
  */
-function openModelTest(model: ModelInfo) {
+function openModelTest(model: ModelInfoVo) {
   if (model.caps.includes('Embedding')) {
     return
   }
@@ -62,7 +55,7 @@ function openCreateProvider() {
 /** 打开编辑供应方。
  * @param provider - 供应方
  */
-function openEditProvider(provider: Provider) {
+function openEditProvider(provider: ProviderVo) {
   editingProvider.value = provider
   providerFormOpen.value = true
 }
@@ -70,30 +63,18 @@ function openEditProvider(provider: Provider) {
 /** 打开移除供应方确认。
  * @param provider - 供应方
  */
-function openRemoveProvider(provider: Provider) {
+function openRemoveProvider(provider: ProviderVo) {
   removingProvider.value = provider
   removeProviderOpen.value = true
-}
-
-/** 供应方检查结果的数据结构。 */
-interface ProviderCheckResult {
-  /** 是否成功。 */
-  ok: boolean
-  /** 消息。 */
-  message?: string
-  /** 耗时（毫秒）。 */
-  latencyMs?: number
-  /** 模型数量。 */
-  modelCount?: number
 }
 
 /** 测试供应方连接。
  * @param provider - 供应方
  */
-async function testProvider(provider: Provider) {
+async function testProvider(provider: ProviderVo) {
   testingProviderId.value = provider.id
   try {
-    const result = await $fetch<ProviderCheckResult>(`/api/providers/${provider.id}/test`, {
+    const result = await $fetch<ProviderCheckResultDto>(`/api/providers/${provider.id}/test`, {
       method: 'POST'
     })
     if (result.ok) {
@@ -128,10 +109,10 @@ async function testProvider(provider: Provider) {
 /** 同步供应方模型目录。
  * @param provider - 供应方
  */
-async function syncProvider(provider: Provider) {
+async function syncProvider(provider: ProviderVo) {
   syncingProviderId.value = provider.id
   try {
-    const result = await $fetch<ProviderCheckResult>(`/api/providers/${provider.id}/sync`, {
+    const result = await $fetch<ProviderCheckResultDto>(`/api/providers/${provider.id}/sync`, {
       method: 'POST'
     })
     if (result.ok) {
@@ -271,7 +252,7 @@ async function removeProvider() {
                 </UBadge>
               </td>
               <td class="whitespace-nowrap text-xs text-muted">
-                {{ provider.lastSync }}
+                {{ provider.lastSyncLabel }}
               </td>
               <td>
                 <div class="row-actions">

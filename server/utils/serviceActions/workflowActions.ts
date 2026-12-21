@@ -2,11 +2,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { pool } from '../../database/client.ts'
-import { actionService } from '../actionService.ts'
-import { scheduleSourceEmbeddingRefresh } from '../embeddingService.ts'
-import { completeApprovalReview } from '../repository/approvalRepository.ts'
-import { saveTaskChapterDraft } from '../repository/worksRepository.ts'
-import { completeTask } from '../repository/taskRepository.ts'
 
 /** 注册workflow Actions。 */
 export function registerWorkflowActions() {
@@ -225,7 +220,7 @@ export function registerWorkflowActions() {
     async execute(input, context) {
       if (!context.approvalId) throw new Error('当前没有审批')
       return completeApprovalReview({
-        projectId: context.novelId,
+        novelId: context.novelId,
         approvalId: context.approvalId,
         passed: input.passed,
         summary: input.summary

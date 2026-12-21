@@ -1,19 +1,6 @@
 <!-- 展示工单、审批和模型调用记录。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { ApprovalDecision, Goal } from '~/types/studio'
-import {
-  useCallLogsQuery,
-  useNovelApprovalsQuery,
-  useNovelChaptersQuery,
-  useNovelGoalsQuery,
-  useNovelTasksQuery,
-  useNovelQuery,
-  useWorkspaceSettingsQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { IDENTITY_LABELS, TASK_STATUS_META } from '~/utils/studio'
+import type { GoalVo } from '~/types/vo'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,12 +8,12 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
-const goalsQuery = useNovelGoalsQuery(projectId)
-const tasksQuery = useNovelTasksQuery(projectId)
-const chaptersQuery = useNovelChaptersQuery(projectId)
-const approvalsQuery = useNovelApprovalsQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
+const goalsQuery = useNovelGoalsQuery(novelId)
+const tasksQuery = useNovelTasksQuery(novelId)
+const chaptersQuery = useNovelChaptersQuery(novelId)
+const approvalsQuery = useNovelApprovalsQuery(novelId)
 const callLogsQuery = useCallLogsQuery()
 const settingsQuery = useWorkspaceSettingsQuery()
 await Promise.all([
@@ -44,7 +31,7 @@ const { data: chapters } = chaptersQuery
 const { data: approvals } = approvalsQuery
 const { data: callLogs } = callLogsQuery
 const { data: settings } = settingsQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 const goals = computed(() => goalsData.value.goals)
 const refreshSeconds = computed(() => {
   const value = settings.value.taskRefreshSeconds
@@ -127,7 +114,7 @@ const tabs = computed<{ label: string, value: PageTab, icon: string, slot: PageT
   { label: '调用记录', value: 'calls', icon: 'i-lucide-activity', slot: 'calls' }
 ])
 
-const logs = computed(() => callLogs.value.filter(log => log.projectId === projectId.value))
+const logs = computed(() => callLogs.value.filter(log => log.novelId === novelId.value))
 const stats = computed(() => [
   {
     label: '工单',
@@ -187,7 +174,7 @@ const { mutateAsync: decideMutation } = useMutation({
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.approvals(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.approvals(novelId.value) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }
@@ -211,15 +198,15 @@ async function decide(id: string, decision: ApprovalDecision) {
 }
 
 const goalFormOpen = ref(false)
-const editingGoal = ref<Goal | null>(null)
+const editingGoal = ref<GoalVo | null>(null)
 
 const deleteGoalOpen = ref(false)
-const deletingGoal = ref<Goal | null>(null)
+const deletingGoal = ref<GoalVo | null>(null)
 
 /** 打开工单 Form。
  * @param goal - 工单
  */
-function openGoalForm(goal: Goal | null = null) {
+function openGoalForm(goal: GoalVo | null = null) {
   editingGoal.value = goal
   goalFormOpen.value = true
 }
@@ -227,16 +214,16 @@ function openGoalForm(goal: Goal | null = null) {
 /** 处理ask Delete 工单。
  * @param goal - 工单
  */
-function askDeleteGoal(goal: Goal) {
+function askDeleteGoal(goal: GoalVo) {
   deletingGoal.value = goal
   deleteGoalOpen.value = true
 }
 
 const { mutateAsync: deleteGoalMutation, isLoading: deleteGoalLoading } = useMutation({
-  mutation: (goal: Goal) => $fetch(`/api/novels/${projectId.value}/goals/${goal.id}`, {
+  mutation: (goal: GoalVo) => $fetch(`/api/novels/${novelId.value}/goals/${goal.id}`, {
     method: 'DELETE'
   }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(novelId.value) })
 })
 
 /** 移除工单。 */
@@ -463,19 +450,19 @@ async function removeGoal() {
                         :key="log.id"
                       >
                         <td class="log-table__time">
-                          {{ log.time }}
+                          {{ log.timeLabel }}
                         </td>
                         <td class="log-table__task">
-                          {{ log.task }}
+                          {{ log.taskTitle }}
                         </td>
                         <td class="log-table__meta">
                           {{ IDENTITY_LABELS[log.identity] }} · {{ log.model }}
                         </td>
                         <td class="log-table__mono">
-                          {{ log.tokens }}
+                          {{ log.tokensLabel }}
                         </td>
                         <td class="log-table__meta">
-                          {{ log.latency }}
+                          {{ log.latencyLabel }}
                         </td>
                         <td>
                           <UBadge
@@ -506,7 +493,7 @@ async function removeGoal() {
 
       <GoalFormSlideover
         v-model:open="goalFormOpen"
-        :project-id="projectId"
+        :novel-id="novelId"
         :goal="editingGoal"
         :chapters="chapters"
       />

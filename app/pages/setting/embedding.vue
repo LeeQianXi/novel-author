@@ -1,13 +1,6 @@
 <!-- 配置整个工作台共用的 Embedding 向量化模型。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { WorkspaceSettings } from '~/types/studio'
-import { EMBEDDING_DIMENSIONS } from '~/types/enums'
-import {
-  useModelsQuery,
-  useWorkspaceSettingsQuery
-} from '~/composables/useStudioQueries'
-import { queryKeys } from '~/utils/queryKeys'
+import { EMBEDDING_DIMENSIONS } from '#shared/constants'
 
 useHead({ title: '工作台设置 · 向量化' })
 
@@ -56,7 +49,7 @@ const pendingModelMeta = computed(() => (
 ))
 
 const { mutateAsync: saveEmbeddingMutation, isLoading: saving } = useMutation({
-  mutation: (embeddingProviderModel: string | null) => $fetch<WorkspaceSettings>('/api/settings', {
+  mutation: (embeddingProviderModel: string | null) => $fetch<WorkspaceSettingsDto>('/api/settings', {
     method: 'PATCH',
     body: { embeddingProviderModel }
   }),

@@ -1,22 +1,14 @@
 <!-- 展示指定类型的设定节点。 -->
 <script setup lang="ts">
-import {
-  useNovelLevelsQuery,
-  useNovelNodesQuery,
-  useNovelNodeTypesQuery,
-  useNovelQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-
 const route = useRoute()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
+const novelId = computed(() => String(route.params.id))
 const typeSlug = computed(() => String(route.params.type))
-const novelQuery = useNovelQuery(projectId)
-const nodeTypesQuery = useNovelNodeTypesQuery(projectId)
-const nodesQuery = useNovelNodesQuery(projectId)
-const levelsQuery = useNovelLevelsQuery(projectId)
+const novelQuery = useNovelQuery(novelId)
+const nodeTypesQuery = useNovelNodeTypesQuery(novelId)
+const nodesQuery = useNovelNodesQuery(novelId)
+const levelsQuery = useNovelLevelsQuery(novelId)
 await Promise.all([
   novelQuery.refresh(),
   nodeTypesQuery.refresh(),
@@ -26,7 +18,7 @@ await Promise.all([
 const { data: nodeTypes } = nodeTypesQuery
 const { data: nodes } = nodesQuery
 const { data: levels } = levelsQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 const nodeType = computed(() => nodeTypes.value.find(type => type.type === typeSlug.value))
 
 useHead({
@@ -66,7 +58,7 @@ useHead({
           {{ nodeType.description }}
         </p>
         <NodeCollection
-          :project-id="projectId"
+          :novel-id="novelId"
           :type-id="nodeType.id"
           :nodes="nodes"
           :node-types="nodeTypes"
@@ -83,7 +75,7 @@ useHead({
     title="找不到这个节点类型"
     variant="naked"
     size="xl"
-    :actions="[{ label: '返回节点', icon: 'i-lucide-arrow-left', to: `/novels/${projectId}/nodes` }]"
+    :actions="[{ label: '返回节点', icon: 'i-lucide-arrow-left', to: `/novels/${novelId}/nodes` }]"
   />
 </template>
 

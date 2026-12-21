@@ -1,25 +1,17 @@
 <!-- 管理设定层级。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { Level } from '~/types/studio'
-import {
-  useNovelLevelsQuery,
-  useNovelNodesQuery,
-  useNovelQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
+import type { LevelVo } from '~/types/vo'
 
 const route = useRoute()
 const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
-const levelsQuery = useNovelLevelsQuery(projectId)
-const nodesQuery = useNovelNodesQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
+const levelsQuery = useNovelLevelsQuery(novelId)
+const nodesQuery = useNovelNodesQuery(novelId)
 await Promise.all([
   novelQuery.refresh(),
   levelsQuery.refresh(),
@@ -27,13 +19,13 @@ await Promise.all([
 ])
 const { data: levels } = levelsQuery
 const { data: nodes } = nodesQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 
 const formOpen = ref(false)
-const editingLevel = ref<Level | null>(null)
+const editingLevel = ref<LevelVo | null>(null)
 
 const migrateOpen = ref(false)
-const migratingLevel = ref<Level | null>(null)
+const migratingLevel = ref<LevelVo | null>(null)
 const migrateForm = reactive({
   targetLevelId: ''
 })
@@ -42,7 +34,7 @@ const migrateSchema = z.object({
 })
 
 const removeOpen = ref(false)
-const removingLevel = ref<Level | null>(null)
+const removingLevel = ref<LevelVo | null>(null)
 const removeForm = reactive({
   confirm: ''
 })
@@ -55,23 +47,23 @@ const removeSchema = z.object({
 })
 
 const { mutateAsync: migrateLevelMutation, isLoading: migrating } = useMutation({
-  mutation: (input: { levelId: string, targetLevelId: string }) => $fetch<{ migrated: number }>(
+  mutation: (input: { levelId: string, targetLevelId: string }) => $fetch<MigratedResultDto>(
     `/api/levels/${input.levelId}/migrate`,
     {
       method: 'POST',
       body: { targetLevelId: input.targetLevelId }
     }
   ),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodes(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodes(novelId.value) })
 })
 
 const { mutateAsync: removeLevelMutation, isLoading: removing } = useMutation({
-  mutation: (id: string) => $fetch<{ removedNodes: number }>(`/api/levels/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch<DeleteLevelResultDto>(`/api/levels/${id}`, { method: 'DELETE' }),
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.levels(projectId.value) }),
-      queryCache.invalidateQueries({ key: queryKeys.nodes(projectId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.levels(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.nodes(novelId.value) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }
@@ -112,7 +104,7 @@ function openCreate() {
 /** 打开edit。
  * @param level - 层级
  */
-function openEdit(level: Level) {
+function openEdit(level: LevelVo) {
   editingLevel.value = level
   formOpen.value = true
 }
@@ -120,7 +112,7 @@ function openEdit(level: Level) {
 /** 打开migrate。
  * @param level - 层级
  */
-function openMigrate(level: Level) {
+function openMigrate(level: LevelVo) {
   migratingLevel.value = level
   migrateForm.targetLevelId = ''
   migrateOpen.value = true
@@ -129,7 +121,7 @@ function openMigrate(level: Level) {
 /** 打开remove。
  * @param level - 层级
  */
-function openRemove(level: Level) {
+function openRemove(level: LevelVo) {
   removingLevel.value = level
   removeForm.confirm = ''
   removeOpen.value = true
@@ -306,7 +298,7 @@ useHead({
 
       <LevelFormSlideover
         v-model:open="formOpen"
-        :project-id="projectId"
+        :novel-id="novelId"
         :levels="levels"
         :level="editingLevel"
       />

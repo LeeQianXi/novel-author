@@ -1,5 +1,4 @@
 /** 读写向量索引及相似度检索数据。 */
-import type { EmbeddingSourceType } from '~/types/studio.ts'
 import { pool } from '../../database/client.ts'
 
 /** Stored 向量 Record的数据结构。 */
@@ -130,10 +129,10 @@ interface SearchRow {
 }
 
 /** 获取stored 向量列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
 export async function getStoredEmbeddings(
-  projectId: string
+  novelId: string
 ): Promise<StoredEmbeddingRecord[]> {
   const result = await pool.query<StoredRow>(
     `select 'chapter' as "sourceType", ce.chapter_id as "sourceId",
@@ -152,7 +151,7 @@ export async function getStoredEmbeddings(
      join novel n on n.id = ne.novel_id
      where n.external_id = $1
      order by "sourceType", "sourceId", "chunkIndex"`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(row => ({
     sourceType: row.sourceType,
@@ -167,9 +166,9 @@ export async function getStoredEmbeddings(
 }
 
 /** 判断是否存在stored 向量列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function hasStoredEmbeddings(projectId: string) {
+export async function hasStoredEmbeddings(novelId: string) {
   const result = await pool.query<{ exists: boolean }>(
     `select (
        exists(
@@ -183,16 +182,16 @@ export async function hasStoredEmbeddings(projectId: string) {
          where n.external_id = $1
        )
      ) as "exists"`,
-    [projectId]
+    [novelId]
   )
   return result.rows[0]?.exists ?? false
 }
 
 /** 获取向量 索引 Stats。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
 export async function getEmbeddingIndexStats(
-  projectId: string
+  novelId: string
 ): Promise<EmbeddingIndexStats> {
   const result = await pool.query<{
     /** 章节列表。 */
@@ -233,7 +232,7 @@ export async function getEmbeddingIndexStats(
         from node_embedding ne
         join novel n on n.id = ne.novel_id
         where n.external_id = $1) as "nodeLastIndexedAt"`,
-    [projectId]
+    [novelId]
   )
   const row = result.rows[0]
   const candidates = [row?.chapterLastIndexedAt, row?.nodeLastIndexedAt]
@@ -265,12 +264,12 @@ export async function clearAllEmbeddings() {
 }
 
 /** 检索stored 向量列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param queryVector - 查询 Vector
  * @param options - 选项
  */
 export async function searchStoredEmbeddings(
-  projectId: string,
+  novelId: string,
   queryVector: number[],
   options: {
     /** 数量上限。 */
@@ -281,10 +280,10 @@ export async function searchStoredEmbeddings(
 ): Promise<StoredEmbeddingSearchResult[]> {
   const novel = await pool.query<{ id: number }>(
     'select id from novel where external_id = $1',
-    [projectId]
+    [novelId]
   )
-  const novelId = novel.rows[0]?.id
-  if (novelId === undefined) {
+  const novelDbId = novel.rows[0]?.id
+  if (novelDbId === undefined) {
     return []
   }
 
@@ -298,7 +297,7 @@ export async function searchStoredEmbeddings(
   const results: StoredEmbeddingSearchResult[] = []
 
   if (chapterIds === undefined || chapterIds.length) {
-    const params: unknown[] = [novelId, vector, candidateLimit]
+    const params: unknown[] = [novelDbId, vector, candidateLimit]
     let chapterFilter = ''
     if (chapterIds !== undefined) {
       params.push(chapterIds)
@@ -332,7 +331,7 @@ export async function searchStoredEmbeddings(
      where ne.novel_id = $1
      order by ne.embedding <=> $2::vector
      limit $3`,
-    [novelId, vector, candidateLimit]
+    [novelDbId, vector, candidateLimit]
   )
   results.push(...nodes.rows.map(row => ({
     sourceType: row.sourceType,
@@ -347,16 +346,16 @@ export async function searchStoredEmbeddings(
 }
 
 /** 替换stored 向量列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param records - records
  * @param options - 选项
  */
 export async function replaceStoredEmbeddings(
-  projectId: string,
+  novelId: string,
   records: EmbeddingWriteRecord[],
   options: {
     /** replace项目。 */
-    replaceProject: boolean
+    replaceAll: boolean
     /** 来源引用列表。 */
     sourceRefs: Array<{ sourceType: EmbeddingSourceType, sourceId: string }>
   }
@@ -366,17 +365,17 @@ export async function replaceStoredEmbeddings(
     await client.query('begin')
     const found = await client.query<{ id: number }>(
       'select id from novel where external_id = $1 for update',
-      [projectId]
+      [novelId]
     )
-    const novelId = found.rows[0]?.id
-    if (novelId === undefined) {
+    const novelDbId = found.rows[0]?.id
+    if (novelDbId === undefined) {
       await client.query('rollback')
       return 0
     }
 
-    if (options.replaceProject) {
-      await client.query('delete from chapter_embedding where novel_id = $1', [novelId])
-      await client.query('delete from node_embedding where novel_id = $1', [novelId])
+    if (options.replaceAll) {
+      await client.query('delete from chapter_embedding where novel_id = $1', [novelDbId])
+      await client.query('delete from node_embedding where novel_id = $1', [novelDbId])
     } else {
       const chapterIds = options.sourceRefs
         .filter(ref => ref.sourceType === 'chapter')
@@ -389,13 +388,13 @@ export async function replaceStoredEmbeddings(
       if (chapterIds.length) {
         await client.query(
           'delete from chapter_embedding where novel_id = $1 and chapter_id = any($2::int[])',
-          [novelId, chapterIds]
+          [novelDbId, chapterIds]
         )
       }
       if (nodeIds.length) {
         await client.query(
           'delete from node_embedding where novel_id = $1 and node_id = any($2::int[])',
-          [novelId, nodeIds]
+          [novelDbId, nodeIds]
         )
       }
     }
@@ -418,7 +417,7 @@ export async function replaceStoredEmbeddings(
            $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]
          ) as u(chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
         [
-          novelId,
+          novelDbId,
           batch.map(record => record.sourceId),
           batch.map(record => record.chunkIndex),
           batch.map(record => record.title),
@@ -441,7 +440,7 @@ export async function replaceStoredEmbeddings(
            $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]
          ) as u(node_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
         [
-          novelId,
+          novelDbId,
           batch.map(record => record.sourceId),
           batch.map(record => record.chunkIndex),
           batch.map(record => record.title),

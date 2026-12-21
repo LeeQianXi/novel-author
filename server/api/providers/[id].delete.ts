@@ -1,7 +1,4 @@
 /** 删除模型供应方。 */
-import { removeProvider } from '../../utils/modelCatalog'
-import { readIdParam } from '../../utils/validation'
-
 export default defineEventHandler(async (event) => {
   const providerId = await readIdParam(event, 'Provider')
   const result = await removeProvider(providerId)

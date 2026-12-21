@@ -1,14 +1,13 @@
 <!-- 切换小说项目。 -->
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { Project } from '~/types/studio'
-import { PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
+import type { NovelVo } from '~/types/vo'
 
 const props = defineProps<{
-  /** 项目。 */
-  project: Project
-  /** 项目列表。 */
-  projects: Project[]
+  /** 作品。 */
+  project: NovelVo
+  /** 作品列表。 */
+  projects: NovelVo[]
   /** 侧栏折叠态。 */
   collapsed?: boolean
 }>()
@@ -50,7 +49,7 @@ const projectMenuItems = computed<DropdownMenuItem[]>(() => [
         class="min-w-0 flex-1"
       >
         <span class="block truncate text-sm font-medium text-highlighted">{{ project.title }}</span>
-        <span class="block truncate text-[11px] text-dimmed">{{ PROJECT_GENRE_LABELS[project.genre] }} · {{ PROJECT_STATUS_META[project.status].label }}</span>
+        <span class="block truncate text-[11px] text-dimmed">{{ project.genreLabel }} · {{ NOVEL_STATUS_META[project.status].label }}</span>
       </span>
       <template #trailing>
         <UIcon

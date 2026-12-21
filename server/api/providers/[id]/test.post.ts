@@ -1,8 +1,4 @@
 /** 提交模型供应方的连接测试。 */
-import { getProvider, getProviderCredential, setProviderConnectionStatus } from '../../../utils/modelCatalog'
-import { fetchProviderModels, providerNeedsApiKey } from '../../../utils/providerClient'
-import { readIdParam } from '../../../utils/validation'
-
 export default defineEventHandler(async (event) => {
   const providerId = await readIdParam(event, 'Provider')
   const provider = await getProvider(providerId)

@@ -1,7 +1,6 @@
 /** 提交模型的连接测试。 */
 import { generateText } from 'ai'
 import { z } from 'zod'
-import { resolveLanguageModel } from '../../utils/languageModel'
 
 const testSchema = z.object({
   model: z.string().trim().min(1, '模型不能为空')

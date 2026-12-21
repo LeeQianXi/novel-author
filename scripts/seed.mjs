@@ -88,7 +88,7 @@ async function main() {
        values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb)
        returning id`,
       [
-        novelIdByExternalId.get(nodeType.projectId),
+        novelIdByExternalId.get(nodeType.novelId),
         nodeType.type,
         nodeType.name,
         nodeType.description,
@@ -109,7 +109,7 @@ async function main() {
        values ($1, $2, $3, $4)
        returning id`,
       [
-        novelIdByExternalId.get(level.projectId),
+        novelIdByExternalId.get(level.novelId),
         level.name,
         level.description,
         level.level
@@ -124,7 +124,7 @@ async function main() {
          (novel_id, node_type_id, level_id, name, description, data, meta)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
       [
-        novelIdByExternalId.get(node.projectId),
+        novelIdByExternalId.get(node.novelId),
         nodeTypeIdByLegacyId.get(node.nodeTypeId),
         levelIdByLegacyId.get(node.levelId),
         node.name,
@@ -136,7 +136,7 @@ async function main() {
   }
 
   for (const chapter of seed.chapters) {
-    const novelId = novelIdByExternalId.get(chapter.projectId)
+    const novelId = novelIdByExternalId.get(chapter.novelId)
     const inserted = await client.query(
       `insert into chapter
          (novel_id, title, summary, content, status, word_count)
@@ -152,7 +152,7 @@ async function main() {
       ]
     )
     const chapterId = inserted.rows[0].id
-    const volumeId = volumeIdByLegacyId.get(`${chapter.projectId}:${chapter.volume}`)
+    const volumeId = volumeIdByLegacyId.get(`${chapter.novelId}:${chapter.volume}`)
     if (!volumeId) {
       throw new Error(`找不到章节 ${chapter.id} 所属的卷 ${chapter.volume}`)
     }
@@ -169,7 +169,7 @@ async function main() {
          (novel_id, name, description, instruction, severity, enabled)
        values ($1, $2, $3, $4, $5, $6)`,
       [
-        novelIdByExternalId.get(rule.projectId),
+        novelIdByExternalId.get(rule.novelId),
         rule.name,
         rule.description,
         rule.instruction,

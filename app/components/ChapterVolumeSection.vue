@@ -1,14 +1,12 @@
 <!-- 展示和管理卷内章节。 -->
 <script setup lang="ts">
-import type { OrderPosition, ChapterPage, ChapterSummary, Volume } from '~/types/studio'
-import { VOLUME_STATUS_META } from '~/utils/studio'
-import { queryKeys } from '~/utils/queryKeys'
+import type { ChapterPageVo, ChapterSummaryVo, VolumeVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 分卷。 */
-  volume: Volume
+  volume: VolumeVo
   /** 显示名称。 */
   label: string
   /** 总数。 */
@@ -21,9 +19,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   /** 移动操作。 */
-  move: [chapter: ChapterSummary]
+  move: [chapter: ChapterSummaryVo]
   /** 移除操作。 */
-  remove: [chapter: ChapterSummary]
+  remove: [chapter: ChapterSummaryVo]
   /** layoutChange。 */
   layoutChange: []
 }>()
@@ -52,9 +50,9 @@ const draggingChapterId = ref<string | null>(null)
 const dragOverChapterId = ref<string | null>(null)
 
 const pagesQuery = useInfiniteQuery(() => ({
-  key: queryKeys.chapterPages(props.projectId, props.volume.id),
-  query: ({ pageParam }: { pageParam: number }) => $fetch<ChapterPage>(
-    `/api/novels/${props.projectId}/chapters/page`,
+  key: queryKeys.chapterPages(props.novelId, props.volume.id),
+  query: async ({ pageParam }: { pageParam: number }) => toChapterPageVo(await $fetch<ChapterPageDto>(
+    `/api/novels/${props.novelId}/chapters/page`,
     {
       query: {
         volumeId: props.volume.id,
@@ -62,9 +60,9 @@ const pagesQuery = useInfiniteQuery(() => ({
         pageSize: PAGE_SIZE
       }
     }
-  ),
+  )),
   initialPageParam: 1,
-  getNextPageParam: (lastPage: ChapterPage) => {
+  getNextPageParam: (lastPage: ChapterPageVo) => {
     const loadedCount = lastPage.page * lastPage.pageSize
     return loadedCount < lastPage.total ? lastPage.page + 1 : undefined
   },
@@ -79,7 +77,7 @@ const loadError = computed(() => {
   }
   return error instanceof Error ? error.message : '加载章节失败'
 })
-const loadedItems = computed<ChapterSummary[]>(() => {
+const loadedItems = computed<ChapterSummaryVo[]>(() => {
   const seen = new Set<string>()
   return (pagesQuery.data.value?.pages ?? [])
     .flatMap(page => page.items)
@@ -189,7 +187,7 @@ function toggleExpanded() {
  * @param chapter - 章节
  * @param event - 事件
  */
-function startChapterDrag(chapter: ChapterSummary, event: Event) {
+function startChapterDrag(chapter: ChapterSummaryVo, event: Event) {
   if (props.readonly || reordering.value) {
     return
   }
@@ -205,7 +203,7 @@ function startChapterDrag(chapter: ChapterSummary, event: Event) {
 /** 处理drag Over 章节。
  * @param chapter - 章节
  */
-function dragOverChapter(chapter: ChapterSummary) {
+function dragOverChapter(chapter: ChapterSummaryVo) {
   if (props.readonly || !draggingChapterId.value || draggingChapterId.value === chapter.id) {
     return
   }
@@ -221,7 +219,7 @@ function endChapterDrag() {
 /** 处理drop On 章节。
  * @param target - target
  */
-async function dropOnChapter(target: ChapterSummary) {
+async function dropOnChapter(target: ChapterSummaryVo) {
   const sourceId = draggingChapterId.value
   endChapterDrag()
   if (props.readonly || !sourceId || sourceId === target.id || reordering.value) {
@@ -329,7 +327,7 @@ async function dropOnChapter(target: ChapterSummary) {
               </button>
 
               <NuxtLink
-                :to="`/novels/${projectId}/chapters/${row.original.id}`"
+                :to="`/novels/${novelId}/chapters/${row.original.id}`"
                 class="group min-w-0 flex-1"
               >
                 <div class="flex flex-wrap items-center gap-2">
@@ -342,8 +340,8 @@ async function dropOnChapter(target: ChapterSummary) {
                   {{ row.original.summary || '暂无摘要' }}
                 </p>
                 <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-dimmed">
-                  <span>{{ row.original.words }} 字</span>
-                  <span>最后编辑 {{ row.original.updatedAt }}</span>
+                  <span>{{ row.original.wordCount }} 字</span>
+                  <span>最后编辑 {{ row.original.updatedAtLabel }}</span>
                 </div>
               </NuxtLink>
             </div>

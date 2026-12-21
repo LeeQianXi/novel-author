@@ -1,14 +1,6 @@
 <!-- 按角色配置全局模型池的模型与副本数。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { AgentIdentity, ModelPoolEntry } from '~/types/studio'
-import { AGENT_IDENTITIES } from '~/types/enums'
-import {
-  useModelPoolQuery,
-  useModelsQuery
-} from '~/composables/useStudioQueries'
-import { queryKeys } from '~/utils/queryKeys'
-import { IDENTITY_LABELS } from '~/utils/studio'
+import type { ModelPoolEntryVo } from '~/types/vo'
 
 useHead({ title: '工作台设置 · 模型池' })
 
@@ -112,7 +104,7 @@ async function createPoolEntry() {
  * @param entry - 模型池条目
  * @param scale - 副本数
  */
-async function updatePoolScale(entry: ModelPoolEntry, scale: number) {
+async function updatePoolScale(entry: ModelPoolEntryVo, scale: number) {
   if (scale === entry.scale) {
     return
   }
@@ -137,7 +129,7 @@ async function updatePoolScale(entry: ModelPoolEntry, scale: number) {
 /** 移除模型池条目。
  * @param entry - 模型池条目
  */
-async function removePoolEntry(entry: ModelPoolEntry) {
+async function removePoolEntry(entry: ModelPoolEntryVo) {
   poolRemovingId.value = entry.id
   try {
     await $fetch(`/api/model-pool/${entry.id}`, { method: 'DELETE' })

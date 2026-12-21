@@ -1,26 +1,25 @@
 <!-- 展示作品侧栏导航。 -->
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { useNovelApprovalsQuery, useNovelNodeTypesQuery } from '~/composables/useStudioQueries'
 
 const props = withDefaults(defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 侧栏折叠态。 */
   collapsed?: boolean
 }>(), {
   collapsed: false
 })
 
-const nodeTypesQuery = useNovelNodeTypesQuery(() => props.projectId)
-const approvalsQuery = useNovelApprovalsQuery(() => props.projectId)
+const nodeTypesQuery = useNovelNodeTypesQuery(() => props.novelId)
+const approvalsQuery = useNovelApprovalsQuery(() => props.novelId)
 await Promise.all([nodeTypesQuery.refresh(), approvalsQuery.refresh()])
 const { data: nodeTypes } = nodeTypesQuery
 const { data: approvals } = approvalsQuery
 
 const pendingCount = computed(() => approvals.value.filter(approval => approval.status === 'pending').length)
 
-const basePath = computed(() => `/novels/${props.projectId}`)
+const basePath = computed(() => `/novels/${props.novelId}`)
 
 const items = computed<NavigationMenuItem[]>(() => {
   const base = basePath.value

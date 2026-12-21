@@ -1,6 +1,5 @@
 /** 将当前任务许可的动作转换为模型工具。 */
 import { tool } from 'ai'
-import type { ScopedActions } from './actionService'
 
 /** 构建action Tools。
  * @param scope - scope

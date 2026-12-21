@@ -1,9 +1,7 @@
 /** 定义数据库表、索引及约束。 */
 import { sql } from 'drizzle-orm'
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar, vector } from 'drizzle-orm/pg-core'
-import type { NodeField } from '../../app/types/studio'
-import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
-import type { NodeTypeField } from './validation'
+import { DEFAULT_NOVEL_GENRE, EMBEDDING_DIMENSIONS } from '#shared/constants'
 
 /** 小说。 */
 export const novel = pgTable('novel', {
@@ -28,16 +26,15 @@ export const novel = pgTable('novel', {
   check('novel_title_not_blank', sql`btrim(${table.title}) <> ''`),
   check('novel_cover_valid', sql`${table.cover} in ('amber', 'jade', 'indigo', 'rose')`),
   check('novel_status_valid', sql`${table.status} in ('draft', 'serializing', 'completed')`),
-  check('novel_genre_valid', sql`${table.genre} is null or ${table.genre} in ('eastern_mystery', 'eastern_fantasy', 'mystery', 'road_fantasy', 'urban', 'science_fiction', 'historical')`),
   check('novel_target_words_nonnegative', sql`${table.targetWords} >= 0`),
   check('novel_word_count_nonnegative', sql`${table.wordCount} >= 0`),
   check('novel_chapter_count_nonnegative', sql`${table.chapterCount} >= 0`)
 ])
 
 /** 小说的类型定义。 */
-export type Novel = typeof novel.$inferSelect
+export type NovelRow = typeof novel.$inferSelect
 /** New 小说的类型定义。 */
-export type NewNovel = typeof novel.$inferInsert
+export type NovelInsertRow = typeof novel.$inferInsert
 
 /** 供应方。 */
 export const provider = pgTable('provider', {
@@ -58,9 +55,9 @@ export const provider = pgTable('provider', {
 ])
 
 /** 供应方的类型定义。 */
-export type Provider = typeof provider.$inferSelect
+export type ProviderRow = typeof provider.$inferSelect
 /** New 供应方的类型定义。 */
-export type NewProvider = typeof provider.$inferInsert
+export type ProviderInsertRow = typeof provider.$inferInsert
 
 /** API Key 由应用层使用 AES-256-GCM 加密；主密钥来自环境变量 PROVIDER_ENCRYPTION_KEY。 */
 export const providerCredential = pgTable('provider_credential', {
@@ -75,9 +72,9 @@ export const providerCredential = pgTable('provider_credential', {
 ])
 
 /** 供应方 凭据的类型定义。 */
-export type ProviderCredential = typeof providerCredential.$inferSelect
+export type ProviderCredentialRow = typeof providerCredential.$inferSelect
 /** New 供应方 凭据的类型定义。 */
-export type NewProviderCredential = typeof providerCredential.$inferInsert
+export type ProviderCredentialInsertRow = typeof providerCredential.$inferInsert
 
 /** 供应方 模型。 */
 export const providerModel = pgTable('provider_model', {
@@ -97,30 +94,29 @@ export const providerModel = pgTable('provider_model', {
 ])
 
 /** 供应方 模型的类型定义。 */
-export type ProviderModel = typeof providerModel.$inferSelect
+export type ProviderModelRow = typeof providerModel.$inferSelect
 /** New 供应方 模型的类型定义。 */
-export type NewProviderModel = typeof providerModel.$inferInsert
+export type ProviderModelInsertRow = typeof providerModel.$inferInsert
 
 /** 工作台全局设置：单行记录，持久化新建作品默认值等全局配置。 */
 export const workspaceSetting = pgTable('workspace_setting', {
   id: varchar('id', { length: 32 }).primaryKey().default('default'),
-  defaultGenre: varchar('default_genre', { length: 50 }).notNull().default('eastern_mystery'),
+  defaultGenre: varchar('default_genre', { length: 50 }).notNull().default(DEFAULT_NOVEL_GENRE),
   defaultTargetWords: integer('default_target_words').notNull().default(200000),
   taskRefreshSeconds: integer('task_refresh_seconds').notNull().default(5),
   embeddingProviderModel: varchar('embedding_provider_model', { length: 300 }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
   check('workspace_setting_singleton', sql`${table.id} = 'default'`),
-  check('workspace_setting_default_genre_valid', sql`${table.defaultGenre} in ('eastern_mystery', 'eastern_fantasy', 'mystery', 'road_fantasy', 'urban', 'science_fiction', 'historical')`),
   check('workspace_setting_default_target_words_positive', sql`${table.defaultTargetWords} > 0`),
   check('workspace_setting_task_refresh_seconds_valid', sql`${table.taskRefreshSeconds} >= 1 and ${table.taskRefreshSeconds} <= 60`),
   check('workspace_setting_embedding_provider_model_not_blank', sql`${table.embeddingProviderModel} is null or btrim(${table.embeddingProviderModel}) <> ''`)
 ])
 
 /** 工作台全局设置的类型定义。 */
-export type WorkspaceSetting = typeof workspaceSetting.$inferSelect
+export type WorkspaceSettingRow = typeof workspaceSetting.$inferSelect
 /** New 工作台全局设置的类型定义。 */
-export type NewWorkspaceSetting = typeof workspaceSetting.$inferInsert
+export type WorkspaceSettingInsertRow = typeof workspaceSetting.$inferInsert
 
 /** 全局模型池：按角色为模型配置副本数；同一角色可混合多个模型。 */
 export const modelPool = pgTable('model_pool', {
@@ -139,9 +135,9 @@ export const modelPool = pgTable('model_pool', {
 ])
 
 /** 全局模型池条目的类型定义。 */
-export type ModelPool = typeof modelPool.$inferSelect
+export type ModelPoolRow = typeof modelPool.$inferSelect
 /** New 全局模型池条目的类型定义。 */
-export type NewModelPool = typeof modelPool.$inferInsert
+export type ModelPoolInsertRow = typeof modelPool.$inferInsert
 
 /** 分卷。 */
 export const volume = pgTable('volume', {
@@ -164,9 +160,9 @@ export const volume = pgTable('volume', {
 ])
 
 /** 分卷的类型定义。 */
-export type Volume = typeof volume.$inferSelect
+export type VolumeRow = typeof volume.$inferSelect
 /** New 分卷的类型定义。 */
-export type NewVolume = typeof volume.$inferInsert
+export type VolumeInsertRow = typeof volume.$inferInsert
 
 /** 章节。 */
 export const chapter = pgTable('chapter', {
@@ -189,9 +185,9 @@ export const chapter = pgTable('chapter', {
 ])
 
 /** 章节的类型定义。 */
-export type Chapter = typeof chapter.$inferSelect
+export type ChapterRow = typeof chapter.$inferSelect
 /** New 章节的类型定义。 */
-export type NewChapter = typeof chapter.$inferInsert
+export type ChapterInsertRow = typeof chapter.$inferInsert
 
 /** 章节 分卷。 */
 export const chapterVolume = pgTable('chapter_volume', {
@@ -219,9 +215,9 @@ export const chapterVolume = pgTable('chapter_volume', {
 ])
 
 /** 章节 分卷的类型定义。 */
-export type ChapterVolume = typeof chapterVolume.$inferSelect
+export type ChapterVolumeRow = typeof chapterVolume.$inferSelect
 /** New 章节 分卷的类型定义。 */
-export type NewChapterVolume = typeof chapterVolume.$inferInsert
+export type ChapterVolumeInsertRow = typeof chapterVolume.$inferInsert
 
 /** 层级。 */
 export const level = pgTable('level', {
@@ -239,9 +235,9 @@ export const level = pgTable('level', {
 ])
 
 /** 层级的类型定义。 */
-export type Level = typeof level.$inferSelect
+export type LevelRow = typeof level.$inferSelect
 /** New 层级的类型定义。 */
-export type NewLevel = typeof level.$inferInsert
+export type LevelInsertRow = typeof level.$inferInsert
 
 /** 节点类型。 */
 export const nodeType = pgTable('node_type', {
@@ -269,9 +265,9 @@ export const nodeType = pgTable('node_type', {
 ])
 
 /** 节点 类型的类型定义。 */
-export type NodeType = typeof nodeType.$inferSelect
+export type NodeTypeRow = typeof nodeType.$inferSelect
 /** New 节点 类型的类型定义。 */
-export type NewNodeType = typeof nodeType.$inferInsert
+export type NodeTypeInsertRow = typeof nodeType.$inferInsert
 
 /** 节点。 */
 export const node = pgTable('node', {
@@ -305,9 +301,9 @@ export const node = pgTable('node', {
 ])
 
 /** 节点的类型定义。 */
-export type Node = typeof node.$inferSelect
+export type NodeRow = typeof node.$inferSelect
 /** New 节点的类型定义。 */
-export type NewNode = typeof node.$inferInsert
+export type NodeInsertRow = typeof node.$inferInsert
 
 // 使用 PostgreSQL 的 vector 扩展（pgvector）；迁移 0003 已创建表与索引。
 /** 向量表是显式物化索引缓存；novel_id 是高频率过滤键，并用复合外键保证来源同小说。 */
@@ -336,9 +332,9 @@ export const chapterEmbedding = pgTable('chapter_embedding', {
 ])
 
 /** 章节 向量的类型定义。 */
-export type ChapterEmbedding = typeof chapterEmbedding.$inferSelect
+export type ChapterEmbeddingRow = typeof chapterEmbedding.$inferSelect
 /** New 章节 向量的类型定义。 */
-export type NewChapterEmbedding = typeof chapterEmbedding.$inferInsert
+export type ChapterEmbeddingInsertRow = typeof chapterEmbedding.$inferInsert
 
 /** 节点 向量。 */
 export const nodeEmbedding = pgTable('node_embedding', {
@@ -366,9 +362,9 @@ export const nodeEmbedding = pgTable('node_embedding', {
 ])
 
 /** 节点 向量的类型定义。 */
-export type NodeEmbedding = typeof nodeEmbedding.$inferSelect
+export type NodeEmbeddingRow = typeof nodeEmbedding.$inferSelect
 /** New 节点 向量的类型定义。 */
-export type NewNodeEmbedding = typeof nodeEmbedding.$inferInsert
+export type NodeEmbeddingInsertRow = typeof nodeEmbedding.$inferInsert
 
 /** 章节 节点 关系。 */
 export const chapterNodeRelation = pgTable('chapter_node_relation', {
@@ -394,9 +390,9 @@ export const chapterNodeRelation = pgTable('chapter_node_relation', {
 ])
 
 /** 章节 节点 关系的类型定义。 */
-export type ChapterNodeRelation = typeof chapterNodeRelation.$inferSelect
+export type ChapterNodeRelationRow = typeof chapterNodeRelation.$inferSelect
 /** New 章节 节点 关系的类型定义。 */
-export type NewChapterNodeRelation = typeof chapterNodeRelation.$inferInsert
+export type ChapterNodeRelationInsertRow = typeof chapterNodeRelation.$inferInsert
 
 /** 只保存手动选择的前文章节；紧邻上一章按阅读顺序派生，不写入该表。 */
 export const chapterPrevious = pgTable('chapter_previous', {
@@ -421,9 +417,9 @@ export const chapterPrevious = pgTable('chapter_previous', {
 ])
 
 /** 章节 前文的类型定义。 */
-export type ChapterPrevious = typeof chapterPrevious.$inferSelect
+export type ChapterPreviousRow = typeof chapterPrevious.$inferSelect
 /** New 章节 前文的类型定义。 */
-export type NewChapterPrevious = typeof chapterPrevious.$inferInsert
+export type ChapterPreviousInsertRow = typeof chapterPrevious.$inferInsert
 
 /** 校验 规则。 */
 export const validationRule = pgTable('validation_rule', {
@@ -445,9 +441,9 @@ export const validationRule = pgTable('validation_rule', {
 ])
 
 /** 校验 规则的类型定义。 */
-export type ValidationRule = typeof validationRule.$inferSelect
+export type ValidationRuleRow = typeof validationRule.$inferSelect
 /** New 校验 规则的类型定义。 */
-export type NewValidationRule = typeof validationRule.$inferInsert
+export type ValidationRuleInsertRow = typeof validationRule.$inferInsert
 
 /** 章节 规则 关系。 */
 export const chapterRuleRelation = pgTable('chapter_rule_relation', {
@@ -472,9 +468,9 @@ export const chapterRuleRelation = pgTable('chapter_rule_relation', {
 ])
 
 /** 章节 规则 关系的类型定义。 */
-export type ChapterRuleRelation = typeof chapterRuleRelation.$inferSelect
+export type ChapterRuleRelationRow = typeof chapterRuleRelation.$inferSelect
 /** New 章节 规则 关系的类型定义。 */
-export type NewChapterRuleRelation = typeof chapterRuleRelation.$inferInsert
+export type ChapterRuleRelationInsertRow = typeof chapterRuleRelation.$inferInsert
 
 /** 目标由用户写入；自身作为规划者队列，由全局模型池按状态领取。 */
 export const goal = pgTable('goal', {
@@ -510,9 +506,9 @@ export const goal = pgTable('goal', {
 ])
 
 /** 工单的类型定义。 */
-export type Goal = typeof goal.$inferSelect
+export type GoalRow = typeof goal.$inferSelect
 /** New 工单的类型定义。 */
-export type NewGoal = typeof goal.$inferInsert
+export type GoalInsertRow = typeof goal.$inferInsert
 
 /** 工作流、审批与调用日志表；运行时任务写入数据库。 */
 export const task = pgTable('task', {
@@ -553,9 +549,9 @@ export const task = pgTable('task', {
 ])
 
 /** 任务的类型定义。 */
-export type Task = typeof task.$inferSelect
+export type TaskRow = typeof task.$inferSelect
 /** New 任务的类型定义。 */
-export type NewTask = typeof task.$inferInsert
+export type TaskInsertRow = typeof task.$inferInsert
 
 /** 审批；自身作为检查者队列，检查通过后进入用户审批队列。 */
 export const approval = pgTable('approval', {
@@ -598,9 +594,9 @@ export const approval = pgTable('approval', {
 ])
 
 /** 审批的类型定义。 */
-export type Approval = typeof approval.$inferSelect
+export type ApprovalRow = typeof approval.$inferSelect
 /** New 审批的类型定义。 */
-export type NewApproval = typeof approval.$inferInsert
+export type ApprovalInsertRow = typeof approval.$inferInsert
 
 /** 规划者调用日志；以 goal_id 绑定处理对象。 */
 export const plannerCallLog = pgTable('planner_call_log', {
@@ -638,9 +634,9 @@ export const plannerCallLog = pgTable('planner_call_log', {
 ])
 
 /** 规划者调用日志的类型定义。 */
-export type PlannerCallLog = typeof plannerCallLog.$inferSelect
+export type PlannerCallLogRow = typeof plannerCallLog.$inferSelect
 /** New 规划者调用日志的类型定义。 */
-export type NewPlannerCallLog = typeof plannerCallLog.$inferInsert
+export type PlannerCallLogInsertRow = typeof plannerCallLog.$inferInsert
 
 /** 执行者调用日志；以 task_id 绑定处理对象。 */
 export const workerCallLog = pgTable('worker_call_log', {
@@ -673,9 +669,9 @@ export const workerCallLog = pgTable('worker_call_log', {
 ])
 
 /** 执行者调用日志的类型定义。 */
-export type WorkerCallLog = typeof workerCallLog.$inferSelect
+export type WorkerCallLogRow = typeof workerCallLog.$inferSelect
 /** New 执行者调用日志的类型定义。 */
-export type NewWorkerCallLog = typeof workerCallLog.$inferInsert
+export type WorkerCallLogInsertRow = typeof workerCallLog.$inferInsert
 
 /** 检查者调用日志；以 approval_id 绑定处理对象。 */
 export const checkerCallLog = pgTable('checker_call_log', {
@@ -708,6 +704,6 @@ export const checkerCallLog = pgTable('checker_call_log', {
 ])
 
 /** 检查者调用日志的类型定义。 */
-export type CheckerCallLog = typeof checkerCallLog.$inferSelect
+export type CheckerCallLogRow = typeof checkerCallLog.$inferSelect
 /** New 检查者调用日志的类型定义。 */
-export type NewCheckerCallLog = typeof checkerCallLog.$inferInsert
+export type CheckerCallLogInsertRow = typeof checkerCallLog.$inferInsert

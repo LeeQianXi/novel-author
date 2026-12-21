@@ -1,59 +1,44 @@
 /** 封装工作台各页面的服务端数据查询。 */
-import type { MaybeRefOrGetter } from 'vue'
-import { computed, toValue } from 'vue'
 import type {
-  AgentIdentity,
-  Approval,
-  CallLog,
-  CanonNode,
-  Chapter,
-  ChapterPreviousCandidate,
-  ChapterRelations,
-  ChapterStats,
-  ChapterSummary,
-  DashboardData,
-  EmbeddingIndexStatus,
-  Goal,
-  GoalsData,
-  Level,
-  ModelInfo,
-  ModelPoolEntry,
-  NodeType,
-  Project,
-  Provider,
-  Task,
-  ValidationRule,
-  WorkspaceSettings
-} from '~/types/studio'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { DEFAULT_WORKSPACE_SETTINGS } from '~/utils/studio'
+  ApprovalVo,
+  CanonNodeVo,
+  ChapterRelationsVo,
+  ChapterStatsVo,
+  ChapterVo,
+  EmbeddingIndexStatusVo,
+  GoalVo,
+  LevelVo,
+  NodeTypeVo,
+  TaskVo,
+  ValidationRuleVo
+} from '~/types/vo'
 
 const NOVEL_STALE_TIME = 5 * 60 * 1000
 
 /** 订阅项目 ID。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-function useProjectId(projectId: MaybeRefOrGetter<string>) {
-  return computed(() => toValue(projectId))
+function useNovelId(novelId: MaybeRefOrGetter<string>) {
+  return computed(() => toValue(novelId))
 }
 
 /** 订阅项目 List 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param key - 键
  * @param url - 地址
  */
-function useProjectListQuery<T>(
-  projectId: MaybeRefOrGetter<string>,
+function useNovelListQuery<Dto, Vo>(
+  novelId: MaybeRefOrGetter<string>,
   key: (id: string) => string[],
-  url: (id: string) => string
+  url: (id: string) => string,
+  map: (dto: Dto) => Vo
 ) {
-  const id = useProjectId(projectId)
+  const id = useNovelId(novelId)
   return useQuery({
     key: () => [...key(id.value)],
-    query: () => $fetch<T[]>(url(id.value)),
+    query: async () => (await $fetch<Dto[]>(url(id.value))).map(map),
     enabled: () => Boolean(id.value),
-    initialData: () => [] as T[],
+    initialData: () => [] as Vo[],
     initialDataUpdatedAt: 0
   })
 }
@@ -64,7 +49,7 @@ export function useNovelsQuery() {
   return useQuery({
     key: queryKeys.novels,
     query: async () => {
-      const novels = await $fetch<Project[]>('/api/novels')
+      const novels = (await $fetch<NovelDto[]>('/api/novels')).map(toNovelVo)
       novelStore.setList(novels)
       return novels
     },
@@ -75,15 +60,15 @@ export function useNovelsQuery() {
 }
 
 /** 订阅小说 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelQuery(projectId: MaybeRefOrGetter<string>) {
+export function useNovelQuery(novelId: MaybeRefOrGetter<string>) {
   const novelStore = useNovelMetadataStore()
-  const id = useProjectId(projectId)
+  const id = useNovelId(novelId)
   return useQuery({
     key: () => [...queryKeys.novel(id.value)],
     query: async () => {
-      const novel = await $fetch<Project>(`/api/novels/${id.value}`)
+      const novel = toNovelVo(await $fetch<NovelDto>(`/api/novels/${id.value}`))
       novelStore.upsert(novel)
       return novel
     },
@@ -100,7 +85,7 @@ export function useDashboardQuery() {
   return useQuery({
     key: queryKeys.dashboard,
     query: async () => {
-      const dashboard = await $fetch<DashboardData>('/api/dashboard')
+      const dashboard = toDashboardVo(await $fetch<DashboardDto>('/api/dashboard'))
       novelStore.upsertMany(dashboard.novels)
       return dashboard
     },
@@ -118,34 +103,37 @@ export function useDashboardQuery() {
 }
 
 /** 订阅小说 章节列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelChaptersQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<Chapter>(projectId, queryKeys.chapters, id => `/api/novels/${id}/chapters`)
+export function useNovelChaptersQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<ChapterDto, ChapterVo>(novelId, queryKeys.chapters, id => `/api/novels/${id}/chapters`, toChapterVo)
 }
 
 /** 订阅小说 章节 Stats 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelChapterStatsQuery(projectId: MaybeRefOrGetter<string>) {
-  const id = useProjectId(projectId)
+export function useNovelChapterStatsQuery(novelId: MaybeRefOrGetter<string>) {
+  const id = useNovelId(novelId)
   return useQuery({
     key: () => queryKeys.chapterStats(id.value),
-    query: () => $fetch<ChapterStats>(`/api/novels/${id.value}/chapters/stats`),
+    query: async () => toChapterStatsVo(await $fetch<ChapterStatsDto>(`/api/novels/${id.value}/chapters/stats`)),
     enabled: () => Boolean(id.value),
-    initialData: () => ({ total: 0, volumes: [] }),
+    initialData: () => ({ total: 0, volumes: [] as ChapterStatsVo['volumes'] }),
     initialDataUpdatedAt: 0
   })
 }
 
 /** 订阅小说 Continue 章节 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelContinueChapterQuery(projectId: MaybeRefOrGetter<string>) {
-  const id = useProjectId(projectId)
+export function useNovelContinueChapterQuery(novelId: MaybeRefOrGetter<string>) {
+  const id = useNovelId(novelId)
   return useQuery({
     key: () => queryKeys.continueChapter(id.value),
-    query: () => $fetch<ChapterSummary | null>(`/api/novels/${id.value}/chapters/continue`),
+    query: async () => {
+      const chapter = await $fetch<ChapterSummaryDto | null>(`/api/novels/${id.value}/chapters/continue`)
+      return chapter ? toChapterSummaryVo(chapter) : null
+    },
     enabled: () => Boolean(id.value),
     initialData: () => null,
     initialDataUpdatedAt: 0
@@ -153,13 +141,14 @@ export function useNovelContinueChapterQuery(projectId: MaybeRefOrGetter<string>
 }
 
 /** 订阅小说 校验 规则列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelValidationRulesQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<ValidationRule>(
-    projectId,
+export function useNovelValidationRulesQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<ValidationRuleDto, ValidationRuleVo>(
+    novelId,
     queryKeys.validationRules,
-    id => `/api/novels/${id}/rules`
+    id => `/api/novels/${id}/rules`,
+    toValidationRuleVo
   )
 }
 
@@ -170,7 +159,7 @@ export function useChapterQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapter(id.value),
-    query: () => $fetch<Chapter>(`/api/chapters/${id.value}`),
+    query: async () => toChapterVo(await $fetch<ChapterDto>(`/api/chapters/${id.value}`)),
     enabled: () => Boolean(id.value)
   })
 }
@@ -182,9 +171,9 @@ export function useChapterRelationsQuery(chapterId: MaybeRefOrGetter<string>) {
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapterRelations(id.value),
-    query: () => $fetch<ChapterRelations>(`/api/chapters/${id.value}/relations`),
+    query: async () => toChapterRelationsVo(await $fetch<ChapterRelationsDto>(`/api/chapters/${id.value}/relations`)),
     enabled: () => Boolean(id.value),
-    initialData: () => ({
+    initialData: (): ChapterRelationsVo => ({
       chapterId: id.value,
       nodeRelations: [],
       previousChapterIds: [],
@@ -201,7 +190,8 @@ export function useChapterPreviousCandidatesQuery(chapterId: MaybeRefOrGetter<st
   const id = computed(() => toValue(chapterId))
   return useQuery({
     key: () => queryKeys.chapterPreviousCandidates(id.value),
-    query: () => $fetch<ChapterPreviousCandidate[]>(`/api/chapters/${id.value}/previous-candidates`),
+    query: async () => (await $fetch<ChapterPreviousCandidateDto[]>(`/api/chapters/${id.value}/previous-candidates`))
+      .map(toChapterPreviousCandidateVo),
     enabled: () => Boolean(id.value),
     initialData: () => [],
     initialDataUpdatedAt: 0
@@ -209,50 +199,50 @@ export function useChapterPreviousCandidatesQuery(chapterId: MaybeRefOrGetter<st
 }
 
 /** 订阅小说 节点列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelNodesQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<CanonNode>(projectId, queryKeys.nodes, id => `/api/novels/${id}/nodes`)
+export function useNovelNodesQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<CanonNodeDto, CanonNodeVo>(novelId, queryKeys.nodes, id => `/api/novels/${id}/nodes`, toCanonNodeVo)
 }
 
 /** 订阅小说 节点 类型列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelNodeTypesQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<NodeType>(projectId, queryKeys.nodeTypes, id => `/api/novels/${id}/node-types`)
+export function useNovelNodeTypesQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<NodeTypeDto, NodeTypeVo>(novelId, queryKeys.nodeTypes, id => `/api/novels/${id}/node-types`, toNodeTypeVo)
 }
 
 /** 订阅小说 层级列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelLevelsQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<Level>(projectId, queryKeys.levels, id => `/api/novels/${id}/levels`)
+export function useNovelLevelsQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<LevelDto, LevelVo>(novelId, queryKeys.levels, id => `/api/novels/${id}/levels`, toLevelVo)
 }
 
 /** 订阅小说 审批列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelApprovalsQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<Approval>(projectId, queryKeys.approvals, id => `/api/novels/${id}/approvals`)
+export function useNovelApprovalsQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<ApprovalDto, ApprovalVo>(novelId, queryKeys.approvals, id => `/api/novels/${id}/approvals`, toApprovalVo)
 }
 
 /** 订阅小说 任务列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelTasksQuery(projectId: MaybeRefOrGetter<string>) {
-  return useProjectListQuery<Task>(projectId, queryKeys.tasks, id => `/api/novels/${id}/tasks`)
+export function useNovelTasksQuery(novelId: MaybeRefOrGetter<string>) {
+  return useNovelListQuery<TaskDto, TaskVo>(novelId, queryKeys.tasks, id => `/api/novels/${id}/tasks`, toTaskVo)
 }
 
 /** 订阅小说 工单列表 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useNovelGoalsQuery(projectId: MaybeRefOrGetter<string>) {
-  const id = useProjectId(projectId)
+export function useNovelGoalsQuery(novelId: MaybeRefOrGetter<string>) {
+  const id = useNovelId(novelId)
   return useQuery({
     key: () => queryKeys.goals(id.value),
-    query: () => $fetch<GoalsData>(`/api/novels/${id.value}/goals`),
+    query: async () => toGoalsVo(await $fetch<GoalsDto>(`/api/novels/${id.value}/goals`)),
     enabled: () => Boolean(id.value),
-    initialData: () => ({ goals: [] as Goal[], currentGoalId: null }),
+    initialData: () => ({ goals: [] as GoalVo[], currentGoalId: null }),
     initialDataUpdatedAt: 0
   })
 }
@@ -264,9 +254,9 @@ export function useModelPoolQuery(role?: MaybeRefOrGetter<AgentIdentity | undefi
   const roleRef = computed(() => toValue(role))
   return useQuery({
     key: () => [...queryKeys.modelPool(roleRef.value)],
-    query: () => $fetch<ModelPoolEntry[]>('/api/model-pool', {
+    query: async () => (await $fetch<ModelPoolEntryDto[]>('/api/model-pool', {
       query: roleRef.value ? { role: roleRef.value } : undefined
-    }),
+    })).map(toModelPoolEntryVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -276,7 +266,7 @@ export function useModelPoolQuery(role?: MaybeRefOrGetter<AgentIdentity | undefi
 export function useWorkspaceSettingsQuery() {
   return useQuery({
     key: queryKeys.settings,
-    query: () => $fetch<WorkspaceSettings>('/api/settings'),
+    query: async () => toWorkspaceSettingsVo(await $fetch<WorkspaceSettingsDto>('/api/settings')),
     initialData: () => ({ ...DEFAULT_WORKSPACE_SETTINGS }),
     initialDataUpdatedAt: 0
   })
@@ -286,7 +276,7 @@ export function useWorkspaceSettingsQuery() {
 export function useProvidersQuery() {
   return useQuery({
     key: queryKeys.providers,
-    query: () => $fetch<Provider[]>('/api/providers'),
+    query: async () => (await $fetch<ProviderDto[]>('/api/providers')).map(toProviderVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -296,7 +286,7 @@ export function useProvidersQuery() {
 export function useModelsQuery() {
   return useQuery({
     key: queryKeys.models,
-    query: () => $fetch<ModelInfo[]>('/api/models'),
+    query: async () => (await $fetch<ModelInfoDto[]>('/api/models')).map(toModelInfoVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
@@ -306,13 +296,13 @@ export function useModelsQuery() {
 export function useCallLogsQuery() {
   return useQuery({
     key: queryKeys.callLogs,
-    query: () => $fetch<CallLog[]>('/api/call-logs'),
+    query: async () => (await $fetch<CallLogDto[]>('/api/call-logs')).map(toCallLogVo),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
 }
 
-const EMPTY_EMBEDDING_STATUS: EmbeddingIndexStatus = {
+const EMPTY_EMBEDDING_STATUS: EmbeddingIndexStatusVo = {
   configured: false,
   reason: null,
   modelId: null,
@@ -322,17 +312,18 @@ const EMPTY_EMBEDDING_STATUS: EmbeddingIndexStatus = {
   chunks: 0,
   chapters: 0,
   nodes: 0,
-  lastIndexedAt: null
+  lastIndexedAt: null,
+  lastIndexedAtLabel: null
 }
 
 /** 订阅向量 状态 查询。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export function useEmbeddingStatusQuery(projectId: MaybeRefOrGetter<string>) {
-  const id = useProjectId(projectId)
+export function useEmbeddingStatusQuery(novelId: MaybeRefOrGetter<string>) {
+  const id = useNovelId(novelId)
   return useQuery({
     key: () => [...queryKeys.embeddings(id.value)],
-    query: () => $fetch<EmbeddingIndexStatus>(`/api/novels/${id.value}/embeddings`),
+    query: async () => toEmbeddingIndexStatusVo(await $fetch<EmbeddingIndexStatusDto>(`/api/novels/${id.value}/embeddings`)),
     enabled: () => Boolean(id.value),
     initialData: () => ({ ...EMPTY_EMBEDDING_STATUS }),
     initialDataUpdatedAt: 0

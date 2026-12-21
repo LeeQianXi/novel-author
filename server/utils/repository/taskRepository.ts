@@ -1,14 +1,13 @@
 /** 管理任务队列、任务状态和交接结果。 */
 import { randomUUID } from 'node:crypto'
-import type { Task, TaskStatus } from '~/types/studio.ts'
 import { pool } from '../../database/client.ts'
 
 /** 任务查询返回的数据库记录。 */
-interface TaskRow {
+interface TaskRecord {
   /** ID。 */
   id: string
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 工单ID。 */
   goalId: number
   /** 标题。 */
@@ -26,9 +25,9 @@ interface TaskRow {
 }
 
 /** 将任务加入身份队列所需的信息。 */
-interface PushTaskInput {
+interface CreateTaskInput {
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 工单ID。 */
   goalId: number
   /** 标题。 */
@@ -40,66 +39,52 @@ interface PushTaskInput {
 }
 
 const TASK_SELECT = `
-  select t.id, n.external_id as "projectId", t.goal_id as "goalId",
+  select t.id, n.external_id as "novelId", t.goal_id as "goalId",
          t.title, t.model, t.status, t.progress,
          t.updated_at as "updatedAt", t.summary
   from task t
   join novel n on n.id = t.novel_id
 `
 
-/** 格式化时间。
- * @param value - 值
- */
-function formatTime(value: Date | string) {
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  }).format(new Date(value))
-}
-
 /** 转换为任务。
  * @param row - 数据库记录
  */
-function toTask(row: TaskRow): Task {
+function toTask(row: TaskRecord): TaskDto {
   return {
     id: row.id,
-    projectId: row.projectId,
+    novelId: row.novelId,
     goalId: row.goalId,
     title: row.title,
     model: row.model,
     status: row.status as TaskStatus,
     progress: row.progress ?? undefined,
-    updatedAt: formatTime(row.updatedAt),
+    updatedAt: new Date(row.updatedAt).toISOString(),
     summary: row.summary
   }
 }
 
 /** 列出项目 任务列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function listProjectTasks(projectId: string): Promise<Task[]> {
-  const result = await pool.query<TaskRow>(
+export async function listNovelTasks(novelId: string): Promise<TaskDto[]> {
+  const result = await pool.query<TaskRecord>(
     `${TASK_SELECT} where n.external_id = $1 order by t.created_at desc, t.id desc`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(toTask)
 }
 
 /** 查找项目 任务。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param taskId - 任务 ID
  */
-export async function findProjectTask(
-  projectId: string,
+export async function findNovelTask(
+  novelId: string,
   taskId: string
-): Promise<Task | null> {
-  const result = await pool.query<TaskRow>(
+): Promise<TaskDto | null> {
+  const result = await pool.query<TaskRecord>(
     `${TASK_SELECT} where n.external_id = $1 and t.id = $2 limit 1`,
-    [projectId, taskId]
+    [novelId, taskId]
   )
   return result.rows[0] ? toTask(result.rows[0]) : null
 }
@@ -107,7 +92,7 @@ export async function findProjectTask(
 /** 写入项目 任务。
  * @param input - 输入
  */
-export async function pushProjectTask(input: PushTaskInput): Promise<Task> {
+export async function pushNovelTask(input: CreateTaskInput): Promise<TaskDto> {
   const taskId = `task-${randomUUID()}`
   const inserted = await pool.query<{ id: string }>(
     `insert into task (id, novel_id, goal_id, title, model, brief)
@@ -115,12 +100,12 @@ export async function pushProjectTask(input: PushTaskInput): Promise<Task> {
      from novel n
      where n.external_id = $5
      returning id`,
-    [taskId, input.goalId, input.title, input.model, input.projectId, input.brief]
+    [taskId, input.goalId, input.title, input.model, input.novelId, input.brief]
   )
   if (!inserted.rows[0]) {
     throw new Error('未找到小说')
   }
-  const task = await findProjectTask(input.projectId, taskId)
+  const task = await findNovelTask(input.novelId, taskId)
   if (!task) {
     throw new Error('任务写入失败')
   }
@@ -128,12 +113,12 @@ export async function pushProjectTask(input: PushTaskInput): Promise<Task> {
 }
 
 /** 完成任务。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param taskId - 任务 ID
  * @param summary - 摘要
  */
 export async function completeTask(
-  projectId: string,
+  novelId: string,
   taskId: string,
   summary: string
 ): Promise<boolean> {
@@ -141,7 +126,7 @@ export async function completeTask(
     `update task t set status = 'done', progress = 100, summary = $3, updated_at = now()
      from novel n
      where t.novel_id = n.id and n.external_id = $1 and t.id = $2 and t.status = 'running'`,
-    [projectId, taskId, summary]
+    [novelId, taskId, summary]
   )
   return Boolean(result.rowCount)
 }

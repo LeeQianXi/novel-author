@@ -1,30 +1,10 @@
-/** 定义小说工作台的数据类型或展示映射。 */
-import type {
-  AgentIdentity,
-  ApprovalKind,
-  ApprovalRisk,
-  ApprovalStatus,
-  ChapterAssertionState,
-  ChapterContextLevel,
-  ChapterIssueSeverity,
-  ChapterStatus,
-  CoverKey,
-  NodeFieldType,
-  NodeTypeIcon,
-  ProjectGenre,
-  ProjectStatus,
-  ProviderProtocol,
-  ProviderStatus,
-  SemanticColor,
-  TaskStatus,
-  VolumeStatus,
-  WorkspaceSettings
-} from '~/types/studio'
-import { NODE_FIELD_TYPES, NODE_TYPE_ICONS, PROJECT_GENRES, SEMANTIC_COLORS } from '../types/enums'
+/** 定义小说工作台的展示文案与元数据映射。 */
+import { DEFAULT_NOVEL_GENRE } from '#shared/constants'
+import type { WorkspaceSettingsVo } from '~/types/vo'
 
 /** 工作台全局设置默认值。 */
-export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
-  defaultGenre: PROJECT_GENRES[0],
+export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettingsVo = {
+  defaultGenre: DEFAULT_NOVEL_GENRE,
   defaultTargetWords: 200000,
   taskRefreshSeconds: 5,
   embeddingProviderModel: null,
@@ -51,7 +31,7 @@ export const TASK_STATUS_META: Record<TaskStatus, { label: string, color: Semant
 }
 
 /** c OVERCLASS。 */
-export const COVER_CLASS: Record<CoverKey, string> = {
+export const NOVEL_COVER_CLASS: Record<NovelCover, string> = {
   amber: 'project-cover--amber',
   jade: 'project-cover--jade',
   indigo: 'project-cover--indigo',
@@ -59,7 +39,7 @@ export const COVER_CLASS: Record<CoverKey, string> = {
 }
 
 /** COVER 显示名称。 */
-export const COVER_LABEL: Record<CoverKey, string> = {
+export const NOVEL_COVER_LABEL: Record<NovelCover, string> = {
   amber: '琥珀',
   jade: '青玉',
   indigo: '靛蓝',
@@ -67,14 +47,14 @@ export const COVER_LABEL: Record<CoverKey, string> = {
 }
 
 /** 项目 状态 元数据。 */
-export const PROJECT_STATUS_META: Record<ProjectStatus, { label: string, color: SemanticColor }> = {
+export const NOVEL_STATUS_META: Record<NovelStatus, { label: string, color: SemanticColor }> = {
   draft: { label: '筹备中', color: 'info' },
   serializing: { label: '连载中', color: 'success' },
   completed: { label: '已完结', color: 'neutral' }
 }
 
-/** 项目 GENRE 名称映射。 */
-export const PROJECT_GENRE_LABELS: Record<ProjectGenre, string> = {
+/** 题材预设中文名称；用户也可填写预设之外的任意题材。 */
+export const NOVEL_GENRE_LABELS: Record<string, string> = {
   eastern_mystery: '东方悬疑',
   eastern_fantasy: '东方奇幻',
   mystery: '悬疑推理',
@@ -82,6 +62,11 @@ export const PROJECT_GENRE_LABELS: Record<ProjectGenre, string> = {
   urban: '都市',
   science_fiction: '科幻',
   historical: '历史'
+}
+
+/** 获取题材展示文案，未命中的自由题材原样显示。 */
+export function formatNovelGenre(genre: string): string {
+  return NOVEL_GENRE_LABELS[genre] ?? genre
 }
 
 /** 分卷 状态 元数据。 */
@@ -148,30 +133,6 @@ export const IDENTITY_LABELS: Record<AgentIdentity, string> = {
   planner: '规划者',
   worker: '执行者',
   checker: '检查者'
-}
-
-/** 章节 上下文 层级 元数据。 */
-export const CHAPTER_CONTEXT_LEVEL_META: Record<ChapterContextLevel, { label: string, color: SemanticColor }> = {
-  L0: { label: 'L0', color: 'primary' },
-  L1: { label: 'L1', color: 'info' },
-  L2: { label: 'L2', color: 'info' },
-  L3: { label: 'L3', color: 'neutral' },
-  L4: { label: 'L4', color: 'warning' },
-  summary: { label: '摘要', color: 'neutral' }
-}
-
-/** 章节 ASSERTION STATE 名称映射。 */
-export const CHAPTER_ASSERTION_STATE_LABELS: Record<ChapterAssertionState, string> = {
-  asserted: '强制断言',
-  optional: '可选细节',
-  proposed: '提议 · 待确认'
-}
-
-/** 章节 ISSUE SEVERITY 名称映射。 */
-export const CHAPTER_ISSUE_SEVERITY_LABELS: Record<ChapterIssueSeverity, string> = {
-  warning: '警告',
-  suggestion: '建议',
-  pass: '通过'
 }
 
 /** 供应方 状态 元数据。 */
@@ -242,13 +203,6 @@ export const NODE_FIELD_TYPE_OPTIONS: { label: string, value: NodeFieldType }[] 
   label: NODE_FIELD_TYPE_LABELS[value],
   value
 }))
-
-/** 统计字数。
- * @param text - 文本
- */
-export function countWords(text: string): number {
-  return text.replace(/\s+/g, '').length
-}
 
 /** 格式化字数。
  * @param words - 字数

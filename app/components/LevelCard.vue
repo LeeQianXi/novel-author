@@ -1,10 +1,10 @@
 <!-- 展示设定层级。 -->
 <script setup lang="ts">
-import type { Level } from '~/types/studio'
+import type { LevelVo } from '~/types/vo'
 
 withDefaults(defineProps<{
   /** 层级。 */
-  level: Level
+  level: LevelVo
   /** 节点数量。 */
   nodeCount: number
   /** canMigrate。 */
@@ -15,11 +15,11 @@ withDefaults(defineProps<{
 
 const emit = defineEmits<{
   /** 编辑操作。 */
-  edit: [level: Level]
+  edit: [level: LevelVo]
   /** migrate。 */
-  migrate: [level: Level]
+  migrate: [level: LevelVo]
   /** 移除操作。 */
-  remove: [level: Level]
+  remove: [level: LevelVo]
 }>()
 </script>
 

@@ -1,27 +1,19 @@
 <!-- 管理章节校验规则。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { SemanticColor, ValidationRule, ValidationRuleSeverity } from '~/types/studio'
-import { VALIDATION_RULE_SEVERITIES } from '~/types/enums'
-import {
-  useNovelQuery,
-  useNovelValidationRulesQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
+import type { ValidationRuleVo } from '~/types/vo'
 
 const route = useRoute()
 const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
-const rulesQuery = useNovelValidationRulesQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
+const rulesQuery = useNovelValidationRulesQuery(novelId)
 await Promise.all([novelQuery.refresh(), rulesQuery.refresh()])
 const { data: rules } = rulesQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 
 useHead({
   title: () => project.value ? `${project.value.title} · 校验规则` : '校验规则'
@@ -77,15 +69,15 @@ const editingRuleId = ref<string | null>(null)
 const formOpen = ref(false)
 
 const deleteOpen = ref(false)
-const deletingRule = ref<ValidationRule | null>(null)
+const deletingRule = ref<ValidationRuleVo | null>(null)
 
 const formTitle = computed(() => editingRuleId.value ? '编辑规则' : '新建规则')
 
 const { mutateAsync: saveRuleMutation, isLoading: saving } = useMutation({
-  mutation: (input: { id: string | null, body: RuleForm }) => input.id
-    ? $fetch<ValidationRule>(`/api/rules/${input.id}`, { method: 'PATCH', body: input.body })
-    : $fetch<ValidationRule>(`/api/novels/${projectId.value}/rules`, { method: 'POST', body: input.body }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(projectId.value) })
+  mutation: async (input: { id: string | null, body: RuleForm }) => toValidationRuleVo(input.id
+    ? await $fetch<ValidationRuleDto>(`/api/rules/${input.id}`, { method: 'PATCH', body: input.body })
+    : await $fetch<ValidationRuleDto>(`/api/novels/${novelId.value}/rules`, { method: 'POST', body: input.body })),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(novelId.value) })
 })
 
 const { mutateAsync: toggleRuleMutation } = useMutation({
@@ -93,12 +85,12 @@ const { mutateAsync: toggleRuleMutation } = useMutation({
     method: 'PATCH',
     body: { enabled: input.enabled }
   }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(novelId.value) })
 })
 
 const { mutateAsync: removeRuleMutation, isLoading: deleting } = useMutation({
   mutation: (id: string) => $fetch(`/api/rules/${id}`, { method: 'DELETE' }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.validationRules(novelId.value) })
 })
 
 /** resetForm。 */
@@ -116,7 +108,7 @@ function createRule() {
 /** 处理edit 规则。
  * @param rule - 规则
  */
-function editRule(rule: ValidationRule) {
+function editRule(rule: ValidationRuleVo) {
   editingRuleId.value = rule.id
   Object.assign(form, {
     name: rule.name,
@@ -131,7 +123,7 @@ function editRule(rule: ValidationRule) {
 /** 打开delete。
  * @param rule - 规则
  */
-function openDelete(rule: ValidationRule) {
+function openDelete(rule: ValidationRuleVo) {
   deletingRule.value = rule
   deleteOpen.value = true
 }
@@ -166,17 +158,17 @@ async function saveRule() {
  * @param rule - 规则
  * @param enabled - 是否启用
  */
-async function toggleRule(rule: ValidationRule, enabled: boolean) {
+async function toggleRule(rule: ValidationRuleVo, enabled: boolean) {
   const previousEnabled = rule.enabled
-  queryCache.setQueryData<ValidationRule[]>(
-    queryKeys.validationRules(projectId.value),
+  queryCache.setQueryData<ValidationRuleVo[]>(
+    queryKeys.validationRules(novelId.value),
     current => (current ?? []).map(item => item.id === rule.id ? { ...item, enabled } : item)
   )
   try {
     await toggleRuleMutation({ id: rule.id, enabled })
   } catch (error) {
-    queryCache.setQueryData<ValidationRule[]>(
-      queryKeys.validationRules(projectId.value),
+    queryCache.setQueryData<ValidationRuleVo[]>(
+      queryKeys.validationRules(novelId.value),
       current => (current ?? []).map(item => item.id === rule.id ? { ...item, enabled: previousEnabled } : item)
     )
     toast.add({
@@ -299,7 +291,7 @@ async function removeRule() {
                     {{ rule.instruction }}
                   </p>
                   <p class="mt-2 text-[11px] text-dimmed">
-                    更新于 {{ rule.updatedAt }}
+                    更新于 {{ rule.updatedAtLabel }}
                   </p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">

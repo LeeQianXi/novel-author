@@ -1,6 +1,6 @@
 # 墨案 · Novel Author — 项目状态、目标与方向
 
-维护方式：纯 Markdown 同级清单，每行一项，直接增删改整行即可。最后更新：2026-12-22（基于 `master` 分支 `1c6390e`，含链式模型池重构、工作台设置页、作品-模型解耦与路由/侧栏导航迁移）。
+维护方式：纯 Markdown 同级清单，每行一项，直接增删改整行即可。最后更新：2026-12-22（基于 `master` 分支 `d09bafc`，含类型系统分层整理、链式模型池重构、工作台设置页、作品-模型解耦与路由/侧栏导航迁移）。
 
 状态标记：`- [x]` 已实现，`* [~]` 部分实现，`* [A]` 准备添加，`* [M]` 准备调整，`* [D]` 准备移除，`* [F]` 待修复，`* [P]` 计划中，`* [?]` 待评估。
 
@@ -52,18 +52,19 @@
 - [x] 工单管理 — 新建/编辑工单直接进入规划队列，不再自动生成任务；工单开始处理后锁定
 - [x] 模型池执行器 — 每 2 秒轮询，按模型池条目的角色与副本数槽位分别领取 goal/task/approval 三张队列，写入模型快照，advisory lock 防重复，30 步上限与运行中断回收
 - [x] Action Service — 动作注册、zod 校验、身份白名单 allowedIdentities、按处理对象串行执行与结束控制；上下文覆盖目标/任务/审批
-- [x] 已注册动作 — 目标规划（enqueue_task、list_project_tasks、complete_goal）、任务工作流（save_task_draft、request_chapter_review、propose_change、complete_task）、审批检查（complete_approval）与资料读取共 13 个动作
+- [x] 已注册动作 — 目标规划（enqueue_task、list_novel_tasks、complete_goal）、任务工作流（save_task_draft、request_chapter_review、propose_change、complete_task）、审批检查（complete_approval）与资料读取共 13 个动作
 * [A] 读取/检索动作注册 — novelReadActions 与 novelSearchActions 共 8 个动作已定义但未注册，Agent 暂不可用
 - [x] 任务与审批页 — 工单规划状态、任务记录、审批队列、调用记录三个标签页，按工作台设置的间隔轮询（默认每 5 秒）
 - [x] 章节审批应用 — 审批检查通过进入 pending 后，chapter_submit 经版本校验把章节从 draft 批准为 canon
 * [P] 其他审批应用 — state_extraction 与 setting_change 提议无法批准落地
 - [x] 调用记录 — 按身份拆分为 planner_call_log / worker_call_log / checker_call_log，分别绑定 goal/task/approval，合并展示最近 500 条
+- [x] 类型系统分层 — `shared/types` 集中闭合枚举（`enums`）、领域值对象（`domain`）与 API DTO（`dto`），前端 `app/types/vo.ts` 定义含展示字段的 VO 并由 `viewModels` 统一映射；数据库行类型统一为 `XxxRow` / `XxxInsertRow`，仓储返回 DTO；题材改为自由文本 `string`（最长 50，移除枚举约束，仅保留预设中文展示映射）
 - [x] 数据模型 — PostgreSQL 24 张表，覆盖作品、章节、世界观、Provider/模型、工作台设置、模型池、三身份队列与三张调用日志（schema 已重构，迁移待确认）
 - [x] 历史迁移 — 仓库已有 0000–0009 迁移文件
-* [A] 应用链式池与设置迁移 — schema 已新增 workspace_setting（含全局 embedding_provider_model）、model_pool（role/provider_model/scale）、goal 队列字段、approval.task_id/队列字段与 review，拆分 planner_call_log/worker_call_log/checker_call_log，并移除 role_binding、leader_goal/scheduling_event/conversation，以及 chapter_embedding/node_embedding 的 provider_id/model_id 列与外键；待用户确认后生成迁移
+* [A] 应用链式池与设置迁移 — schema 已新增 workspace_setting（含全局 embedding_provider_model）、model_pool（role/provider_model/scale）、goal 队列字段、approval.task_id/队列字段与 review，拆分 planner_call_log/worker_call_log/checker_call_log，移除 role_binding、leader_goal/scheduling_event/conversation、chapter_embedding/node_embedding 的 provider_id/model_id 列与外键，以及 novel/workspace_setting 的题材枚举 CHECK 约束；待用户确认后生成迁移
 * [M] README 更新 — 「当前开发状态」仍描述旧占位行为，需要同步
 * [M] 数据库文档更新 — docs/database-er.md 仍写 20 张表，需要同步 schema
-* [F] 类型检查修复 — pnpm typecheck 仍有基线报错（Genre 索引、Project.targetWords、Chapter.volume/Date 等），与模型池重构无关
+- [x] 类型检查验证 — `pnpm typecheck` 与 `pnpm lint` 已通过；修复章节关系、作品设置、Provider 表单与仓储的类型错误；`pnpm build` 编译通过，预渲染因 `workspace_setting` 表尚未迁移而失败
 * [M] 工作台真实数据 — 首页待审批与任务统计来自硬编码空值，需要接入真实数据
 * [D] 无用组件清理 — TemplateMenu、CodePanel、TaskCard、ColorPicker、ProviderCard 未被引用，准备移除
 * [P] 执行器健壮性 — 任务租约、心跳、重试、幂等及审批结构化变更尚未落地
@@ -77,5 +78,5 @@
 * [P] 扩展审批应用 — 为状态抽取与设定变更定义结构化 diff、基准版本与事务应用
 * [P] 模型池任务控制 — 支持任务取消、重试与运行中超时回收策略
 * [P] 执行器加固 — 实现任务租约、心跳续期、超时回收、重试上限与动作幂等
-* [F] 修复类型检查 — 补回缺失枚举与类型定义，保持 CI 绿灯
+- [x] 类型检查绿灯 — 已执行 pnpm typecheck 与 pnpm lint 并通过，保持 CI 通过
 * [M] 同步项目文档 — 更新 README「当前开发状态」与 docs/database-er.md 至当前 schema

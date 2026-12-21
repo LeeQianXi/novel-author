@@ -1,19 +1,13 @@
 <!-- 管理小说分卷。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { Project, Volume, VolumeStatus } from '~/types/studio'
-import { VOLUME_STATUSES } from '~/types/enums'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { nextSortOrder } from '~/utils/sortOrder'
-import { formatVolumeNumber, formatVolumeTitle, VOLUME_STATUS_META } from '~/utils/studio'
+import type { VolumeVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 分卷列表。 */
-  volumes: Volume[]
+  volumes: VolumeVo[]
   /** 章节Counts。 */
   chapterCounts: Record<string, number>
 }>()
@@ -26,7 +20,7 @@ const NEW_VOLUME_ID = '__new_volume__'
 
 const editingId = ref<string | null>(null)
 const migrateOpen = ref(false)
-const migratingVolume = ref<Volume | null>(null)
+const migratingVolume = ref<VolumeVo | null>(null)
 const migrateForm = reactive({
   targetVolumeId: ''
 })
@@ -64,7 +58,7 @@ const migrateSchema = z.object({
 const statusItems = computed(() => (Object.entries(VOLUME_STATUS_META) as [VolumeStatus, { label: string }][])
   .map(([value, meta]) => ({ label: meta.label, value })))
 
-const displayVolumes = computed<Volume[]>(() => {
+const displayVolumes = computed<VolumeVo[]>(() => {
   if (editingId.value !== NEW_VOLUME_ID) {
     return props.volumes
   }
@@ -97,21 +91,21 @@ const migratingChapterCount = computed(() => {
 /** 处理分卷 章节 数量。
  * @param volume - 分卷
  */
-function volumeChapterCount(volume: Volume) {
+function volumeChapterCount(volume: VolumeVo) {
   return props.chapterCounts[volume.title] ?? 0
 }
 
 /** 处理分卷 Delete Disabled。
  * @param volume - 分卷
  */
-function volumeDeleteDisabled(volume: Volume) {
+function volumeDeleteDisabled(volume: VolumeVo) {
   return props.volumes.length === 1 || volumeChapterCount(volume) > 0
 }
 
 /** 处理分卷 Delete 标题。
  * @param volume - 分卷
  */
-function volumeDeleteTitle(volume: Volume) {
+function volumeDeleteTitle(volume: VolumeVo) {
   if (props.volumes.length === 1) {
     return '至少保留一个卷'
   }
@@ -122,7 +116,7 @@ function volumeDeleteTitle(volume: Volume) {
 /** 处理分卷 Display 标题。
  * @param volume - 分卷
  */
-function volumeDisplayTitle(volume: Volume) {
+function volumeDisplayTitle(volume: VolumeVo) {
   const index = props.volumes.findIndex(item => item.id === volume.id)
   return index >= 0 ? formatVolumeTitle(index, volume.title) : volume.title
 }
@@ -142,19 +136,19 @@ function nextVolumeId() {
 async function invalidateVolumeQueries() {
   await Promise.all([
     queryCache.invalidateQueries({ key: queryKeys.novels() }),
-    queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
-    queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
-    queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
+    queryCache.invalidateQueries({ key: queryKeys.novel(props.novelId), exact: true }),
+    queryCache.invalidateQueries({ key: queryKeys.chapters(props.novelId) }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.novelId) }),
     queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
-    queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
+    queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.novelId) })
   ])
 }
 
 const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutation({
-  mutation: (volumes: Volume[]) => $fetch<Project>(`/api/novels/${props.projectId}`, {
+  mutation: async (volumes: VolumeVo[]) => toNovelVo(await $fetch<NovelDto>(`/api/novels/${props.novelId}`, {
     method: 'PATCH',
     body: { volumes }
-  }),
+  })),
   /** 处理on 是否成功。
    * @param updated - 更新时间
    */
@@ -183,7 +177,7 @@ const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = us
 })
 
 const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
-  mutation: (input: { volumeId: string, targetVolumeId: string }) => $fetch<{ migrated: number }>(
+  mutation: (input: { volumeId: string, targetVolumeId: string }) => $fetch<MigratedResultDto>(
     `/api/volumes/${input.volumeId}/migrate`,
     {
       method: 'POST',
@@ -193,9 +187,9 @@ const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
+      queryCache.invalidateQueries({ key: queryKeys.chapters(props.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.novelId) })
     ])
   }
 })
@@ -206,7 +200,7 @@ const saving = computed(() => savingVolumes.value || migrating.value || reorderi
  * @param volumes - 分卷列表
  * @param success - 是否成功
  */
-async function persistVolumes(volumes: Volume[], success: string) {
+async function persistVolumes(volumes: VolumeVo[], success: string) {
   try {
     await patchVolumesMutation(volumes)
     toast.add({ title: success, color: 'success' })
@@ -224,7 +218,7 @@ async function persistVolumes(volumes: Volume[], success: string) {
 /** 启动edit。
  * @param volume - 分卷
  */
-function startEdit(volume: Volume) {
+function startEdit(volume: VolumeVo) {
   if (saving.value || editingId.value) {
     return
   }
@@ -248,7 +242,7 @@ function startAdd() {
 /** 打开migrate。
  * @param volume - 分卷
  */
-function openMigrate(volume: Volume) {
+function openMigrate(volume: VolumeVo) {
   if (saving.value || editingId.value || props.volumes.length < 2 || volumeChapterCount(volume) === 0) {
     return
   }
@@ -301,7 +295,7 @@ async function saveEdit() {
   }
 
   const title = editForm.title.trim()
-  const volume: Volume = {
+  const volume: VolumeVo = {
     id: current?.id ?? nextVolumeId(),
     title,
     description: editForm.description.trim() || null,
@@ -319,7 +313,7 @@ async function saveEdit() {
 /** 删除分卷。
  * @param volume - 分卷
  */
-async function deleteVolume(volume: Volume) {
+async function deleteVolume(volume: VolumeVo) {
   if (saving.value || editingId.value || volumeDeleteDisabled(volume)) {
     return
   }

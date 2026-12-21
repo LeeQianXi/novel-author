@@ -1,9 +1,5 @@
 /** 注册检索和读取参考资料的动作。 */
 import { z } from 'zod'
-import { AGENT_IDENTITIES } from '~/types/enums.ts'
-import { actionService } from '../actionService.ts'
-import { searchProjectEmbeddings } from '../embeddingService.ts'
-import { getChapterDetail, getNode } from '../repository/worksRepository.ts'
 
 /** 注册参考资料 Actions。 */
 export function registerReferenceActions() {
@@ -21,7 +17,7 @@ export function registerReferenceActions() {
      * @param context - 上下文
      */
     async execute(input, context) {
-      const result = await searchProjectEmbeddings(context.novelId, input.query, input.limit)
+      const result = await searchNovelEmbeddings(context.novelId, input.query, input.limit)
       return {
         available: result.available,
         reason: result.reason,
@@ -47,11 +43,11 @@ export function registerReferenceActions() {
     async execute(input, context) {
       if (input.sourceType === 'chapter') {
         const chapter = await getChapterDetail(input.sourceId)
-        if (!chapter || chapter.projectId !== context.novelId) throw new Error('未找到资料')
+        if (!chapter || chapter.novelId !== context.novelId) throw new Error('未找到资料')
         return { id: chapter.id, title: chapter.title, summary: chapter.summary, content: chapter.content }
       }
       const node = await getNode(input.sourceId)
-      if (!node || node.projectId !== context.novelId) throw new Error('未找到资料')
+      if (!node || node.novelId !== context.novelId) throw new Error('未找到资料')
       return { id: node.id, name: node.name, description: node.description, data: node.data }
     }
   })

@@ -1,34 +1,25 @@
 <!-- 提供小说资料检索界面。 -->
 <script setup lang="ts">
-import type {
-  EmbeddingIndexStatus,
-  SemanticSearchResponse,
-  SemanticSearchResult
-} from '~/types/studio'
-import {
-  useEmbeddingStatusQuery,
-  useNovelQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
+import type { SemanticSearchResultVo } from '~/types/vo'
 
 const route = useRoute()
 const toast = useToast()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
 await novelQuery.refresh()
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 
 useHead({
   title: () => project.value ? `${project.value.title} · 语义检索` : '语义检索'
 })
 
 const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const statusQuery = useEmbeddingStatusQuery(projectId)
+const statusQuery = useEmbeddingStatusQuery(novelId)
 await statusQuery.refresh()
 const { data: status } = statusQuery
-const results = ref<SemanticSearchResult[]>([])
+const results = ref<SemanticSearchResultVo[]>([])
 const resultsAvailable = ref(true)
 const resultsReason = ref<string | null>(null)
 const searched = ref(false)
@@ -38,14 +29,14 @@ const rebuilding = ref(false)
 /** 执行检索。 */
 async function runSearch() {
   const query = searchQuery.value.trim()
-  if (!query || !projectId.value) {
+  if (!query || !novelId.value) {
     return
   }
   searching.value = true
   searched.value = true
   try {
-    const response = await $fetch<SemanticSearchResponse>(
-      `/api/novels/${projectId.value}/embeddings/search`,
+    const response = await $fetch<SemanticSearchResponseDto>(
+      `/api/novels/${novelId.value}/embeddings/search`,
       {
         method: 'POST',
         body: {
@@ -54,9 +45,10 @@ async function runSearch() {
         }
       }
     )
-    resultsAvailable.value = response.available
-    resultsReason.value = response.reason
-    results.value = response.results
+    const vo = toSemanticSearchResponseVo(response)
+    resultsAvailable.value = vo.available
+    resultsReason.value = vo.reason
+    results.value = vo.results
   } catch (error) {
     resultsAvailable.value = false
     resultsReason.value = error instanceof Error ? error.message : '语义检索失败'
@@ -73,13 +65,13 @@ async function runSearch() {
 
 /** 重建索引。 */
 async function rebuildIndex() {
-  if (!projectId.value) {
+  if (!novelId.value) {
     return
   }
   rebuilding.value = true
   try {
-    const next = await $fetch<EmbeddingIndexStatus>(
-      `/api/novels/${projectId.value}/embeddings/rebuild`,
+    const next = await $fetch<EmbeddingIndexStatusDto>(
+      `/api/novels/${novelId.value}/embeddings/rebuild`,
       { method: 'POST' }
     )
     await statusQuery.refresh()
@@ -99,7 +91,7 @@ async function rebuildIndex() {
   }
 }
 
-watch(projectId, async () => {
+watch(novelId, async () => {
   searchQuery.value = typeof route.query.q === 'string' ? route.query.q : ''
   results.value = []
   searched.value = false
@@ -143,7 +135,7 @@ function matchPercent(score: number) {
               icon="i-lucide-search"
               label="检索"
               :loading="searching"
-              :disabled="!searchQuery.trim() || !projectId"
+              :disabled="!searchQuery.trim() || !novelId"
               @click="runSearch"
             />
           </div>
@@ -160,7 +152,7 @@ function matchPercent(score: number) {
               </p>
               <p class="text-xs text-dimmed">
                 已索引 {{ status.chapters }} 个章节、{{ status.nodes }} 个节点、{{ status.chunks }} 个分块
-                <span v-if="status.lastIndexedAt"> · 最近更新 {{ status.lastIndexedAt }}</span>
+                <span v-if="status.lastIndexedAtLabel"> · 最近更新 {{ status.lastIndexedAtLabel }}</span>
                 <span v-if="!status.chunks"> · 尚未建立索引</span>
               </p>
             </div>

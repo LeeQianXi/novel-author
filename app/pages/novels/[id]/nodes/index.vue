@@ -1,24 +1,16 @@
 <!-- 管理世界观设定节点。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { NodeType } from '~/types/studio'
-import {
-  useNovelNodesQuery,
-  useNovelNodeTypesQuery,
-  useNovelQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
+import type { NodeTypeVo } from '~/types/vo'
 
 const route = useRoute()
 const novelStore = useNovelMetadataStore()
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
-const nodesQuery = useNovelNodesQuery(projectId)
-const nodeTypesQuery = useNovelNodeTypesQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
+const nodesQuery = useNovelNodesQuery(novelId)
+const nodeTypesQuery = useNovelNodeTypesQuery(novelId)
 await Promise.all([
   novelQuery.refresh(),
   nodesQuery.refresh(),
@@ -26,10 +18,10 @@ await Promise.all([
 ])
 const { data: nodes } = nodesQuery
 const { data: nodeTypes } = nodeTypesQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 
 const typeModalOpen = ref(false)
-const editingType = ref<NodeType | null>(null)
+const editingType = ref<NodeTypeVo | null>(null)
 
 /** 打开create 类型。 */
 function openCreateType() {
@@ -40,7 +32,7 @@ function openCreateType() {
 /** 打开edit 类型。
  * @param type - 类型
  */
-function openEditType(type: NodeType) {
+function openEditType(type: NodeTypeVo) {
   editingType.value = type
   typeModalOpen.value = true
 }
@@ -71,14 +63,14 @@ const { mutateAsync: moveTypeMutation, isLoading: reorderingTypes } = useMutatio
         position: input.position
       }
     }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(novelId.value) })
 })
 
 /** 移动类型。
  * @param type - 类型
  * @param direction - direction
  */
-async function moveType(type: NodeType, direction: 'up' | 'down') {
+async function moveType(type: NodeTypeVo, direction: 'up' | 'down') {
   const index = nodeTypes.value.findIndex(item => item.id === type.id)
   const target = nodeTypes.value[direction === 'up' ? index - 1 : index + 1]
   if (index < 0 || !target) {
@@ -216,7 +208,7 @@ useHead({ title: () => project.value ? `${project.value.title} · 节点类型` 
 
       <NodeTypeFormSlideover
         v-model:open="typeModalOpen"
-        :project-id="projectId"
+        :novel-id="novelId"
         :types="nodeTypes"
         :type="editingType"
       />

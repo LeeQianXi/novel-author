@@ -1,7 +1,4 @@
 /** 删除设定节点。 */
-import { readIdParam } from '../../utils/validation'
-import { deleteNode } from '../../utils/repository/worksRepository.ts'
-
 export default defineEventHandler(async (event) => {
   const nodeId = await readIdParam(event, '节点')
 

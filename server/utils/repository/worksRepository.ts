@@ -1,31 +1,10 @@
 /** 持久化小说、分卷、章节和设定数据。 */
 import { randomUUID } from 'node:crypto'
-import { createError } from 'h3'
 import type { PoolClient } from 'pg'
-import type {
-  CanonNode,
-  Chapter,
-  ChapterNodeRelation,
-  OrderPosition,
-  ChapterPage,
-  ChapterPreviousCandidate,
-  ChapterRelations,
-  ChapterStats,
-  ChapterSummary,
-  Level,
-  NodeType,
-  NodeTypeField,
-  Project,
-  ValidationRule,
-  Volume
-} from '~/types/studio.ts'
-import { COVER_KEYS } from '~/types/enums.ts'
-import { nextSortOrder, SORT_ORDER_STEP } from '~/utils/sortOrder.ts'
-import { countWords } from '~/utils/studio.ts'
 import { pool } from '../../database/client.ts'
 
 /** 小说 Row的数据结构。 */
-interface NovelRow {
+interface NovelRecord {
   /** ID。 */
   id: number
   /** 对外ID。 */
@@ -51,7 +30,7 @@ interface NovelRow {
 }
 
 /** 分卷 Row的数据结构。 */
-interface VolumeRow {
+interface VolumeRecord {
   /** ID。 */
   id: number
   /** 小说ID。 */
@@ -67,13 +46,15 @@ interface VolumeRow {
 }
 
 /** 章节 基础 Row的数据结构。 */
-interface ChapterBaseRow {
+interface ChapterBaseRecord {
   /** ID。 */
   id: number
   /** 项目ID。 */
-  projectId: string
-  /** 分卷。 */
-  volume: string
+  novelId: string
+  /** 分卷 ID。 */
+  volumeId: number
+  /** 分卷标题。 */
+  volumeTitle: string
   /** 标题。 */
   title: string
   /** 状态。 */
@@ -89,17 +70,17 @@ interface ChapterBaseRow {
 }
 
 /** 章节 Row的数据结构。 */
-interface ChapterRow extends ChapterBaseRow {
+interface ChapterRecord extends ChapterBaseRecord {
   /** 正文。 */
   content: string
 }
 
 /** 层级 Row的数据结构。 */
-interface LevelRow {
+interface LevelRecord {
   /** ID。 */
   id: number
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 名称。 */
   name: string
   /** 描述。 */
@@ -109,11 +90,11 @@ interface LevelRow {
 }
 
 /** 节点 类型 Row的数据结构。 */
-interface NodeTypeRow {
+interface NodeTypeRecord {
   /** ID。 */
   id: number
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 类型。 */
   type: string
   /** 名称。 */
@@ -133,11 +114,11 @@ interface NodeTypeRow {
 }
 
 /** 节点 Row的数据结构。 */
-interface NodeRow {
+interface NodeRecord {
   /** ID。 */
   id: number
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 节点类型ID。 */
   nodeTypeId: number
   /** 层级ID。 */
@@ -153,11 +134,11 @@ interface NodeRow {
 }
 
 /** 校验 规则 Row的数据结构。 */
-interface ValidationRuleRow {
+interface ValidationRuleRecord {
   /** ID。 */
   id: number
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 名称。 */
   name: string
   /** 描述。 */
@@ -173,7 +154,7 @@ interface ValidationRuleRow {
 }
 
 /** 项目 分卷 输入的数据结构。 */
-export interface ProjectVolumeInput {
+export interface VolumeInput {
   /** ID。 */
   id: string
   /** 标题。 */
@@ -181,31 +162,31 @@ export interface ProjectVolumeInput {
   /** 描述。 */
   description?: string | null
   /** 状态。 */
-  status: Volume['status']
+  status: VolumeDto['status']
 }
 
 /** 项目 Update 输入的数据结构。 */
-export interface ProjectUpdateInput {
+export interface NovelUpdateInput {
   /** 标题。 */
   title?: string
   /** 题材。 */
-  genre?: Project['genre']
+  genre?: NovelDto['genre']
   /** 前情提要。 */
   premise?: string
   /** 状态。 */
-  status?: Project['status']
+  status?: NovelDto['status']
   /** 封面。 */
-  cover?: Project['cover']
+  cover?: NovelDto['cover']
   /** target字数。 */
   targetWords?: number
   /** 分卷列表。 */
-  volumes?: ProjectVolumeInput[]
+  volumes?: VolumeInput[]
 }
 
 /** 层级 输入的数据结构。 */
-export interface LevelInput {
+export interface CreateLevelInput {
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 名称。 */
   name: string
   /** 层级。 */
@@ -215,9 +196,9 @@ export interface LevelInput {
 }
 
 /** 节点 类型 Create 输入的数据结构。 */
-export interface NodeTypeCreateInput {
+export interface CreateNodeTypeInput {
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 类型。 */
   type: string
   /** 名称。 */
@@ -225,9 +206,9 @@ export interface NodeTypeCreateInput {
   /** 描述。 */
   description?: string | null
   /** 图标。 */
-  icon?: NodeType['icon']
+  icon?: NodeTypeDto['icon']
   /** 颜色。 */
-  color: NodeType['color']
+  color: NodeTypeDto['color']
   /** 字段列表。 */
   fields?: NodeTypeField[]
   /** 排序值。 */
@@ -235,7 +216,7 @@ export interface NodeTypeCreateInput {
 }
 
 /** 节点 类型 Update 输入的数据结构。 */
-export interface NodeTypeUpdateInput {
+export interface UpdateNodeTypeInput {
   /** 类型。 */
   type?: string
   /** 名称。 */
@@ -243,9 +224,9 @@ export interface NodeTypeUpdateInput {
   /** 描述。 */
   description?: string | null
   /** 图标。 */
-  icon?: NodeType['icon']
+  icon?: NodeTypeDto['icon']
   /** 颜色。 */
-  color?: NodeType['color']
+  color?: NodeTypeDto['color']
   /** 字段列表。 */
   fields?: NodeTypeField[]
   /** 排序值。 */
@@ -255,9 +236,9 @@ export interface NodeTypeUpdateInput {
 }
 
 /** 节点 Create 输入的数据结构。 */
-export interface NodeCreateInput {
+export interface CreateNodeInput {
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 节点类型ID。 */
   nodeTypeId: string
   /** 层级ID。 */
@@ -273,7 +254,7 @@ export interface NodeCreateInput {
 }
 
 /** 节点 Update 输入的数据结构。 */
-export interface NodeUpdateInput {
+export interface UpdateNodeInput {
   /** 节点类型ID。 */
   nodeTypeId?: string
   /** 层级ID。 */
@@ -289,7 +270,7 @@ export interface NodeUpdateInput {
 }
 
 /** 校验 规则 Create 输入的数据结构。 */
-export interface ValidationRuleCreateInput {
+export interface CreateValidationRuleInput {
   /** 名称。 */
   name: string
   /** 描述。 */
@@ -297,13 +278,13 @@ export interface ValidationRuleCreateInput {
   /** 执行指令。 */
   instruction: string
   /** 严重程度。 */
-  severity: ValidationRule['severity']
+  severity: ValidationRuleDto['severity']
   /** 是否启用。 */
   enabled?: boolean
 }
 
 /** 校验 规则 Update 输入的数据结构。 */
-export interface ValidationRuleUpdateInput {
+export interface UpdateValidationRuleInput {
   /** 名称。 */
   name?: string
   /** 描述。 */
@@ -311,15 +292,15 @@ export interface ValidationRuleUpdateInput {
   /** 执行指令。 */
   instruction?: string
   /** 严重程度。 */
-  severity?: ValidationRule['severity']
+  severity?: ValidationRuleDto['severity']
   /** 是否启用。 */
   enabled?: boolean
 }
 
 /** 章节 关系集合 更新内容的数据结构。 */
-export interface ChapterRelationsPatch {
+export interface UpdateChapterRelationsInput {
   /** 节点关联关系。 */
-  nodeRelations?: ChapterNodeRelation[]
+  nodeRelations?: ChapterNodeRelationDto[]
   /** 前文章节ID 列表。 */
   previousChapterIds?: string[]
   /** 规则关联关系。 */
@@ -346,7 +327,8 @@ const VOLUME_SELECT = `
 `
 
 const CHAPTER_COLUMNS = `
-  c.id, n.external_id as "projectId", v.title as volume, c.title, c.status,
+  c.id, n.external_id as "novelId", cv.volume_id as "volumeId",
+  v.title as "volumeTitle", c.title, c.status,
   c.word_count as "wordCount", c.updated_at as "updatedAt", c.summary,
   cv.sort_order as "sortOrder"
 `
@@ -364,27 +346,27 @@ const CHAPTER_DETAIL_SELECT = `select ${CHAPTER_COLUMNS}, c.content ${CHAPTER_JO
 const CHAPTER_ORDER = `order by v.sort_order asc, v.id asc, cv.sort_order asc, c.id asc`
 
 const NODE_SELECT = `
-  select nd.id, n.external_id as "projectId", nd.node_type_id as "nodeTypeId",
+  select nd.id, n.external_id as "novelId", nd.node_type_id as "nodeTypeId",
     nd.level_id as "levelId", nd.name, nd.description, nd.data, nd.meta
   from node nd
   join novel n on n.id = nd.novel_id
 `
 
 const NODE_TYPE_SELECT = `
-  select nt.id, n.external_id as "projectId", nt.type, nt.name, nt.description,
+  select nt.id, n.external_id as "novelId", nt.type, nt.name, nt.description,
     nt.icon, nt.color, nt.fields, nt.sort_order as "sortOrder", nt.meta
   from node_type nt
   join novel n on n.id = nt.novel_id
 `
 
 const LEVEL_SELECT = `
-  select l.id, n.external_id as "projectId", l.name, l.description, l.level
+  select l.id, n.external_id as "novelId", l.name, l.description, l.level
   from level l
   join novel n on n.id = l.novel_id
 `
 
 const RULE_SELECT = `
-  select r.id, n.external_id as "projectId", r.name, r.description, r.instruction,
+  select r.id, n.external_id as "novelId", r.name, r.description, r.instruction,
     r.severity, r.enabled, r.updated_at as "updatedAt"
   from validation_rule r
   join novel n on n.id = r.novel_id
@@ -398,9 +380,9 @@ const DEFAULT_NODE_TYPES: Array<{
   /** 描述。 */
   description: string
   /** 图标。 */
-  icon: NodeType['icon']
+  icon: NodeTypeDto['icon']
   /** 颜色。 */
-  color: NodeType['color']
+  color: NodeTypeDto['color']
   /** 字段列表。 */
   fields: NodeTypeField[]
 }> = [
@@ -475,28 +457,15 @@ function parseDbId(value: string): number | null {
   return parsed
 }
 
-/** 格式化relative 时间。
- * @param value - 值
+/** 将数据库时间值转换为 ISO 8601 字符串。
+ * @param value - 时间值
  */
-function formatRelativeTime(value: Date | string | null): string {
-  if (!value) {
-    return '刚刚'
-  }
+function toIsoString(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) {
-    return '—'
+    return new Date(0).toISOString()
   }
-  const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) {
-    return '刚刚'
-  }
-  if (elapsed < 3_600_000) {
-    return `${Math.max(1, Math.round(elapsed / 60_000))} 分钟前`
-  }
-  if (elapsed < 86_400_000) {
-    return `${Math.max(1, Math.round(elapsed / 3_600_000))} 小时前`
-  }
-  return `${Math.max(1, Math.round(elapsed / 86_400_000))} 天前`
+  return date.toISOString()
 }
 
 /** 判断是否为unique Violation。
@@ -523,32 +492,32 @@ async function lockGroups(client: PoolClient, keys: string[]): Promise<void> {
 /** 转换为分卷。
  * @param row - 数据库记录
  */
-function toVolume(row: VolumeRow): Volume {
+function toVolume(row: VolumeRecord): VolumeDto {
   return {
     id: String(row.id),
     title: row.title,
     description: row.description,
-    status: row.status as Volume['status'],
+    status: row.status as VolumeDto['status'],
     sortOrder: row.sortOrder
   }
 }
 
-/** 转换为项目。
+/** 转换为小说。
  * @param row - 数据库记录
  * @param volumes - 分卷列表
  */
-function toProject(row: NovelRow, volumes: Volume[]): Project {
+function toNovel(row: NovelRecord, volumes: VolumeDto[]): NovelDto {
   return {
     id: row.externalId,
     title: row.title,
-    genre: row.genre as Project['genre'],
+    genre: row.genre ?? '',
     premise: row.summary ?? '',
-    status: row.status as Project['status'],
-    cover: row.cover as Project['cover'],
+    status: row.status as NovelDto['status'],
+    cover: row.cover as NovelDto['cover'],
     targetWords: row.targetWords,
     wordCount: row.wordCount,
     chapterCount: row.chapterCount,
-    updatedAt: formatRelativeTime(row.updatedAt),
+    updatedAt: toIsoString(row.updatedAt),
     volumes: [...volumes].sort((a, b) => a.sortOrder - b.sortOrder)
   }
 }
@@ -556,15 +525,16 @@ function toProject(row: NovelRow, volumes: Volume[]): Project {
 /** 转换为章节 摘要。
  * @param row - 数据库记录
  */
-function toChapterSummary(row: ChapterBaseRow): ChapterSummary {
+function toChapterSummary(row: ChapterBaseRecord): ChapterSummaryDto {
   return {
     id: String(row.id),
-    projectId: row.projectId,
-    volume: row.volume,
+    novelId: row.novelId,
+    volumeId: String(row.volumeId),
+    volumeTitle: row.volumeTitle,
     title: row.title,
-    status: row.status as Chapter['status'],
-    words: row.wordCount,
-    updatedAt: formatRelativeTime(row.updatedAt),
+    status: row.status as ChapterSummaryDto['status'],
+    wordCount: row.wordCount,
+    updatedAt: toIsoString(row.updatedAt),
     summary: row.summary,
     sortOrder: row.sortOrder
   }
@@ -573,7 +543,7 @@ function toChapterSummary(row: ChapterBaseRow): ChapterSummary {
 /** 转换为章节。
  * @param row - 数据库记录
  */
-function toChapter(row: ChapterRow): Chapter {
+function toChapter(row: ChapterRecord): ChapterDto {
   return {
     ...toChapterSummary(row),
     content: row.content
@@ -583,10 +553,10 @@ function toChapter(row: ChapterRow): Chapter {
 /** 转换为层级。
  * @param row - 数据库记录
  */
-function toLevel(row: LevelRow): Level {
+function toLevel(row: LevelRecord): LevelDto {
   return {
     id: String(row.id),
-    projectId: row.projectId,
+    novelId: row.novelId,
     name: row.name,
     description: row.description,
     level: row.level
@@ -596,15 +566,15 @@ function toLevel(row: LevelRow): Level {
 /** 转换为节点类型。
  * @param row - 数据库记录
  */
-function toNodeType(row: NodeTypeRow): NodeType {
+function toNodeType(row: NodeTypeRecord): NodeTypeDto {
   return {
     id: String(row.id),
-    projectId: row.projectId,
+    novelId: row.novelId,
     type: row.type,
     name: row.name,
     description: row.description,
-    icon: (row.icon ?? 'i-lucide-shapes') as NodeType['icon'],
-    color: (row.color ?? 'primary') as NodeType['color'],
+    icon: (row.icon ?? 'i-lucide-shapes') as NodeTypeDto['icon'],
+    color: (row.color ?? 'primary') as NodeTypeDto['color'],
     fields: Array.isArray(row.fields) ? row.fields : [],
     sortOrder: row.sortOrder,
     meta: row.meta ?? {}
@@ -614,10 +584,10 @@ function toNodeType(row: NodeTypeRow): NodeType {
 /** 转换为节点。
  * @param row - 数据库记录
  */
-function toNode(row: NodeRow): CanonNode {
+function toNode(row: NodeRecord): CanonNodeDto {
   return {
     id: String(row.id),
-    projectId: row.projectId,
+    novelId: row.novelId,
     nodeTypeId: String(row.nodeTypeId),
     levelId: String(row.levelId),
     name: row.name,
@@ -630,28 +600,28 @@ function toNode(row: NodeRow): CanonNode {
 /** 转换为校验 规则。
  * @param row - 数据库记录
  */
-function toValidationRule(row: ValidationRuleRow): ValidationRule {
+function toValidationRule(row: ValidationRuleRecord): ValidationRuleDto {
   return {
     id: String(row.id),
-    projectId: row.projectId,
+    novelId: row.novelId,
     name: row.name,
     description: row.description,
     instruction: row.instruction,
-    severity: row.severity as ValidationRule['severity'],
+    severity: row.severity as ValidationRuleDto['severity'],
     enabled: row.enabled,
-    updatedAt: formatRelativeTime(row.updatedAt)
+    updatedAt: toIsoString(row.updatedAt)
   }
 }
 
 /** 处理分卷列表 For 小说列表。
  * @param novelIds - 小说 ID 列表
  */
-async function volumesForNovels(novelIds: number[]): Promise<Map<number, Volume[]>> {
-  const map = new Map<number, Volume[]>()
+async function volumesForNovels(novelIds: number[]): Promise<Map<number, VolumeDto[]>> {
+  const map = new Map<number, VolumeDto[]>()
   if (!novelIds.length) {
     return map
   }
-  const result = await pool.query<VolumeRow>(
+  const result = await pool.query<VolumeRecord>(
     `${VOLUME_SELECT} where v.novel_id = any($1::int[]) order by v.novel_id, v.sort_order asc, v.id asc`,
     [novelIds]
   )
@@ -664,33 +634,33 @@ async function volumesForNovels(novelIds: number[]): Promise<Map<number, Volume[
 }
 
 /** 列出项目列表。 */
-export async function listProjects(): Promise<Project[]> {
-  const result = await pool.query<NovelRow>(`${NOVEL_SELECT} order by n.created_at desc, n.id asc`)
+export async function listNovels(): Promise<NovelDto[]> {
+  const result = await pool.query<NovelRecord>(`${NOVEL_SELECT} order by n.created_at desc, n.id asc`)
   const volumes = await volumesForNovels(result.rows.map(row => row.id))
-  return result.rows.map(row => toProject(row, volumes.get(row.id) ?? []))
+  return result.rows.map(row => toNovel(row, volumes.get(row.id) ?? []))
 }
 
 /** 获取项目。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function getProject(projectId: string): Promise<Project | null> {
-  const result = await pool.query<NovelRow>(`${NOVEL_SELECT} where n.external_id = $1 limit 1`, [projectId])
+export async function getNovel(novelId: string): Promise<NovelDto | null> {
+  const result = await pool.query<NovelRecord>(`${NOVEL_SELECT} where n.external_id = $1 limit 1`, [novelId])
   const row = result.rows[0]
   if (!row) {
     return null
   }
-  const volumeResult = await pool.query<VolumeRow>(
+  const volumeResult = await pool.query<VolumeRecord>(
     `${VOLUME_SELECT} where v.novel_id = $1 order by v.sort_order asc, v.id asc`,
     [row.id]
   )
-  return toProject(row, volumeResult.rows.map(toVolume))
+  return toNovel(row, volumeResult.rows.map(toVolume))
 }
 
 /** 处理项目 Exists。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function projectExists(projectId: string): Promise<boolean> {
-  const result = await pool.query('select 1 from novel where external_id = $1 limit 1', [projectId])
+export async function novelExists(novelId: string): Promise<boolean> {
+  const result = await pool.query('select 1 from novel where external_id = $1 limit 1', [novelId])
   return Boolean(result.rows[0])
 }
 
@@ -709,21 +679,21 @@ export async function getNodeStats(): Promise<{ nodeCount: number, nodeNovelCoun
 /** 创建项目。
  * @param input - 输入
  */
-export async function createProject(input: {
+export async function createNovel(input: {
   /** 标题。 */
   title: string
   /** 题材。 */
-  genre: Project['genre']
+  genre: NovelDto['genre']
   /** 前情提要。 */
   premise: string
   /** target字数。 */
   targetWords: number
-}): Promise<Project> {
+}): Promise<NovelDto> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const countResult = await client.query<{ count: number }>('select count(*)::int as count from novel')
-    const cover = COVER_KEYS[(countResult.rows[0]?.count ?? 0) % COVER_KEYS.length] ?? 'amber'
+    const cover = NOVEL_COVERS[(countResult.rows[0]?.count ?? 0) % NOVEL_COVERS.length] ?? 'amber'
     const baseExternalId = `p-${Date.now()}`
     let externalId = baseExternalId
     let suffix = 1
@@ -788,11 +758,11 @@ export async function createProject(input: {
 
     await client.query('commit')
 
-    const project = await getProject(externalId)
-    if (!project) {
+    const novel = await getNovel(externalId)
+    if (!novel) {
       throw new Error('小说创建失败')
     }
-    return project
+    return novel
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -806,12 +776,12 @@ export async function createProject(input: {
  * @param novelId - 小说 ID
  * @param volumes - 分卷列表
  */
-async function syncProjectVolumes(
+async function syncNovelVolumes(
   client: PoolClient,
   novelId: number,
-  volumes: ProjectVolumeInput[]
+  volumes: VolumeInput[]
 ): Promise<void> {
-  const currentResult = await client.query<VolumeRow>(
+  const currentResult = await client.query<VolumeRecord>(
     `${VOLUME_SELECT} where v.novel_id = $1 order by v.sort_order asc, v.id asc`,
     [novelId]
   )
@@ -889,34 +859,34 @@ async function syncProjectVolumes(
 }
 
 /** 更新项目。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param input - 输入
  */
-export async function updateProject(
-  projectId: string,
-  input: ProjectUpdateInput
-): Promise<Project | null> {
+export async function updateNovel(
+  novelId: string,
+  input: NovelUpdateInput
+): Promise<NovelDto | null> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const found = await client.query<{ id: number }>(
       'select id from novel where external_id = $1',
-      [projectId]
+      [novelId]
     )
-    const novelId = found.rows[0]?.id
-    if (novelId === undefined) {
+    const novelDbId = found.rows[0]?.id
+    if (novelDbId === undefined) {
       await client.query('rollback')
       return null
     }
-    await lockGroups(client, [`volume:${novelId}`])
-    const locked = await client.query('select id from novel where id = $1 for update', [novelId])
+    await lockGroups(client, [`volume:${novelDbId}`])
+    const locked = await client.query('select id from novel where id = $1 for update', [novelDbId])
     if (!locked.rows[0]) {
       await client.query('rollback')
       return null
     }
 
     if (input.volumes !== undefined) {
-      await syncProjectVolumes(client, novelId, input.volumes)
+      await syncNovelVolumes(client, novelDbId, input.volumes)
     }
 
     const sets = ['updated_at = now()']
@@ -944,10 +914,10 @@ export async function updateProject(
     if (input.targetWords !== undefined) {
       sets.push(`target_words = ${addParam(Math.max(0, Math.trunc(input.targetWords)))}`)
     }
-    const idParam = addParam(novelId)
+    const idParam = addParam(novelDbId)
     await client.query(`update novel set ${sets.join(', ')} where id = ${idParam}`, params)
     await client.query('commit')
-    return getProject(projectId)
+    return getNovel(novelId)
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -1125,12 +1095,12 @@ export async function migrateVolumeChapters(fromVolumeId: string, toVolumeId: st
 }
 
 /** 列出层级列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function listLevels(projectId: string): Promise<Level[]> {
-  const result = await pool.query<LevelRow>(
+export async function listLevels(novelId: string): Promise<LevelDto[]> {
+  const result = await pool.query<LevelRecord>(
     `${LEVEL_SELECT} where n.external_id = $1 order by l.level asc, l.id asc`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(toLevel)
 }
@@ -1138,12 +1108,12 @@ export async function listLevels(projectId: string): Promise<Level[]> {
 /** 获取层级。
  * @param levelId - 层级 ID
  */
-export async function getLevel(levelId: string): Promise<Level | null> {
+export async function getLevel(levelId: string): Promise<LevelDto | null> {
   const id = parseDbId(levelId)
   if (id === null) {
     return null
   }
-  const result = await pool.query<LevelRow>(
+  const result = await pool.query<LevelRecord>(
     `${LEVEL_SELECT} where l.id = $1 limit 1`,
     [id]
   )
@@ -1154,13 +1124,13 @@ export async function getLevel(levelId: string): Promise<Level | null> {
 /** 创建层级。
  * @param input - 输入
  */
-export async function createLevel(input: LevelInput): Promise<Level> {
+export async function createLevel(input: CreateLevelInput): Promise<LevelDto> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const novelResult = await client.query<{ id: number }>(
       'select id from novel where external_id = $1',
-      [input.projectId]
+      [input.novelId]
     )
     const novel = novelResult.rows[0]
     if (!novel) {
@@ -1195,7 +1165,7 @@ export async function createLevel(input: LevelInput): Promise<Level> {
     await client.query('commit')
     return {
       id: String(row.id),
-      projectId: input.projectId,
+      novelId: input.novelId,
       name: row.name,
       description: row.description,
       level: row.level
@@ -1217,8 +1187,8 @@ export async function createLevel(input: LevelInput): Promise<Level> {
  */
 export async function updateLevel(
   levelId: string,
-  patch: Partial<Pick<Level, 'name' | 'description' | 'level'>>
-): Promise<Level | null> {
+  patch: Partial<Pick<LevelDto, 'name' | 'description' | 'level'>>
+): Promise<LevelDto | null> {
   const id = parseDbId(levelId)
   if (id === null) {
     return null
@@ -1236,8 +1206,8 @@ export async function updateLevel(
     }
     const novelId = found.rows[0].novelId
     await lockGroups(client, [`level:${novelId}`])
-    const currentResult = await client.query<LevelRow & { novelId: number }>(
-      `select l.id, n.external_id as "projectId", l.name, l.description, l.level, l.novel_id as "novelId"
+    const currentResult = await client.query<LevelRecord & { novelId: number }>(
+      `select l.id, n.external_id as "novelId", l.name, l.description, l.level, l.novel_id as "novelId"
        from level l join novel n on n.id = l.novel_id
        where l.id = $1 for update of l`,
       [id]
@@ -1293,7 +1263,7 @@ export async function updateLevel(
     await client.query('commit')
     return {
       id: String(row.id),
-      projectId: current.projectId,
+      novelId: current.novelId,
       name: row.name,
       description: row.description,
       level: row.level
@@ -1314,7 +1284,7 @@ export async function updateLevel(
  */
 export async function deleteLevel(
   levelId: string
-): Promise<{ level: Level, removedNodes: number } | null> {
+): Promise<{ level: LevelDto, removedNodes: number } | null> {
   const id = parseDbId(levelId)
   if (id === null) {
     return null
@@ -1332,8 +1302,8 @@ export async function deleteLevel(
     }
     const novelId = found.rows[0].novelId
     await lockGroups(client, [`level:${novelId}`])
-    const currentResult = await client.query<LevelRow & { novelId: number }>(
-      `select l.id, n.external_id as "projectId", l.name, l.description, l.level, l.novel_id as "novelId"
+    const currentResult = await client.query<LevelRecord & { novelId: number }>(
+      `select l.id, n.external_id as "novelId", l.name, l.description, l.level, l.novel_id as "novelId"
        from level l join novel n on n.id = l.novel_id
        where l.id = $1 for update of l`,
       [id]
@@ -1409,12 +1379,12 @@ export async function migrateLevelNodes(fromLevelId: string, toLevelId: string):
 }
 
 /** 列出节点类型列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function listNodeTypes(projectId: string): Promise<NodeType[]> {
-  const result = await pool.query<NodeTypeRow>(
+export async function listNodeTypes(novelId: string): Promise<NodeTypeDto[]> {
+  const result = await pool.query<NodeTypeRecord>(
     `${NODE_TYPE_SELECT} where n.external_id = $1 order by nt.sort_order asc, nt.id asc`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(toNodeType)
 }
@@ -1460,13 +1430,13 @@ async function reorderNodeTypeGroup(
 /** 创建节点类型。
  * @param input - 输入
  */
-export async function createNodeType(input: NodeTypeCreateInput): Promise<NodeType> {
+export async function createNodeType(input: CreateNodeTypeInput): Promise<NodeTypeDto> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const novelResult = await client.query<{ id: number }>(
       'select id from novel where external_id = $1',
-      [input.projectId]
+      [input.novelId]
     )
     const novel = novelResult.rows[0]
     if (!novel) {
@@ -1555,12 +1525,12 @@ export async function createNodeType(input: NodeTypeCreateInput): Promise<NodeTy
       ]
       await reorderNodeTypeGroup(client, novelId, orderedIds)
     }
-    const finalResult = await client.query<NodeTypeRow>(
+    const finalResult = await client.query<NodeTypeRecord>(
       `${NODE_TYPE_SELECT} where nt.id = $1`,
       [row.id]
     )
     await client.query('commit')
-    return toNodeType(finalResult.rows[0] ?? { ...row, projectId: input.projectId })
+    return toNodeType(finalResult.rows[0] ?? { ...row, novelId: input.novelId })
   } catch (error) {
     await client.query('rollback').catch(() => {})
     if (isUniqueViolation(error)) {
@@ -1578,7 +1548,7 @@ export async function createNodeType(input: NodeTypeCreateInput): Promise<NodeTy
  */
 export async function updateNodeType(
   typeId: string,
-  patch: NodeTypeUpdateInput
+  patch: UpdateNodeTypeInput
 ): Promise<boolean> {
   const id = parseDbId(typeId)
   if (id === null) {
@@ -1816,12 +1786,12 @@ export async function moveNodeTypeOrder(
 }
 
 /** 列出节点列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function listNodes(projectId: string): Promise<CanonNode[]> {
-  const result = await pool.query<NodeRow>(
+export async function listNodes(novelId: string): Promise<CanonNodeDto[]> {
+  const result = await pool.query<NodeRecord>(
     `${NODE_SELECT} where n.external_id = $1 order by nd.id asc`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(toNode)
 }
@@ -1829,25 +1799,25 @@ export async function listNodes(projectId: string): Promise<CanonNode[]> {
 /** 获取节点。
  * @param nodeId - 节点 ID
  */
-export async function getNode(nodeId: string): Promise<CanonNode | null> {
+export async function getNode(nodeId: string): Promise<CanonNodeDto | null> {
   const id = parseDbId(nodeId)
   if (id === null) {
     return null
   }
-  const result = await pool.query<NodeRow>(`${NODE_SELECT} where nd.id = $1`, [id])
+  const result = await pool.query<NodeRecord>(`${NODE_SELECT} where nd.id = $1`, [id])
   return result.rows[0] ? toNode(result.rows[0]) : null
 }
 
 /** 创建节点。
  * @param input - 输入
  */
-export async function createNode(input: NodeCreateInput): Promise<CanonNode> {
+export async function createNode(input: CreateNodeInput): Promise<CanonNodeDto> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const novelResult = await client.query<{ id: number }>(
       'select id from novel where external_id = $1',
-      [input.projectId]
+      [input.novelId]
     )
     const novel = novelResult.rows[0]
     if (!novel) {
@@ -1870,7 +1840,7 @@ export async function createNode(input: NodeCreateInput): Promise<CanonNode> {
       await client.query('rollback')
       throw createError({ statusCode: 400, statusMessage: '节点类型或层级不存在' })
     }
-    const inserted = await client.query<NodeRow & { novelId: number }>(
+    const inserted = await client.query<NodeRecord & { novelId: number }>(
       `insert into node (novel_id, node_type_id, level_id, name, description, data, meta)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
        returning id, node_type_id as "nodeTypeId", level_id as "levelId",
@@ -1887,7 +1857,7 @@ export async function createNode(input: NodeCreateInput): Promise<CanonNode> {
     )
     const row = inserted.rows[0]!
     await client.query('commit')
-    return toNode({ ...row, projectId: input.projectId })
+    return toNode({ ...row, novelId: input.novelId })
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -1902,8 +1872,8 @@ export async function createNode(input: NodeCreateInput): Promise<CanonNode> {
  */
 export async function updateNode(
   nodeId: string,
-  patch: NodeUpdateInput
-): Promise<CanonNode | null> {
+  patch: UpdateNodeInput
+): Promise<CanonNodeDto | null> {
   const id = parseDbId(nodeId)
   if (id === null) {
     return null
@@ -1911,8 +1881,8 @@ export async function updateNode(
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const currentResult = await client.query<NodeRow & { novelId: number }>(
-      `select nd.id, n.external_id as "projectId", nd.novel_id as "novelId",
+    const currentResult = await client.query<NodeRecord & { novelId: number }>(
+      `select nd.id, n.external_id as "novelId", nd.novel_id as "novelId",
          nd.node_type_id as "nodeTypeId", nd.level_id as "levelId",
          nd.name, nd.description, nd.data, nd.meta
        from node nd
@@ -1974,7 +1944,7 @@ export async function updateNode(
     }
     sets.push('updated_at = now()')
     const idParam = addParam(id)
-    const updated = await client.query<NodeRow>(
+    const updated = await client.query<NodeRecord>(
       `update node
        set ${sets.join(', ')}
        where id = ${idParam}
@@ -1984,7 +1954,7 @@ export async function updateNode(
     )
     const row = updated.rows[0]!
     await client.query('commit')
-    return toNode({ ...row, projectId: current.projectId })
+    return toNode({ ...row, novelId: current.novelId })
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -2006,36 +1976,36 @@ export async function deleteNode(nodeId: string): Promise<boolean> {
 }
 
 /** 列出校验 规则列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function listValidationRules(projectId: string): Promise<ValidationRule[]> {
-  const result = await pool.query<ValidationRuleRow>(
+export async function listValidationRules(novelId: string): Promise<ValidationRuleDto[]> {
+  const result = await pool.query<ValidationRuleRecord>(
     `${RULE_SELECT} where n.external_id = $1 order by r.id asc`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(toValidationRule)
 }
 
 /** 创建校验 规则。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param input - 输入
  */
 export async function createValidationRule(
-  projectId: string,
-  input: ValidationRuleCreateInput
-): Promise<ValidationRule> {
+  novelId: string,
+  input: CreateValidationRuleInput
+): Promise<ValidationRuleDto> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const novel = await client.query<{ id: number }>(
       'select id from novel where external_id = $1',
-      [projectId]
+      [novelId]
     )
     if (!novel.rows[0]) {
       await client.query('rollback')
       throw createError({ statusCode: 404, statusMessage: '小说不存在' })
     }
-    const inserted = await client.query<Omit<ValidationRuleRow, 'projectId'>>(
+    const inserted = await client.query<Omit<ValidationRuleRecord, 'novelId'>>(
       `insert into validation_rule
          (novel_id, name, description, instruction, severity, enabled)
        values ($1, $2, $3, $4, $5, $6)
@@ -2052,7 +2022,7 @@ export async function createValidationRule(
     )
     const row = inserted.rows[0]!
     await client.query('commit')
-    return toValidationRule({ ...row, projectId })
+    return toValidationRule({ ...row, novelId })
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -2067,8 +2037,8 @@ export async function createValidationRule(
  */
 export async function updateValidationRule(
   ruleId: string,
-  patch: ValidationRuleUpdateInput
-): Promise<ValidationRule | null> {
+  patch: UpdateValidationRuleInput
+): Promise<ValidationRuleDto | null> {
   const id = parseDbId(ruleId)
   if (id === null) {
     return null
@@ -2076,7 +2046,7 @@ export async function updateValidationRule(
   const client = await pool.connect()
   try {
     await client.query('begin')
-    const currentResult = await client.query<ValidationRuleRow>(
+    const currentResult = await client.query<ValidationRuleRecord>(
       `${RULE_SELECT} where r.id = $1 for update of r`,
       [id]
     )
@@ -2109,7 +2079,7 @@ export async function updateValidationRule(
     }
     sets.push('updated_at = now()')
     const idParam = addParam(id)
-    const updated = await client.query<Omit<ValidationRuleRow, 'projectId'>>(
+    const updated = await client.query<Omit<ValidationRuleRecord, 'novelId'>>(
       `update validation_rule set ${sets.join(', ')} where id = ${idParam}
        returning id, name, description, instruction, severity, enabled,
          updated_at as "updatedAt"`,
@@ -2117,7 +2087,7 @@ export async function updateValidationRule(
     )
     const row = updated.rows[0]!
     await client.query('commit')
-    return toValidationRule({ ...row, projectId: current.projectId })
+    return toValidationRule({ ...row, novelId: current.novelId })
   } catch (error) {
     await client.query('rollback').catch(() => {})
     throw error
@@ -2139,12 +2109,12 @@ export async function deleteValidationRule(ruleId: string): Promise<boolean> {
 }
 
 /** 获取项目 章节列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function getProjectChapters(projectId: string): Promise<Chapter[]> {
-  const result = await pool.query<ChapterRow>(
+export async function getNovelChapters(novelId: string): Promise<ChapterDto[]> {
+  const result = await pool.query<ChapterRecord>(
     `${CHAPTER_DETAIL_SELECT} where n.external_id = $1 ${CHAPTER_ORDER}`,
-    [projectId]
+    [novelId]
   )
   return result.rows.map(toChapter)
 }
@@ -2152,12 +2122,12 @@ export async function getProjectChapters(projectId: string): Promise<Chapter[]> 
 /** 获取章节详情。
  * @param chapterId - 章节 ID
  */
-export async function getChapterDetail(chapterId: string): Promise<Chapter | null> {
+export async function getChapterDetail(chapterId: string): Promise<ChapterDto | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
     return null
   }
-  const result = await pool.query<ChapterRow>(
+  const result = await pool.query<ChapterRecord>(
     `${CHAPTER_DETAIL_SELECT} where c.id = $1`,
     [id]
   )
@@ -2166,17 +2136,17 @@ export async function getChapterDetail(chapterId: string): Promise<Chapter | nul
 }
 
 /** 获取章节分页。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param volumeId - 分卷 ID
  * @param page - 页码
  * @param pageSize - 页码 大小
  */
 export async function getChapterPage(
-  projectId: string,
+  novelId: string,
   volumeId: string,
   page: number,
   pageSize: number
-): Promise<ChapterPage | null> {
+): Promise<ChapterPageDto | null> {
   const volumeIdNumber = parseDbId(volumeId)
   if (volumeIdNumber === null) {
     return null
@@ -2186,7 +2156,7 @@ export async function getChapterPage(
      from volume v
      join novel n on n.id = v.novel_id
      where n.external_id = $1 and v.id = $2`,
-    [projectId, volumeIdNumber]
+    [novelId, volumeIdNumber]
   )
   if (!volume.rows[0]) {
     return null
@@ -2197,7 +2167,7 @@ export async function getChapterPage(
   )
   const total = totalResult.rows[0]?.count ?? 0
   const offset = (page - 1) * pageSize
-  const items = await pool.query<ChapterBaseRow>(
+  const items = await pool.query<ChapterBaseRecord>(
     `${CHAPTER_BASE_SELECT}
      where cv.volume_id = $1
      order by cv.sort_order asc, c.id asc
@@ -2213,10 +2183,10 @@ export async function getChapterPage(
 }
 
 /** 获取章节 Stats。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function getChapterStats(projectId: string): Promise<ChapterStats | null> {
-  const existing = await pool.query('select 1 from novel where external_id = $1 limit 1', [projectId])
+export async function getChapterStats(novelId: string): Promise<ChapterStatsDto | null> {
+  const existing = await pool.query('select 1 from novel where external_id = $1 limit 1', [novelId])
   if (!existing.rows[0]) {
     return null
   }
@@ -2228,7 +2198,7 @@ export async function getChapterStats(projectId: string): Promise<ChapterStats |
      where n.external_id = $1
      group by v.id, v.sort_order
      order by v.sort_order asc, v.id asc`,
-    [projectId]
+    [novelId]
   )
   const volumes = result.rows.map(row => ({
     volumeId: String(row.volumeId),
@@ -2241,12 +2211,12 @@ export async function getChapterStats(projectId: string): Promise<ChapterStats |
 }
 
 /** 获取continue 章节。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function getContinueChapter(projectId: string): Promise<ChapterSummary | null> {
-  const result = await pool.query<ChapterBaseRow>(
+export async function getContinueChapter(novelId: string): Promise<ChapterSummaryDto | null> {
+  const result = await pool.query<ChapterBaseRecord>(
     `${CHAPTER_BASE_SELECT} where n.external_id = $1 ${CHAPTER_ORDER}`,
-    [projectId]
+    [novelId]
   )
   const chapters = result.rows.map(toChapterSummary)
   const chapter = chapters.find(item => item.status === 'draft')
@@ -2272,19 +2242,19 @@ async function refreshNovelStats(client: PoolClient, novelId: number): Promise<v
 }
 
 /** 添加章节。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param input - 输入
  */
 export async function addChapter(
-  projectId: string,
-  input: { volumeId?: string, title?: string }
-): Promise<Chapter | null> {
+  novelId: string,
+  input: CreateChapterDto
+): Promise<ChapterDto | null> {
   const client = await pool.connect()
   try {
     await client.query('begin')
     const novelResult = await client.query<{ id: number }>(
       'select id from novel where external_id = $1',
-      [projectId]
+      [novelId]
     )
     const novel = novelResult.rows[0]
     if (!novel) {
@@ -2363,12 +2333,13 @@ export async function addChapter(
     await client.query('commit')
     return {
       id: String(chapter.id),
-      projectId,
-      volume: volume.title,
+      novelId,
+      volumeId: String(volume.id),
+      volumeTitle: volume.title,
       title: chapter.title,
-      status: chapter.status as Chapter['status'],
-      words: chapter.wordCount,
-      updatedAt: formatRelativeTime(chapter.updatedAt),
+      status: chapter.status as ChapterSummaryDto['status'],
+      wordCount: chapter.wordCount,
+      updatedAt: toIsoString(chapter.updatedAt),
       summary: chapter.summary,
       content: chapter.content,
       sortOrder
@@ -2387,8 +2358,8 @@ export async function addChapter(
  */
 export async function updateChapter(
   chapterId: string,
-  patch: { title?: string, summary?: string, content?: string }
-): Promise<Chapter | null> {
+  patch: UpdateChapterDto
+): Promise<ChapterDto | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
     return null
@@ -2448,13 +2419,13 @@ export async function updateChapter(
 }
 
 /** 保存任务 章节 草稿。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param taskId - 任务 ID
  * @param revision - 版本标识
  * @param patch - 更新内容
  */
 export async function saveTaskChapterDraft(
-  projectId: string,
+  novelId: string,
   taskId: string,
   revision: string,
   patch: { title: string, summary: string, content: string }
@@ -2463,7 +2434,7 @@ export async function saveTaskChapterDraft(
   try {
     await client.query('begin')
     const novel = await client.query<{ id: number }>(
-      'select id from novel where external_id = $1 for update', [projectId]
+      'select id from novel where external_id = $1 for update', [novelId]
     )
     if (!novel.rows[0]) throw new Error('未找到作品')
     const target = await client.query<{ id: number }>(
@@ -2553,7 +2524,7 @@ export async function submitChapter(chapterId: string): Promise<boolean> {
 export async function moveChapter(
   chapterId: string,
   targetVolumeId: string
-): Promise<Chapter | null> {
+): Promise<ChapterDto | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
     return null
@@ -2804,7 +2775,7 @@ function normalizePreviousIds(
  */
 export async function getPreviousChapterCandidates(
   chapterId: string
-): Promise<ChapterPreviousCandidate[] | null> {
+): Promise<ChapterPreviousCandidateDto[] | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
     return null
@@ -2822,12 +2793,12 @@ export async function getPreviousChapterCandidates(
     id: number
     /** 标题。 */
     title: string
-    /** 分卷。 */
-    volume: string
+    /** 分卷标题。 */
+    volumeTitle: string
     /** 摘要。 */
     summary: string
   }>(
-    `select c.id, c.title, v.title as volume, c.summary
+    `select c.id, c.title, v.title as "volumeTitle", c.summary
      from chapter c
      join chapter_volume cv on cv.chapter_id = c.id and cv.novel_id = c.novel_id
      join volume v on v.id = cv.volume_id and v.novel_id = c.novel_id
@@ -2842,7 +2813,7 @@ export async function getPreviousChapterCandidates(
   return result.rows.slice(0, currentIndex).map(row => ({
     id: String(row.id),
     title: row.title,
-    volume: row.volume,
+    volumeTitle: row.volumeTitle,
     summary: row.summary
   }))
 }
@@ -2850,7 +2821,7 @@ export async function getPreviousChapterCandidates(
 /** 获取章节关系。
  * @param chapterId - 章节 ID
  */
-export async function getChapterRelations(chapterId: string): Promise<ChapterRelations | null> {
+export async function getChapterRelations(chapterId: string): Promise<ChapterRelationsDto | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
     return null
@@ -2916,7 +2887,7 @@ async function replaceChapterNodeRelations(
   client: PoolClient,
   novelId: number,
   chapterId: number,
-  items: ChapterNodeRelation[]
+  items: NonNullable<UpdateChapterRelationsDto['nodeRelations']>
 ): Promise<void> {
   const parsed = items.map(item => ({
     nodeId: parseDbId(item.nodeId),
@@ -3016,8 +2987,8 @@ async function replaceChapterRuleRelations(
  */
 export async function updateChapterRelations(
   chapterId: string,
-  patch: ChapterRelationsPatch
-): Promise<ChapterRelations | null> {
+  patch: UpdateChapterRelationsDto
+): Promise<ChapterRelationsDto | null> {
   const id = parseDbId(chapterId)
   if (id === null) {
     return null

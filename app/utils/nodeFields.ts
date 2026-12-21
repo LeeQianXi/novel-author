@@ -1,25 +1,12 @@
 /** 转换和展示设定节点的字段。 */
-import type { CanonNode, NodeType } from '~/types/studio'
-import { formatNodeFieldValue } from '~/utils/studio'
-
-/** 节点 字段 Row的数据结构。 */
-export interface NodeFieldRow {
-  /** 键。 */
-  key: string
-  /** 显示名称。 */
-  label: string
-  /** 是否必填。 */
-  required: boolean
-  /** 值。 */
-  value: string
-}
+import type { CanonNodeVo, NodeFieldRowVo, NodeTypeVo } from '~/types/vo'
 
 /** 获取节点 字段 Rows。
  * @param nodeType - 节点类型
  * @param node - 节点
  * @param includeEmpty - includeEmpty
  */
-export function getNodeFieldRows(nodeType: NodeType | undefined, node: CanonNode, includeEmpty = false): NodeFieldRow[] {
+export function getNodeFieldRows(nodeType: NodeTypeVo | undefined, node: CanonNodeVo, includeEmpty = false): NodeFieldRowVo[] {
   return (nodeType?.fields ?? [])
     .map(field => ({
       key: field.key,

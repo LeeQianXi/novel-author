@@ -1,16 +1,16 @@
 <!-- 展示章节召回的参考资料。 -->
 <script setup lang="ts">
-import type { SemanticSearchResponse } from '~/types/studio'
+import type { SemanticSearchResponseVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 章节ID。 */
   chapterId: string
   /** 项目ID。 */
-  projectId: string
+  novelId: string
 }>()
 
 const loading = ref(false)
-const result = ref<SemanticSearchResponse | null>(null)
+const result = ref<SemanticSearchResponseVo | null>(null)
 const errorMessage = ref('')
 
 /** 加载recall。 */
@@ -18,9 +18,10 @@ async function loadRecall() {
   loading.value = true
   errorMessage.value = ''
   try {
-    result.value = await $fetch<SemanticSearchResponse>(`/api/chapters/${props.chapterId}/recall`, {
+    const response = await $fetch<SemanticSearchResponseDto | null>(`/api/chapters/${props.chapterId}/recall`, {
       method: 'POST'
     })
+    result.value = response ? toSemanticSearchResponseVo(response) : null
   } catch (error) {
     result.value = null
     errorMessage.value = error instanceof Error ? error.message : '上下文召回失败'
@@ -95,7 +96,7 @@ watch(() => props.chapterId, loadRecall)
             color="neutral"
             variant="outline"
             label="打开语义检索"
-            :to="`/novels/${projectId}/search`"
+            :to="`/novels/${novelId}/search`"
           />
         </template>
       </UEmpty>

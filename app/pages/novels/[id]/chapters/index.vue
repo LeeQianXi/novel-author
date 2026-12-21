@@ -1,30 +1,22 @@
 <!-- 管理分卷和章节列表。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { Chapter, ChapterSummary } from '~/types/studio'
-import {
-  useNovelChapterStatsQuery,
-  useNovelQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { formatVolumeTitle } from '~/utils/studio'
+import type { ChapterSummaryVo } from '~/types/vo'
 
 const route = useRoute()
 const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
-const chapterStatsQuery = useNovelChapterStatsQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
+const chapterStatsQuery = useNovelChapterStatsQuery(novelId)
 await Promise.all([
   novelQuery.refresh(),
   chapterStatsQuery.refresh()
 ])
 const { data: stats } = chapterStatsQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 
 const createOpen = ref(false)
 const createForm = reactive({
@@ -37,7 +29,7 @@ const createSchema = z.object({
 })
 
 const moveOpen = ref(false)
-const movingChapter = ref<ChapterSummary | null>(null)
+const movingChapter = ref<ChapterSummaryVo | null>(null)
 const moveForm = reactive({
   targetVolumeId: ''
 })
@@ -46,16 +38,16 @@ const moveSchema = z.object({
 })
 
 const deleteOpen = ref(false)
-const deletingChapter = ref<ChapterSummary | null>(null)
+const deletingChapter = ref<ChapterSummaryVo | null>(null)
 
 const layoutVersion = ref(0)
 const volumesOpen = ref(false)
 
 const { mutateAsync: createChapterMutation, isLoading: creating } = useMutation({
-  mutation: (input: { volumeId: string, title: string }) => $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, {
+  mutation: async (input: { volumeId: string, title: string }) => toChapterVo(await $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters`, {
     method: 'POST',
     body: input
-  }),
+  })),
   /** on是否成功。 */
   async onSuccess() {
     await refreshChapterData()
@@ -106,7 +98,7 @@ const createVolumeItems = computed(() => (project.value?.volumes ?? [])
 
 const moveTargetItems = computed(() => {
   const currentVolumeId = (project.value?.volumes ?? [])
-    .find(volume => volume.title === movingChapter.value?.volume)?.id
+    .find(volume => volume.title === movingChapter.value?.volumeTitle)?.id
   return (project.value?.volumes ?? [])
     .map((volume, index) => ({
       label: formatVolumeTitle(index, volume.title),
@@ -133,10 +125,10 @@ function handleLayoutChange() {
 /** 刷新章节 数据。 */
 async function refreshChapterData() {
   await Promise.all([
-    queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) }),
-    queryCache.invalidateQueries({ key: queryKeys.chapters(projectId.value) }),
-    queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
-    queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) }),
+    queryCache.invalidateQueries({ key: queryKeys.chapters(novelId.value) }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterStats(novelId.value) }),
+    queryCache.invalidateQueries({ key: queryKeys.novel(novelId.value), exact: true }),
     queryCache.invalidateQueries({ key: queryKeys.dashboard() })
   ])
 }
@@ -155,7 +147,7 @@ function openCreate() {
 /** 打开move。
  * @param chapter - 章节
  */
-function openMove(chapter: ChapterSummary) {
+function openMove(chapter: ChapterSummaryVo) {
   if (isBusy.value || (project.value?.volumes.length ?? 0) < 2) {
     return
   }
@@ -167,7 +159,7 @@ function openMove(chapter: ChapterSummary) {
 /** 打开delete。
  * @param chapter - 章节
  */
-function openDelete(chapter: ChapterSummary) {
+function openDelete(chapter: ChapterSummaryVo) {
   if (isBusy.value) {
     return
   }
@@ -183,7 +175,7 @@ async function createChapter() {
       title: createForm.title.trim()
     })
     createOpen.value = false
-    await navigateTo(`/novels/${projectId.value}/chapters/${chapter.id}`)
+    await navigateTo(`/novels/${novelId.value}/chapters/${chapter.id}`)
   } catch (error) {
     toast.add({
       title: '新建章节失败',
@@ -309,7 +301,7 @@ useHead({
                 class="volume-item"
               >
                 <ChapterVolumeSection
-                  :project-id="projectId"
+                  :novel-id="novelId"
                   :volume="item.volume"
                   :label="item.label"
                   :total="item.count"
@@ -519,7 +511,7 @@ useHead({
 
       <NovelVolumesSlideover
         v-model:open="volumesOpen"
-        :project-id="projectId"
+        :novel-id="novelId"
         :volumes="project.volumes"
         :chapter-counts="chapterCounts"
       />

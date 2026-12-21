@@ -1,25 +1,12 @@
 <!-- 测试模型连接。 -->
 <script setup lang="ts">
-import type { ModelInfo, Provider } from '~/types/studio'
-import { PROVIDER_PROTOCOL_META, PROVIDER_STATUS_META } from '~/utils/studio'
-
-/** 模型 Test 结果的数据结构。 */
-interface ModelTestResult {
-  /** 是否成功。 */
-  ok: boolean
-  /** 输出。 */
-  output?: string
-  /** 错误信息。 */
-  error?: string
-  /** 耗时（毫秒）。 */
-  latencyMs?: number
-}
+import type { ModelInfoVo, ProviderVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 供应方。 */
-  provider: Provider | null
+  provider: ProviderVo | null
   /** 模型列表。 */
-  models: ModelInfo[]
+  models: ModelInfoVo[]
   /** 模型ID。 */
   modelId?: string
 }>()
@@ -76,7 +63,7 @@ async function runTest() {
   hasTested.value = false
   testOutput.value = '正在测试，请稍候…'
   try {
-    const result = await $fetch<ModelTestResult>('/api/models/test', {
+    const result = await $fetch<ModelTestResultDto>('/api/models/test', {
       method: 'POST',
       body: {
         model: selectedModelId.value

@@ -1,22 +1,12 @@
 <!-- 管理作品设置。 -->
 <script setup lang="ts">
-import { useNovelQuery } from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import {
-  COVER_CLASS,
-  COVER_LABEL,
-  formatWordCount,
-  PROJECT_GENRE_LABELS,
-  PROJECT_STATUS_META
-} from '~/utils/studio'
-
 const route = useRoute()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
 await novelQuery.refresh()
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 const editOpen = ref(false)
 
 useHead({
@@ -80,7 +70,7 @@ useHead({
                   类型
                 </dt>
                 <dd class="detail-value">
-                  {{ PROJECT_GENRE_LABELS[project.genre] }}
+                  {{ project.genreLabel }}
                 </dd>
               </div>
               <div class="detail-item">
@@ -89,11 +79,11 @@ useHead({
                 </dt>
                 <dd class="detail-badge">
                   <UBadge
-                    :color="PROJECT_STATUS_META[project.status].color"
+                    :color="NOVEL_STATUS_META[project.status].color"
                     variant="subtle"
                     size="sm"
                   >
-                    {{ PROJECT_STATUS_META[project.status].label }}
+                    {{ NOVEL_STATUS_META[project.status].label }}
                   </UBadge>
                 </dd>
               </div>
@@ -112,9 +102,9 @@ useHead({
                 <dd class="detail-cover">
                   <span
                     class="detail-swatch"
-                    :class="COVER_CLASS[project.cover]"
+                    :class="NOVEL_COVER_CLASS[project.cover]"
                   />
-                  {{ COVER_LABEL[project.cover] }}
+                  {{ NOVEL_COVER_LABEL[project.cover] }}
                 </dd>
               </div>
               <div class="detail-item detail-item--wide">
@@ -138,7 +128,7 @@ useHead({
 
       <NovelSettingsSlideover
         v-model:open="editOpen"
-        :project-id="projectId"
+        :novel-id="novelId"
         :project="project"
       />
     </template>

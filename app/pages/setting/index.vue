@@ -1,10 +1,6 @@
 <!-- 配置工作台全局默认值与本地外观偏好。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { ProjectGenre, WorkspaceSettings } from '~/types/studio'
-import { useWorkspaceSettingsQuery } from '~/composables/useStudioQueries'
-import { queryKeys } from '~/utils/queryKeys'
-import { PROJECT_GENRE_LABELS } from '~/utils/studio'
+import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
 useHead({ title: '工作台设置 · 通用' })
 
@@ -15,13 +11,8 @@ const settingsQuery = useWorkspaceSettingsQuery()
 await settingsQuery.refresh()
 const { data: settings } = settingsQuery
 
-const genreItems = Object.entries(PROJECT_GENRE_LABELS).map(([value, label]) => ({
-  label,
-  value: value as ProjectGenre
-}))
-
 const form = reactive({
-  defaultGenre: 'eastern_mystery' as ProjectGenre,
+  defaultGenre: DEFAULT_NOVEL_GENRE,
   defaultTargetWords: '200000',
   taskRefreshSeconds: '5'
 })
@@ -32,6 +23,10 @@ watch(settings, (value) => {
   form.taskRefreshSeconds = String(value.taskRefreshSeconds)
 }, { immediate: true })
 
+const defaultGenreValid = computed(() => {
+  const value = form.defaultGenre.trim()
+  return value.length > 0 && value.length <= NOVEL_GENRE_MAX_LENGTH
+})
 const targetWordsNumber = computed(() => Number(form.defaultTargetWords))
 const refreshSecondsNumber = computed(() => Number(form.taskRefreshSeconds))
 const targetWordsValid = computed(() => (
@@ -44,17 +39,17 @@ const refreshSecondsValid = computed(() => (
   && refreshSecondsNumber.value >= 1
   && refreshSecondsNumber.value <= 60
 ))
-const formValid = computed(() => targetWordsValid.value && refreshSecondsValid.value)
+const formValid = computed(() => defaultGenreValid.value && targetWordsValid.value && refreshSecondsValid.value)
 
 const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
   mutation: (body: {
     /** 新建作品默认题材。 */
-    defaultGenre: ProjectGenre
+    defaultGenre: string
     /** 新建作品默认目标字数。 */
     defaultTargetWords: number
     /** 任务与审批页刷新间隔（秒）。 */
     taskRefreshSeconds: number
-  }) => $fetch<WorkspaceSettings>('/api/settings', {
+  }) => $fetch<WorkspaceSettingsDto>('/api/settings', {
     method: 'PATCH',
     body
   }),
@@ -68,14 +63,14 @@ async function saveSettings() {
   if (!formValid.value) {
     toast.add({
       title: '请检查设置项',
-      description: '目标字数需为正整数，刷新间隔需为 1–60 之间的整数',
+      description: '题材不能为空且不超过 50 字，目标字数需为正整数，刷新间隔需为 1–60 之间的整数',
       color: 'warning'
     })
     return
   }
   try {
     await saveSettingsMutation({
-      defaultGenre: form.defaultGenre,
+      defaultGenre: form.defaultGenre.trim(),
       defaultTargetWords: targetWordsNumber.value,
       taskRefreshSeconds: refreshSecondsNumber.value
     })
@@ -113,14 +108,24 @@ async function saveSettings() {
           <div class="setting-row__label">
             <label class="setting-row__title">新建作品默认题材</label>
             <p class="setting-row__hint">
-              新建作品表单中「类型」的初始选项
+              新建作品表单中「类型」的初始值，可自由填写任意题材
             </p>
           </div>
-          <USelect
-            v-model="form.defaultGenre"
-            :items="genreItems"
-            class="w-full"
-          />
+          <div class="setting-row__control">
+            <UInput
+              v-model="form.defaultGenre"
+              :maxlength="NOVEL_GENRE_MAX_LENGTH"
+              placeholder="例如：东方悬疑"
+              class="w-full"
+              :color="defaultGenreValid ? undefined : 'error'"
+            />
+            <p
+              v-if="!defaultGenreValid"
+              class="setting-row__error"
+            >
+              请输入不超过 50 字的题材
+            </p>
+          </div>
         </div>
 
         <div class="setting-row">

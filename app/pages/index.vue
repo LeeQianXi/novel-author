@@ -1,13 +1,7 @@
 <!-- 展示工作台首页。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { Project, ProjectGenre } from '~/types/studio'
-import { PROJECT_GENRES } from '~/types/enums'
-import { useDashboardQuery, useWorkspaceSettingsQuery } from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, PROJECT_GENRE_LABELS, formatWordCount, TASK_STATUS_META } from '~/utils/studio'
+import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
 useHead({ title: '工作台' })
 
@@ -21,29 +15,24 @@ const form = reactive<{
   /** 标题。 */
   title: string
   /** 题材。 */
-  genre: ProjectGenre
+  genre: string
   /** 前情提要。 */
   premise: string
   /** target字数。 */
   targetWords: number
 }>({
   title: '',
-  genre: PROJECT_GENRES[0],
+  genre: DEFAULT_NOVEL_GENRE,
   premise: '',
   targetWords: 200000
 })
 
-const projectSchema = z.object({
+const novelSchema = z.object({
   title: z.string().trim().min(1, '请先填写作品名称'),
-  genre: z.enum(PROJECT_GENRES, '请选择作品类型'),
+  genre: z.string().trim().min(1, '请填写作品类型').max(NOVEL_GENRE_MAX_LENGTH, '作品类型过长'),
   premise: z.string(),
   targetWords: z.number().positive('目标字数必须大于 0')
 })
-
-const genreItems = PROJECT_GENRES.map(genre => ({
-  label: PROJECT_GENRE_LABELS[genre],
-  value: genre
-}))
 
 const settingsQuery = useWorkspaceSettingsQuery()
 const dashboardQuery = useDashboardQuery()
@@ -80,10 +69,10 @@ const totalWords = computed(() => novels.value.reduce((total, project) => total 
 const totalChapters = computed(() => novels.value.reduce((total, project) => total + project.chapterCount, 0))
 
 /** 处理项目 标题。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-function projectTitle(projectId: string) {
-  return novels.value.find(project => project.id === projectId)?.title ?? ''
+function projectTitle(novelId: string) {
+  return novels.value.find(project => project.id === novelId)?.title ?? ''
 }
 
 const stats = computed(() => [
@@ -119,11 +108,11 @@ const stats = computed(() => [
   }
 ])
 
-const { mutateAsync: createProjectMutation, isLoading: creating } = useMutation({
-  mutation: (body: z.infer<typeof projectSchema>) => $fetch<Project>('/api/novels', {
+const { mutateAsync: createNovelMutation, isLoading: creating } = useMutation({
+  mutation: async (body: z.infer<typeof novelSchema>) => toNovelVo(await $fetch<NovelDto>('/api/novels', {
     method: 'POST',
     body
-  }),
+  })),
   /** 处理on 是否成功。
    * @param project - 项目
    */
@@ -137,9 +126,9 @@ const { mutateAsync: createProjectMutation, isLoading: creating } = useMutation(
 })
 
 /** 创建项目。 */
-async function createProject() {
+async function createNovel() {
   try {
-    const project = await createProjectMutation({ ...form })
+    const project = await createNovelMutation({ ...form })
     newOpen.value = false
     form.title = ''
     form.premise = ''
@@ -244,7 +233,7 @@ async function createProject() {
                   :key="item.id"
                 >
                   <NuxtLink
-                    :to="`/novels/${item.projectId}/tasks?tab=approvals`"
+                    :to="`/novels/${item.novelId}/tasks?tab=approvals`"
                     class="block px-4 py-3 transition hover:bg-elevated"
                   >
                     <div class="flex items-center gap-2">
@@ -255,13 +244,13 @@ async function createProject() {
                       >
                         {{ APPROVAL_KIND_META[item.kind] }}
                       </UBadge>
-                      <span class="ml-auto text-[11px] text-dimmed">{{ item.createdAt }}</span>
+                      <span class="ml-auto text-[11px] text-dimmed">{{ item.createdAtLabel }}</span>
                     </div>
                     <p class="mt-1.5 text-sm font-medium text-highlighted">
                       {{ item.title }}
                     </p>
                     <p class="mt-1 truncate text-xs text-muted">
-                      {{ projectTitle(item.projectId) }}
+                      {{ projectTitle(item.novelId) }}
                     </p>
                   </NuxtLink>
                 </li>
@@ -302,13 +291,13 @@ async function createProject() {
                     >
                       {{ TASK_STATUS_META[task.status].label }}
                     </UBadge>
-                    <span class="ml-auto text-[11px] text-dimmed">{{ task.updatedAt }}</span>
+                    <span class="ml-auto text-[11px] text-dimmed">{{ task.updatedAtLabel }}</span>
                   </div>
                   <p class="mt-1.5 text-sm font-medium text-highlighted">
                     {{ task.title }}
                   </p>
                   <p class="mt-1 text-xs text-dimmed">
-                    {{ projectTitle(task.projectId) }} · {{ task.model ?? '等待模型池领取' }}
+                    {{ projectTitle(task.novelId) }} · {{ task.model ?? '等待模型池领取' }}
                   </p>
                   <UProgress
                     v-if="task.progress"
@@ -335,10 +324,10 @@ async function createProject() {
           <template #body>
             <UForm
               id="new-project-form"
-              :schema="projectSchema"
+              :schema="novelSchema"
               :state="form"
               class="space-y-4"
-              @submit="createProject"
+              @submit="createNovel"
             >
               <UFormField
                 label="作品名称"
@@ -357,9 +346,10 @@ async function createProject() {
                   label="类型"
                   name="genre"
                 >
-                  <USelect
+                  <UInput
                     v-model="form.genre"
-                    :items="genreItems"
+                    :maxlength="NOVEL_GENRE_MAX_LENGTH"
+                    placeholder="例如：东方悬疑、科幻、公路冒险"
                     class="w-full"
                   />
                 </UFormField>

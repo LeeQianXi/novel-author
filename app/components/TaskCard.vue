@@ -1,9 +1,8 @@
 <!-- 展示任务状态与结果。 -->
 <script setup lang="ts">
-import type { Task } from '~/types/studio'
-import { TASK_STATUS_META } from '~/utils/studio'
+import type { TaskVo } from '~/types/vo'
 
-defineProps<{ task: Task }>()
+defineProps<{ task: TaskVo }>()
 </script>
 
 <template>
@@ -21,7 +20,7 @@ defineProps<{ task: Task }>()
         >
           {{ TASK_STATUS_META[task.status].label }}
         </UBadge>
-        <span class="task-card__time">{{ task.updatedAt }}</span>
+        <span class="task-card__time">{{ task.updatedAtLabel }}</span>
       </div>
     </template>
 

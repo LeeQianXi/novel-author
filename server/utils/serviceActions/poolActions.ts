@@ -1,8 +1,5 @@
 /** 注册 Planner 使用的任务派发与任务查看动作。 */
 import { z } from 'zod'
-import { completeGoal, getGoal } from '../repository/goalRepository.ts'
-import { listProjectTasks, pushProjectTask } from '../repository/taskRepository.ts'
-import { actionService } from '../actionService.ts'
 
 /** 注册模型池 Actions。 */
 export function registerPoolActions() {
@@ -24,8 +21,8 @@ export function registerPoolActions() {
       if (!goal) {
         throw new Error('未找到当前目标')
       }
-      const task = await pushProjectTask({
-        projectId: context.novelId,
+      const task = await pushNovelTask({
+        novelId: context.novelId,
         goalId: goal.id,
         title: input.task,
         model: null,
@@ -36,7 +33,7 @@ export function registerPoolActions() {
   })
 
   actionService.register({
-    name: 'list_project_tasks',
+    name: 'list_novel_tasks',
     title: '查看任务池',
     description: '读取当前目标下已放入任务池的任务状态、进度和交接摘要。',
     inputSchema: z.strictObject({}),
@@ -47,7 +44,7 @@ export function registerPoolActions() {
      */
     async execute(_input, context) {
       if (context.goalId === null) throw new Error('当前没有目标')
-      const tasks = (await listProjectTasks(context.novelId)).filter(task => task.goalId === context.goalId)
+      const tasks = (await listNovelTasks(context.novelId)).filter(task => task.goalId === context.goalId)
       return {
         tasks: tasks.map(({ id, title, status, progress, summary }) => ({
           id, title, status, progress, summary

@@ -1,27 +1,21 @@
 <!-- 编辑章节正文和关联资料。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import type { Chapter, SaveStatus } from '~/types/studio'
-import { useChapterQuery, useNovelQuery } from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { countWords, formatVolumeTitle } from '~/utils/studio'
+import type { ChapterVo } from '~/types/vo'
 
 const route = useRoute()
 const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
 const chapterId = computed(() => String(route.params.chapterId))
 const chapterQuery = useChapterQuery(chapterId)
 await Promise.all([
   novelQuery.refresh(),
   chapterQuery.refresh().catch(() => undefined)
 ])
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 const chapter = computed(() => chapterQuery.data.value ?? null)
 
 /** 处理分卷 显示名称。
@@ -55,7 +49,7 @@ const saveStatusMeta = computed<{ label: string, tone: SaveStatus }>(() => {
 })
 
 const { mutateAsync: saveChapterMutation } = useMutation({
-  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch(`/api/chapters/${input.id}`, {
+  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch<ChapterDto>(`/api/chapters/${input.id}`, {
     method: 'PATCH',
     body: {
       title: input.title,
@@ -63,12 +57,12 @@ const { mutateAsync: saveChapterMutation } = useMutation({
       content: input.content
     }
   }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) })
 })
 
 const { mutateAsync: submitChapterMutation } = useMutation({
   mutation: (id: string) => $fetch(`/api/chapters/${id}/submit`, { method: 'POST' }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) })
 })
 
 /** 保存章节。
@@ -150,7 +144,7 @@ const title = computed({
     if (!chapter.value) {
       return
     }
-    updateChapterInCache(chapter.value.id, { title: value, updatedAt: '刚刚' })
+    updateChapterInCache(chapter.value.id, { title: value, updatedAtLabel: '刚刚' })
     scheduleChapterSave(chapter.value.id)
   }
 })
@@ -163,8 +157,8 @@ const content = computed({
     }
     updateChapterInCache(chapter.value.id, {
       content: value,
-      words: countWords(value),
-      updatedAt: '刚刚'
+      wordCount: countWords(value),
+      updatedAtLabel: '刚刚'
     })
     scheduleChapterSave(chapter.value.id)
   }
@@ -176,7 +170,7 @@ const summary = computed({
     if (!chapter.value) {
       return
     }
-    updateChapterInCache(chapter.value.id, { summary: value, updatedAt: '刚刚' })
+    updateChapterInCache(chapter.value.id, { summary: value, updatedAtLabel: '刚刚' })
     scheduleChapterSave(chapter.value.id)
   }
 })
@@ -185,8 +179,8 @@ const summary = computed({
  * @param id - ID
  * @param patch - 更新内容
  */
-function updateChapterInCache(id: string, patch: Partial<Chapter>) {
-  queryCache.setQueryData<Chapter | undefined>(queryKeys.chapter(id), (current) => {
+function updateChapterInCache(id: string, patch: Partial<ChapterVo>) {
+  queryCache.setQueryData<ChapterVo | undefined>(queryKeys.chapter(id), (current) => {
     return current ? { ...current, ...patch } : current
   })
 }
@@ -207,7 +201,7 @@ async function submit() {
   }
   await flushChapterSaves()
   await submitChapterMutation(chapter.value.id)
-  updateChapterInCache(chapter.value.id, { status: 'review', updatedAt: '刚刚' })
+  updateChapterInCache(chapter.value.id, { status: 'review', updatedAtLabel: '刚刚' })
   toast.add({
     title: '已标记为待审',
     color: 'success'
@@ -239,7 +233,7 @@ function generate() {
             color="neutral"
             variant="ghost"
             size="sm"
-            :to="`/novels/${projectId}/chapters`"
+            :to="`/novels/${novelId}/chapters`"
             aria-label="返回章节目录"
           />
         </template>
@@ -275,7 +269,7 @@ function generate() {
               class="editor__sheet"
             >
               <div class="editor__meta">
-                <span>{{ volumeLabel(chapter.volume) }}</span>
+                <span>{{ volumeLabel(chapter.volumeTitle) }}</span>
                 <ChapterStatusBadge :status="chapter.status" />
               </div>
 
@@ -301,7 +295,7 @@ function generate() {
 
               <div class="editor__stats">
                 <span>{{ countWords(chapter.content) }} 字</span>
-                <span>最后编辑 {{ chapter.updatedAt }}</span>
+                <span>最后编辑 {{ chapter.updatedAtLabel }}</span>
               </div>
 
               <UTextarea
@@ -329,7 +323,7 @@ function generate() {
                   <UButton
                     icon="i-lucide-arrow-left"
                     label="返回章节目录"
-                    :to="`/novels/${projectId}/chapters`"
+                    :to="`/novels/${novelId}/chapters`"
                   />
                 </template>
               </UEmpty>
@@ -348,7 +342,7 @@ function generate() {
               </div>
               <ChapterRelationsPanel
                 :chapter-id="chapterId"
-                :project-id="projectId"
+                :novel-id="novelId"
               />
             </div>
           </aside>
@@ -363,7 +357,7 @@ function generate() {
             <span
               v-if="chapter"
               class="editor__volume"
-            >{{ volumeLabel(chapter.volume) }}</span>
+            >{{ volumeLabel(chapter.volumeTitle) }}</span>
           </div>
           <div class="editor__actions">
             <span class="editor__save">
@@ -393,7 +387,7 @@ function generate() {
             <ChapterRelationsPanel
               v-if="chapter"
               :chapter-id="chapterId"
-              :project-id="projectId"
+              :novel-id="novelId"
             />
           </template>
         </USlideover>

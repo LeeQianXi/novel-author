@@ -1,10 +1,10 @@
 <!-- 展示节点类型。 -->
 <script setup lang="ts">
-import type { NodeType } from '~/types/studio'
+import type { NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 类型。 */
-  type: NodeType
+  type: NodeTypeVo
   /** 节点数量。 */
   nodeCount: number
   /** canMoveUp。 */
@@ -17,7 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   /** 编辑操作。 */
-  edit: [type: NodeType]
+  edit: [type: NodeTypeVo]
   /** 移动操作。 */
   move: [direction: 'up' | 'down']
 }>()
@@ -70,7 +70,7 @@ const emit = defineEmits<{
     </template>
     <template #leading>
       <NuxtLink
-        :to="`/novels/${type.projectId}/nodes/${type.type}`"
+        :to="`/novels/${type.novelId}/nodes/${type.type}`"
         class="node-type-card__link"
       >
         {{ type.name }}

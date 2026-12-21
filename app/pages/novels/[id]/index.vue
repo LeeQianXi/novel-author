@@ -1,33 +1,18 @@
 <!-- 展示小说项目概览。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { Chapter } from '~/types/studio'
-import {
-  useNovelApprovalsQuery,
-  useNovelChapterStatsQuery,
-  useNovelContinueChapterQuery,
-  useNovelNodesQuery,
-  useNovelNodeTypesQuery,
-  useNovelQuery,
-  useNovelTasksQuery
-} from '~/composables/useStudioQueries'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, PROJECT_GENRE_LABELS, formatVolumeTitle, formatWordCount, PROJECT_STATUS_META } from '~/utils/studio'
-
 const route = useRoute()
 const router = useRouter()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
-const chapterStatsQuery = useNovelChapterStatsQuery(projectId)
-const continueChapterQuery = useNovelContinueChapterQuery(projectId)
-const approvalsQuery = useNovelApprovalsQuery(projectId)
-const nodesQuery = useNovelNodesQuery(projectId)
-const nodeTypesQuery = useNovelNodeTypesQuery(projectId)
-const tasksQuery = useNovelTasksQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
+const chapterStatsQuery = useNovelChapterStatsQuery(novelId)
+const continueChapterQuery = useNovelContinueChapterQuery(novelId)
+const approvalsQuery = useNovelApprovalsQuery(novelId)
+const nodesQuery = useNovelNodesQuery(novelId)
+const nodeTypesQuery = useNovelNodeTypesQuery(novelId)
+const tasksQuery = useNovelTasksQuery(novelId)
 await Promise.all([
   novelQuery.refresh(),
   chapterStatsQuery.refresh(),
@@ -42,7 +27,7 @@ const { data: approvals } = approvalsQuery
 const { data: allNodes } = nodesQuery
 const { data: nodeTypes } = nodeTypesQuery
 const { data: tasks } = tasksQuery
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value)
 
 useHead({ title: () => project.value ? `${project.value.title} · 概览` : '作品概览' })
 
@@ -105,15 +90,15 @@ const stats = computed(() => {
 })
 
 const { mutateAsync: createChapterMutation, isLoading: creatingChapter } = useMutation({
-  mutation: () => $fetch<Chapter>(`/api/novels/${projectId.value}/chapters`, { method: 'POST' }),
+  mutation: async () => toChapterVo(await $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters`, { method: 'POST' })),
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.chapterStats(projectId.value) }),
-      queryCache.invalidateQueries({ key: queryKeys.continueChapter(projectId.value) }),
-      queryCache.invalidateQueries({ key: queryKeys.novel(projectId.value), exact: true }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.continueChapter(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.novel(novelId.value), exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterPages(projectId.value) })
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) })
     ])
   }
 })
@@ -121,7 +106,7 @@ const { mutateAsync: createChapterMutation, isLoading: creatingChapter } = useMu
 /** new章节。 */
 async function newChapter() {
   const chapter = await createChapterMutation()
-  router.push(`/novels/${projectId.value}/chapters/${chapter.id}`)
+  router.push(`/novels/${novelId.value}/chapters/${chapter.id}`)
 }
 
 const layoutVersion = ref(0)
@@ -165,13 +150,13 @@ function handleLayoutChange() {
         <header class="overview__header">
           <div class="overview__meta">
             <UBadge
-              :color="PROJECT_STATUS_META[project.status].color"
+              :color="NOVEL_STATUS_META[project.status].color"
               variant="subtle"
               size="sm"
             >
-              {{ PROJECT_STATUS_META[project.status].label }}
+              {{ NOVEL_STATUS_META[project.status].label }}
             </UBadge>
-            <span>{{ PROJECT_GENRE_LABELS[project.genre] }}</span>
+            <span>{{ project.genreLabel }}</span>
             <span>· {{ project.volumes.length }} 卷</span>
           </div>
           <p class="overview__premise">
@@ -217,7 +202,7 @@ function handleLayoutChange() {
                 class="volume-item"
               >
                 <ChapterVolumeSection
-                  :project-id="projectId"
+                  :novel-id="novelId"
                   :volume="item.volume"
                   :label="item.label"
                   :total="item.count"
@@ -332,7 +317,7 @@ function handleLayoutChange() {
                       >
                         {{ APPROVAL_KIND_META[item.kind] }}
                       </UBadge>
-                      <span class="approval-time">{{ item.createdAt }}</span>
+                      <span class="approval-time">{{ item.createdAtLabel }}</span>
                     </div>
                     <p class="approval-title">
                       {{ item.title }}

@@ -1,35 +1,6 @@
 /** 构建、刷新和检索小说内容的向量索引。 */
 import { createHash } from 'node:crypto'
-import type {
-  CanonNode,
-  Chapter,
-  EmbeddingIndexStatus,
-  EmbeddingSourceType,
-  ModelInfo,
-  Provider,
-  SemanticSearchResponse,
-  SemanticSearchResult
-} from '../../app/types/studio'
-import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
-import {
-  getEmbeddingIndexStats,
-  getStoredEmbeddings,
-  hasStoredEmbeddings,
-  searchStoredEmbeddings,
-  replaceStoredEmbeddings
-} from './repository/embeddingRepository.ts'
-import type { StoredEmbeddingRecord, StoredEmbeddingSearchResult } from './repository/embeddingRepository.ts'
-import { getModel, getProvider, getProviderCredential, resolveModelRef } from './modelCatalog'
-import { providerNeedsApiKey } from './providerClient'
-import { getWorkspaceSettings } from './repository/settingRepository.ts'
-import {
-  getChapterDetail,
-  getNode,
-  getProjectChapters,
-  listNodes,
-  listNodeTypes,
-  projectExists
-} from './repository/worksRepository.ts'
+import { EMBEDDING_DIMENSIONS } from '#shared/constants'
 
 const CHUNK_SIZE = 1000
 const CHUNK_OVERLAP = 100
@@ -40,9 +11,9 @@ const AUTO_INDEX_DELAY = 1500
 /** 向量 配置的数据结构。 */
 interface EmbeddingConfig {
   /** 供应方。 */
-  provider: Provider
+  provider: ProviderDto
   /** 模型。 */
-  model: ModelInfo
+  model: ModelInfoDto
   /** API键。 */
   apiKey: string | null
 }
@@ -64,7 +35,7 @@ interface SourcePlan {
   /** 来源ID。 */
   sourceId: string
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 标题。 */
   title: string
   /** 来源摘要。 */
@@ -150,7 +121,7 @@ function chunkText(text: string) {
 /** 处理章节 向量 Text。
  * @param chapter - 章节
  */
-function chapterEmbeddingText(chapter: Chapter) {
+function chapterEmbeddingText(chapter: ChapterDto) {
   return [chapter.title, chapter.summary, chapter.content]
     .map(part => part.trim())
     .filter(Boolean)
@@ -160,7 +131,7 @@ function chapterEmbeddingText(chapter: Chapter) {
 /** 处理章节 Recall 查询 Text。
  * @param chapter - 章节
  */
-function chapterRecallQueryText(chapter: Chapter) {
+function chapterRecallQueryText(chapter: ChapterDto) {
   return [chapter.title, chapter.summary, chapter.content.slice(0, 2000)]
     .map(part => part.trim())
     .filter(Boolean)
@@ -170,7 +141,7 @@ function chapterRecallQueryText(chapter: Chapter) {
 /** 处理节点 向量 Text。
  * @param node - 节点
  */
-function nodeEmbeddingText(node: CanonNode) {
+function nodeEmbeddingText(node: CanonNodeDto) {
   const dataLines = Object.entries(node.data)
     .map(([key, value]) => {
       if (value === null || value === undefined || value === '') {
@@ -188,14 +159,14 @@ function nodeEmbeddingText(node: CanonNode) {
 /** 处理来源 Plan From Text。
  * @param sourceType - 来源类型
  * @param sourceId - 来源 ID
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param title - 标题
  * @param text - 文本
  */
 function sourcePlanFromText(
   sourceType: EmbeddingSourceType,
   sourceId: string,
-  projectId: string,
+  novelId: string,
   title: string,
   text: string
 ): SourcePlan {
@@ -207,7 +178,7 @@ function sourcePlanFromText(
   return {
     sourceType,
     sourceId,
-    projectId,
+    novelId,
     title,
     sourceHash: hashText(text),
     chunks
@@ -226,7 +197,7 @@ async function buildSourcePlan(ref: SourceRef): Promise<SourcePlan | null> {
     return sourcePlanFromText(
       'chapter',
       chapter.id,
-      chapter.projectId,
+      chapter.novelId,
       chapter.title,
       chapterEmbeddingText(chapter)
     )
@@ -238,7 +209,7 @@ async function buildSourcePlan(ref: SourceRef): Promise<SourcePlan | null> {
   return sourcePlanFromText(
     'node',
     node.id,
-    node.projectId,
+    node.novelId,
     node.name,
     nodeEmbeddingText(node)
   )
@@ -272,17 +243,17 @@ async function resolveEmbeddingConfig(): Promise<EmbeddingConfig> {
   }
   const provider = await getProvider(model.providerId)
   if (!provider) {
-    throw new Error('向量化模型所属的 Provider 不存在')
+    throw new Error('向量化模型所属的 ProviderDto 不存在')
   }
   if (provider.protocol === 'anthropic') {
     throw new Error('Anthropic 暂不支持 Embedding API，请改用 OpenAI 兼容或 Ollama 模型')
   }
   if (!provider.baseUrl.trim()) {
-    throw new Error('向量化 Provider 未配置 Base URL')
+    throw new Error('向量化 ProviderDto 未配置 Base URL')
   }
   const apiKey = await getProviderCredential(provider.id)
   if (!apiKey && providerNeedsApiKey(provider)) {
-    throw new Error('向量化 Provider 未配置 API Key')
+    throw new Error('向量化 ProviderDto 未配置 API Key')
   }
   return { provider, model, apiKey }
 }
@@ -290,7 +261,7 @@ async function resolveEmbeddingConfig(): Promise<EmbeddingConfig> {
 /** 处理向量 Endpoint。
  * @param provider - 供应方
  */
-function embeddingEndpoint(provider: Provider) {
+function embeddingEndpoint(provider: ProviderDto) {
   const baseUrl = provider.baseUrl.trim().replace(/\/+$/, '')
   if (provider.protocol === 'ollama') {
     return `${baseUrl}/api/embed`
@@ -302,7 +273,7 @@ function embeddingEndpoint(provider: Provider) {
  * @param provider - 供应方
  * @param apiKey - API 键
  */
-function embeddingHeaders(provider: Provider, apiKey: string | null) {
+function embeddingHeaders(provider: ProviderDto, apiKey: string | null) {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (provider.protocol === 'ollama') {
     return headers
@@ -390,7 +361,7 @@ async function requestEmbeddings(
     try {
       payload = JSON.parse(text) as Record<string, unknown>
     } catch {
-      throw new Error('Embedding Provider 返回的不是合法 JSON')
+      throw new Error('Embedding ProviderDto 返回的不是合法 JSON')
     }
 
     let rawEmbeddings: unknown[] = []
@@ -467,20 +438,20 @@ function sourceKey(sourceType: EmbeddingSourceType, sourceId: string) {
 }
 
 /** 刷新sources。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param refs - 引用列表
  * @param config - 配置
- * @param replaceProject - replace 项目
+ * @param replaceAll - replace 项目
  */
 async function refreshSources(
-  projectId: string,
+  novelId: string,
   refs: SourceRef[],
   config: EmbeddingConfig,
-  replaceProject: boolean
+  replaceAll: boolean
 ) {
   const plans = (await Promise.all(refs.map(ref => buildSourcePlan(ref))))
     .filter((plan): plan is SourcePlan => Boolean(plan))
-  const existing = await getStoredEmbeddings(projectId)
+  const existing = await getStoredEmbeddings(novelId)
   const vectorByHash = new Map<string, number[]>()
   for (const record of existing) {
     if (record.vector.length === EMBEDDING_DIMENSIONS) {
@@ -525,8 +496,8 @@ async function refreshSources(
     }
   }
 
-  await replaceStoredEmbeddings(projectId, records, {
-    replaceProject,
+  await replaceStoredEmbeddings(novelId, records, {
+    replaceAll,
     sourceRefs: plans.map(plan => ({
       sourceType: plan.sourceType,
       sourceId: plan.sourceId
@@ -544,38 +515,38 @@ function snippet(text: string) {
 }
 
 /** 处理结果 Href。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param sourceType - 来源类型
  * @param sourceId - 来源 ID
  */
-async function resultHref(projectId: string, sourceType: EmbeddingSourceType, sourceId: string) {
+async function resultHref(novelId: string, sourceType: EmbeddingSourceType, sourceId: string) {
   if (sourceType === 'chapter') {
-    return `/novels/${projectId}/chapters/${sourceId}`
+    return `/novels/${novelId}/chapters/${sourceId}`
   }
   const node = await getNode(sourceId)
-  const nodeTypes = await listNodeTypes(projectId)
+  const nodeTypes = await listNodeTypes(novelId)
   const nodeType = nodeTypes.find(item => item.id === node?.nodeTypeId)
   return nodeType
-    ? `/novels/${projectId}/nodes/${nodeType.type}`
-    : `/novels/${projectId}/nodes`
+    ? `/novels/${novelId}/nodes/${nodeType.type}`
+    : `/novels/${novelId}/nodes`
 }
 
 /** 检索vector Records。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param config - 配置
  * @param queryVector - 查询 Vector
  * @param limit - 数量上限
  * @param options - 选项
  */
 async function searchVectorRecords(
-  projectId: string,
+  novelId: string,
   config: EmbeddingConfig,
   queryVector: number[],
   limit: number,
   options: { chapterIds?: string[] } = {}
-): Promise<SemanticSearchResult[]> {
+): Promise<SemanticSearchResultDto[]> {
   const records = await searchStoredEmbeddings(
-    projectId,
+    novelId,
     queryVector,
     { limit, chapterIds: options.chapterIds }
   )
@@ -597,40 +568,20 @@ async function searchVectorRecords(
       title: record.title,
       snippet: snippet(record.text),
       score: Math.round(record.score * 10_000) / 10_000,
-      href: await resultHref(projectId, record.sourceType, record.sourceId),
+      href: await resultHref(novelId, record.sourceType, record.sourceId),
       chunkIndex: record.chunkIndex
     })))
 }
 
-/** 格式化索引 时间。
- * @param value - 值
- */
-function formatIndexTime(value: Date | null) {
-  if (!value) {
-    return null
-  }
-  const elapsed = Math.max(0, Date.now() - value.getTime())
-  if (elapsed < 60_000) {
-    return '刚刚'
-  }
-  if (elapsed < 3_600_000) {
-    return `${Math.max(1, Math.round(elapsed / 60_000))} 分钟前`
-  }
-  if (elapsed < 86_400_000) {
-    return `${Math.max(1, Math.round(elapsed / 3_600_000))} 小时前`
-  }
-  return `${Math.max(1, Math.round(elapsed / 86_400_000))} 天前`
-}
-
 /** 获取向量 索引 状态。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function getEmbeddingIndexStatus(projectId: string): Promise<EmbeddingIndexStatus | null> {
-  if (!(await projectExists(projectId))) {
+export async function getEmbeddingIndexStatus(novelId: string): Promise<EmbeddingIndexStatusDto | null> {
+  if (!(await novelExists(novelId))) {
     return null
   }
   const { config, reason } = await tryResolveEmbeddingConfig()
-  const base: EmbeddingIndexStatus = {
+  const base: EmbeddingIndexStatusDto = {
     configured: Boolean(config),
     reason,
     modelId: config?.model.id ?? null,
@@ -645,13 +596,13 @@ export async function getEmbeddingIndexStatus(projectId: string): Promise<Embedd
   if (!config) {
     return base
   }
-  const stats = await getEmbeddingIndexStats(projectId)
+  const stats = await getEmbeddingIndexStats(novelId)
   return {
     ...base,
     chunks: stats.chunks,
     chapters: stats.chapters,
     nodes: stats.nodes,
-    lastIndexedAt: formatIndexTime(stats.lastIndexedAt)
+    lastIndexedAt: stats.lastIndexedAt ? stats.lastIndexedAt.toISOString() : null
   }
 }
 
@@ -669,38 +620,38 @@ export async function refreshEmbeddingSource(
     return null
   }
   const config = await resolveEmbeddingConfig()
-  const records = await refreshSources(plan.projectId, [ref], config, false)
+  const records = await refreshSources(plan.novelId, [ref], config, false)
   return { chunks: records.length }
 }
 
 /** 重建项目 向量列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  */
-export async function rebuildProjectEmbeddings(projectId: string) {
-  if (!(await projectExists(projectId))) {
+export async function rebuildNovelEmbeddings(novelId: string) {
+  if (!(await novelExists(novelId))) {
     return null
   }
   const config = await resolveEmbeddingConfig()
-  const chapters = await getProjectChapters(projectId)
-  const nodes = await listNodes(projectId)
+  const chapters = await getNovelChapters(novelId)
+  const nodes = await listNodes(novelId)
   const refs: SourceRef[] = [
     ...chapters.map(chapter => ({ sourceType: 'chapter' as const, sourceId: chapter.id })),
     ...nodes.map(node => ({ sourceType: 'node' as const, sourceId: node.id }))
   ]
-  await refreshSources(projectId, refs, config, true)
-  return getEmbeddingIndexStatus(projectId)
+  await refreshSources(novelId, refs, config, true)
+  return getEmbeddingIndexStatus(novelId)
 }
 
 /** 检索项目 向量列表。
- * @param projectId - 项目 ID
+ * @param novelId - 项目 ID
  * @param query - 查询
  * @param limit - 数量上限
  */
-export async function searchProjectEmbeddings(
-  projectId: string,
+export async function searchNovelEmbeddings(
+  novelId: string,
   query: string,
   limit = 8
-): Promise<SemanticSearchResponse> {
+): Promise<SemanticSearchResponseDto> {
   const { config, reason } = await tryResolveEmbeddingConfig()
   if (!config) {
     return { available: false, reason, modelId: null, results: [] }
@@ -709,7 +660,7 @@ export async function searchProjectEmbeddings(
   if (!text) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
-  if (!(await hasStoredEmbeddings(projectId))) {
+  if (!(await hasStoredEmbeddings(novelId))) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])
@@ -721,7 +672,7 @@ export async function searchProjectEmbeddings(
     reason: null,
     modelId: config.model.id,
     results: await searchVectorRecords(
-      projectId,
+      novelId,
       config,
       queryVector,
       limit
@@ -736,7 +687,7 @@ export async function searchProjectEmbeddings(
 export async function recallChapterContext(
   chapterId: string,
   limit = 8
-): Promise<SemanticSearchResponse | null> {
+): Promise<SemanticSearchResponseDto | null> {
   const chapter = await getChapterDetail(chapterId)
   if (!chapter) {
     return null
@@ -749,12 +700,12 @@ export async function recallChapterContext(
   if (!text) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
-  const orderedChapters = await getProjectChapters(chapter.projectId)
+  const orderedChapters = await getNovelChapters(chapter.novelId)
   const currentIndex = orderedChapters.findIndex(item => item.id === chapterId)
   const previousChapterIds = new Set(
     orderedChapters.slice(0, Math.max(0, currentIndex)).map(item => item.id)
   )
-  if (!(await hasStoredEmbeddings(chapter.projectId))) {
+  if (!(await hasStoredEmbeddings(chapter.novelId))) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])
@@ -762,7 +713,7 @@ export async function recallChapterContext(
     return { available: false, reason: '未能生成查询向量', modelId: config.model.id, results: [] }
   }
   const results = await searchVectorRecords(
-    chapter.projectId,
+    chapter.novelId,
     config,
     queryVector,
     limit,

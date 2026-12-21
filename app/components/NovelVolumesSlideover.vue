@@ -1,12 +1,12 @@
 <!-- 通过侧滑层管理作品分卷。 -->
 <script setup lang="ts">
-import type { Volume } from '~/types/studio'
+import type { VolumeVo } from '~/types/vo'
 
 defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 分卷列表。 */
-  volumes: Volume[]
+  volumes: VolumeVo[]
   /** 章节数量。 */
   chapterCounts: Record<string, number>
 }>()
@@ -23,7 +23,7 @@ const open = defineModel<boolean>('open', { required: true })
   >
     <template #body>
       <NovelVolumesSection
-        :project-id="projectId"
+        :novel-id="novelId"
         :volumes="volumes"
         :chapter-counts="chapterCounts"
       />

@@ -1,21 +1,18 @@
 <!-- 组织设定节点列表。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { CanonNode, Level, NodeType } from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
-import { formatNodeFieldValue } from '~/utils/studio'
+import type { CanonNodeVo, LevelVo, NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 类型ID。 */
   typeId: string
   /** 节点列表。 */
-  nodes: CanonNode[]
+  nodes: CanonNodeVo[]
   /** 节点类型列表。 */
-  nodeTypes: NodeType[]
+  nodeTypes: NodeTypeVo[]
   /** 层级列表。 */
-  levels: Level[]
+  levels: LevelVo[]
 }>()
 
 const toast = useToast()
@@ -51,7 +48,7 @@ function levelById(levelId: string) {
 /** 处理searchable 数据。
  * @param node - 节点
  */
-function searchableData(node: CanonNode) {
+function searchableData(node: CanonNodeVo) {
   return Object.values(node.data)
     .map(value => typeof value === 'string' ? value : formatNodeFieldValue(value))
     .join(' ')
@@ -75,19 +72,19 @@ const filtered = computed(() => {
 
 const deleteOpen = ref(false)
 const formOpen = ref(false)
-const editingNode = ref<CanonNode | null>(null)
+const editingNode = ref<CanonNodeVo | null>(null)
 
 /** 处理节点 类型 Of。
  * @param node - 节点
  */
-function nodeTypeOf(node: CanonNode) {
+function nodeTypeOf(node: CanonNodeVo) {
   return nodeTypeById(node.nodeTypeId)
 }
 
 /** 处理层级 Of。
  * @param node - 节点
  */
-function levelOf(node: CanonNode) {
+function levelOf(node: CanonNodeVo) {
   return levelById(node.levelId)
 }
 
@@ -114,7 +111,7 @@ function openCreateNode() {
 /** 打开edit 节点。
  * @param node - 节点
  */
-function openEditNode(node: CanonNode) {
+function openEditNode(node: CanonNodeVo) {
   editingNode.value = node
   formOpen.value = true
 }
@@ -122,7 +119,7 @@ function openEditNode(node: CanonNode) {
 /** 处理节点 Remove。
  * @param node - 节点
  */
-function handleNodeRemove(node: CanonNode) {
+function handleNodeRemove(node: CanonNodeVo) {
   formOpen.value = false
   editingNode.value = node
   deleteOpen.value = true
@@ -154,13 +151,13 @@ const { mutateAsync: removeNodeMutation, isLoading: removing } = useMutation({
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.novelId) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }
 })
 
-watch([() => props.projectId, () => props.typeId], () => {
+watch([() => props.novelId, () => props.typeId], () => {
   search.value = ''
   levelFilter.value = 'all'
   formOpen.value = false
@@ -227,7 +224,7 @@ watch([() => props.projectId, () => props.typeId], () => {
 
     <NodeFormSlideover
       v-model:open="formOpen"
-      :project-id="projectId"
+      :novel-id="novelId"
       :node-types="nodeTypes"
       :levels="levels"
       :type-id="typeId"

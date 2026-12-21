@@ -1,16 +1,15 @@
 <!-- 编辑设定层级。 -->
 <script setup lang="ts">
 import { z } from 'zod'
-import type { Level } from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
+import type { LevelVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 层级列表。 */
-  levels: Level[]
+  levels: LevelVo[]
   /** 层级。 */
-  level?: Level | null
+  level?: LevelVo | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -49,7 +48,7 @@ function resetForm() {
 /** 加载form。
  * @param level - 层级
  */
-function loadForm(level: Level) {
+function loadForm(level: LevelVo) {
   levelForm.name = level.name
   levelForm.level = level.level
   levelForm.description = level.description ?? ''
@@ -77,10 +76,10 @@ interface LevelPayload {
 }
 
 const { mutateAsync: saveLevelMutation, isLoading: saving } = useMutation({
-  mutation: (payload: LevelPayload) => props.level
-    ? $fetch<Level>(`/api/levels/${props.level.id}`, { method: 'PATCH', body: payload })
-    : $fetch<Level>('/api/levels', { method: 'POST', body: { projectId: props.projectId, ...payload } }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.levels(props.projectId) })
+  mutation: async (payload: LevelPayload) => toLevelVo(props.level
+    ? await $fetch<LevelDto>(`/api/levels/${props.level.id}`, { method: 'PATCH', body: payload })
+    : await $fetch<LevelDto>('/api/levels', { method: 'POST', body: { novelId: props.novelId, ...payload } })),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.levels(props.novelId) })
 })
 
 /** 保存层级。 */

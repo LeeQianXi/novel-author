@@ -1,8 +1,5 @@
 /** 注册读取当前工单的动作。 */
 import { z } from 'zod'
-import { AGENT_IDENTITIES } from '~/types/enums.ts'
-import { actionService } from '../actionService.ts'
-import { getGoal } from '../repository/goalRepository.ts'
 
 /** 注册工单 Actions。 */
 export function registerGoalActions() {

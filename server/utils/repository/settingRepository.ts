@@ -1,11 +1,10 @@
 /** 管理整个工作台的全局设置。 */
-import type { ProjectGenre, WorkspaceSettings } from '~/types/studio.ts'
 import { pool } from '../../database/client.ts'
 
 const SETTING_ID = 'default'
 
 /** 全局设置的数据库记录。 */
-interface WorkspaceSettingRow {
+interface WorkspaceSettingRecord {
   /** 新建作品默认题材。 */
   defaultGenre: string
   /** 新建作品默认目标字数。 */
@@ -30,9 +29,9 @@ const WORKSPACE_SETTING_SELECT = `
 /** 将数据库记录转换为全局设置。
  * @param row - 数据库记录
  */
-function toWorkspaceSettings(row: WorkspaceSettingRow): WorkspaceSettings {
+function toWorkspaceSettings(row: WorkspaceSettingRecord): WorkspaceSettingsDto {
   return {
-    defaultGenre: row.defaultGenre as ProjectGenre,
+    defaultGenre: row.defaultGenre,
     defaultTargetWords: row.defaultTargetWords,
     taskRefreshSeconds: row.taskRefreshSeconds,
     embeddingProviderModel: row.embeddingProviderModel,
@@ -49,9 +48,9 @@ async function ensureWorkspaceSetting() {
 }
 
 /** 读取工作台全局设置。 */
-export async function getWorkspaceSettings(): Promise<WorkspaceSettings> {
+export async function getWorkspaceSettings(): Promise<WorkspaceSettingsDto> {
   await ensureWorkspaceSetting()
-  const result = await pool.query<WorkspaceSettingRow>(
+  const result = await pool.query<WorkspaceSettingRecord>(
     WORKSPACE_SETTING_SELECT,
     [SETTING_ID]
   )
@@ -65,16 +64,7 @@ export async function getWorkspaceSettings(): Promise<WorkspaceSettings> {
 /** 更新工作台全局设置。
  * @param input - 更新内容
  */
-export async function updateWorkspaceSettings(input: {
-  /** 新建作品默认题材。 */
-  defaultGenre?: ProjectGenre
-  /** 新建作品默认目标字数。 */
-  defaultTargetWords?: number
-  /** 任务与审批页刷新间隔（秒）。 */
-  taskRefreshSeconds?: number
-  /** 工作台级向量化模型全局 ID；null 表示清除配置。 */
-  embeddingProviderModel?: string | null
-}): Promise<WorkspaceSettings> {
+export async function updateWorkspaceSettings(input: UpdateWorkspaceSettingsDto): Promise<WorkspaceSettingsDto> {
   await ensureWorkspaceSetting()
   const assignments: string[] = []
   const values: unknown[] = [SETTING_ID]
@@ -89,7 +79,7 @@ export async function updateWorkspaceSettings(input: {
   if (input.embeddingProviderModel !== undefined) assign('embedding_provider_model', input.embeddingProviderModel)
   if (!assignments.length) return getWorkspaceSettings()
   assignments.push('updated_at = now()')
-  const result = await pool.query<WorkspaceSettingRow>(
+  const result = await pool.query<WorkspaceSettingRecord>(
     `update workspace_setting
      set ${assignments.join(', ')}
      where id = $1

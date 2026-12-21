@@ -1,21 +1,7 @@
 /** 定义服务端请求参数的校验规则。 */
 import type { H3Event } from 'h3'
-import { createError, getRouterParam, getValidatedRouterParams } from 'h3'
 import { z } from 'zod'
-import {
-  AGENT_IDENTITIES,
-  APPROVAL_DECISIONS,
-  ORDER_POSITIONS,
-  COVER_KEYS,
-  NODE_FIELD_TYPES,
-  NODE_TYPE_ICONS,
-  PROJECT_GENRES,
-  PROJECT_STATUSES,
-  PROVIDER_PROTOCOLS,
-  SEMANTIC_COLORS,
-  VALIDATION_RULE_SEVERITIES,
-  VOLUME_STATUSES
-} from '../../app/types/enums'
+import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
 /**
  * API 请求校验 schema（外部字符串 ID）。
@@ -23,6 +9,8 @@ import {
  */
 
 const requiredText = (message: string) => z.string().trim().min(1, message)
+
+const novelGenreSchema = z.string().trim().max(NOVEL_GENRE_MAX_LENGTH, '作品类型过长')
 
 const semanticColorSchema = z.enum(SEMANTIC_COLORS, '颜色不合法')
 
@@ -94,7 +82,7 @@ export const modelPoolListQuerySchema = z.object({
 
 /** 工作台全局设置 Update 校验结构。 */
 export const workspaceSettingsUpdateSchema = z.strictObject({
-  defaultGenre: z.enum(PROJECT_GENRES, '作品类型无效').optional(),
+  defaultGenre: novelGenreSchema.optional(),
   defaultTargetWords: z.number().int('目标字数必须是整数').positive('目标字数必须大于 0').max(10000000, '目标字数过大').optional(),
   taskRefreshSeconds: z.number().int('刷新间隔必须是整数').min(1, '刷新间隔至少 1 秒').max(60, '刷新间隔最多 60 秒').optional(),
   embeddingProviderModel: z.string().trim().min(1, '请选择向量化模型').max(300, '模型标识过长').nullable().optional()
@@ -170,8 +158,8 @@ export const chapterRelationsSchema = z.object({
 
 /** 层级 Create 校验结构。 */
 export const levelCreateSchema = z.object({
-  projectId: requiredText('projectId、name 不能为空'),
-  name: requiredText('projectId、name 不能为空'),
+  novelId: requiredText('novelId、name 不能为空'),
+  name: requiredText('novelId、name 不能为空'),
   level: z.number('层级必须是非负整数').int('层级必须是非负整数').min(0, '层级必须是非负整数'),
   description: z.string().nullish()
 })
@@ -190,10 +178,10 @@ export const levelMigrateSchema = z.object({
 
 /** 节点 Create 校验结构。 */
 export const nodeCreateSchema = z.object({
-  projectId: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
-  nodeTypeId: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
-  levelId: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
-  name: requiredText('projectId、nodeTypeId、levelId、name 不能为空'),
+  novelId: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
+  nodeTypeId: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
+  levelId: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
+  name: requiredText('novelId、nodeTypeId、levelId、name 不能为空'),
   description: z.string().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
   meta: z.record(z.string(), z.unknown()).optional()
@@ -211,9 +199,9 @@ export const nodeUpdateSchema = z.object({
 
 /** 节点 类型 Create 校验结构。 */
 export const nodeTypeCreateSchema = z.object({
-  projectId: requiredText('projectId、type、name 不能为空'),
-  type: requiredText('projectId、type、name 不能为空'),
-  name: requiredText('projectId、type、name 不能为空'),
+  novelId: requiredText('novelId、type、name 不能为空'),
+  type: requiredText('novelId、type、name 不能为空'),
+  name: requiredText('novelId、type、name 不能为空'),
   description: z.string().nullish(),
   icon: z.enum(NODE_TYPE_ICONS, '图标不合法').optional(),
   color: semanticColorSchema,
@@ -236,18 +224,18 @@ export const nodeTypeUpdateSchema = z.object({
 /** 小说 Create 校验结构。 */
 export const novelCreateSchema = z.object({
   title: requiredText('title 不能为空'),
-  genre: z.enum(PROJECT_GENRES, '作品类型无效').default(PROJECT_GENRES[0]),
+  genre: novelGenreSchema.default(DEFAULT_NOVEL_GENRE),
   premise: z.string().default(''),
   targetWords: z.coerce.number().default(0)
 })
 
-/** 项目 Update 校验结构。 */
-export const projectUpdateSchema = z.object({
+/** 小说 Update 校验结构。 */
+export const novelUpdateSchema = z.object({
   title: requiredText('作品名称不能为空').optional(),
-  genre: z.enum(PROJECT_GENRES, '作品类型无效').optional(),
+  genre: novelGenreSchema.optional(),
   premise: z.string().trim().optional(),
-  status: z.enum(PROJECT_STATUSES, '作品状态无效').optional(),
-  cover: z.enum(COVER_KEYS, '封面色无效').optional(),
+  status: z.enum(NOVEL_STATUSES, '作品状态无效').optional(),
+  cover: z.enum(NOVEL_COVERS, '封面色无效').optional(),
   targetWords: z.number().finite('目标字数必须大于 0').positive('目标字数必须大于 0').optional(),
   volumes: z.array(z.object({
     id: requiredText('卷 id 不能为空'),

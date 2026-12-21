@@ -1,16 +1,15 @@
 <!-- 编辑和提交工单。 -->
 <script setup lang="ts">
 import { z } from 'zod'
-import type { Chapter, Goal } from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
+import type { ChapterVo, GoalVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 工单。 */
-  goal?: Goal | null
+  goal?: GoalVo | null
   /** 章节列表。 */
-  chapters: Chapter[]
+  chapters: ChapterVo[]
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -33,7 +32,7 @@ const goalSchema = z.object({
 const chapterOptions = computed(() => [
   { label: '无关联章节', value: '' },
   ...props.chapters.map(chapter => ({
-    label: `${chapter.volume} · ${chapter.title}`,
+    label: `${chapter.volumeTitle} · ${chapter.title}`,
     value: String(chapter.id)
   }))
 ])
@@ -48,7 +47,7 @@ function resetForm() {
 /** 加载form。
  * @param goal - 工单
  */
-function loadForm(goal: Goal) {
+function loadForm(goal: GoalVo) {
   goalForm.title = goal.title
   goalForm.description = goal.description
   goalForm.chapterId = goal.chapterId ? String(goal.chapterId) : ''
@@ -76,10 +75,10 @@ interface GoalPayload {
 }
 
 const { mutateAsync: saveGoalMutation, isLoading: saving } = useMutation({
-  mutation: (payload: GoalPayload) => props.goal
-    ? $fetch<Goal>(`/api/novels/${props.projectId}/goals/${props.goal.id}`, { method: 'PATCH', body: payload })
-    : $fetch<Goal>(`/api/novels/${props.projectId}/goals`, { method: 'POST', body: payload }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(props.projectId) })
+  mutation: async (payload: GoalPayload) => toGoalVo(props.goal
+    ? await $fetch<GoalDto>(`/api/novels/${props.novelId}/goals/${props.goal.id}`, { method: 'PATCH', body: payload })
+    : await $fetch<GoalDto>(`/api/novels/${props.novelId}/goals`, { method: 'POST', body: payload })),
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(props.novelId) })
 })
 
 /** 保存工单。 */

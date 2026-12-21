@@ -1,7 +1,4 @@
 /** 提交分卷的顺序。 */
-import { readIdParam, volumeOrderSchema } from '../../../utils/validation'
-import { moveVolumeOrder } from '../../../utils/repository/worksRepository.ts'
-
 export default defineEventHandler(async (event) => {
   const volumeId = await readIdParam(event, '卷')
   const body = await readValidatedBody(event, data => volumeOrderSchema.parse(data))

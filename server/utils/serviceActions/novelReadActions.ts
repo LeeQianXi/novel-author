@@ -1,13 +1,6 @@
 /** 注册小说资料读取动作。 */
 import { z } from 'zod'
-import { AGENT_IDENTITIES } from '~/types/enums.ts'
 import { pool } from '../../database/client.ts'
-import { actionService } from '../actionService.ts'
-import {
-  getChapterDetail,
-  getChapterRelations,
-  getNode
-} from '../repository/worksRepository.ts'
 
 const READ_IDENTITIES = AGENT_IDENTITIES
 const pageSchema = z.number().int().min(1).default(1)
@@ -217,7 +210,7 @@ export function registerNovelReadActions() {
      */
     async execute(input, context) {
       const chapter = await getChapterDetail(input.chapterId)
-      if (!chapter || chapter.projectId !== context.novelId) {
+      if (!chapter || chapter.novelId !== context.novelId) {
         throw new Error('未找到章节')
       }
       return {
@@ -317,7 +310,7 @@ export function registerNovelReadActions() {
      */
     async execute(input, context) {
       const node = await getNode(input.nodeId)
-      if (!node || node.projectId !== context.novelId) {
+      if (!node || node.novelId !== context.novelId) {
         throw new Error('未找到节点')
       }
       return {

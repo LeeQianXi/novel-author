@@ -1,11 +1,10 @@
 <!-- 展示小说封面。 -->
 <script setup lang="ts">
-import type { Project } from '~/types/studio'
-import { COVER_CLASS, PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
+import type { NovelVo } from '~/types/vo'
 
 const props = withDefaults(defineProps<{
-  /** 项目。 */
-  project: Pick<Project, 'title' | 'genre' | 'cover' | 'status'>
+  /** 作品。 */
+  project: Pick<NovelVo, 'title' | 'genreLabel' | 'cover' | 'status'>
   /** 大小。 */
   size?: 'sm' | 'md' | 'lg'
   /** compact。 */
@@ -15,8 +14,8 @@ const props = withDefaults(defineProps<{
   compact: false
 })
 
-const coverClass = computed(() => COVER_CLASS[props.project.cover])
-const statusLabel = computed(() => PROJECT_STATUS_META[props.project.status]?.label)
+const coverClass = computed(() => NOVEL_COVER_CLASS[props.project.cover])
+const statusLabel = computed(() => NOVEL_STATUS_META[props.project.status]?.label)
 const initial = computed(() => props.project.title.trim().slice(0, 1) || '书')
 </script>
 
@@ -42,7 +41,7 @@ const initial = computed(() => props.project.title.trim().slice(0, 1) || '书')
 
       <template v-else>
         <div class="book-cover__top">
-          <span class="book-cover__genre">{{ PROJECT_GENRE_LABELS[project.genre] }}</span>
+          <span class="book-cover__genre">{{ project.genreLabel }}</span>
           <span
             v-if="statusLabel"
             class="book-cover__status"

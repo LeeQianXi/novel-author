@@ -1,6 +1,5 @@
 /** 注册动作并按任务身份限定工具可见范围与执行权限。 */
 import type { ZodType } from 'zod'
-import type { AgentIdentity } from '~/types/studio'
 
 /** 动作执行时由服务端注入的处理范围。 */
 export interface ActionContext {
@@ -45,7 +44,7 @@ export interface ScopedActions {
   execute: (name: string, input: unknown) => Promise<ActionExecutionResult>
 }
 
-const RESERVED_INPUT_KEYS = ['novelId', 'projectId', 'identity', 'role', 'goalId', 'taskId', 'approvalId']
+const RESERVED_INPUT_KEYS = ['novelId', 'identity', 'role', 'goalId', 'taskId', 'approvalId']
 
 /** Action Service的管理与执行逻辑。 */
 export class ActionService {

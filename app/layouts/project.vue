@@ -1,17 +1,14 @@
 <!-- 提供作品侧栏布局。 -->
 <script setup lang="ts">
-import { useNovelMetadataStore } from '~/stores/novels'
-import { useNovelQuery, useNovelsQuery } from '~/composables/useStudioQueries'
-
 const route = useRoute()
 const novelStore = useNovelMetadataStore()
 
-const projectId = computed(() => String(route.params.id))
-const novelQuery = useNovelQuery(projectId)
+const novelId = computed(() => String(route.params.id))
+const novelQuery = useNovelQuery(novelId)
 const novelsQuery = useNovelsQuery()
 await Promise.all([novelQuery.refresh(), novelsQuery.refresh()])
 
-const project = computed(() => novelStore.getNovel(projectId.value) ?? novelQuery.data.value ?? null)
+const project = computed(() => novelStore.getNovel(novelId.value) ?? novelQuery.data.value ?? null)
 const novelList = computed(() => novelStore.list)
 </script>
 
@@ -41,7 +38,7 @@ const novelList = computed(() => novelStore.list)
         />
 
         <ProjectNav
-          :project-id="projectId"
+          :novel-id="novelId"
           :collapsed="collapsed"
         />
       </template>

@@ -1,22 +1,19 @@
 <!-- 编辑模型供应方配置。 -->
 <script setup lang="ts">
 import { z } from 'zod'
-import type { Provider, ProviderProtocol } from '~/types/studio'
-import { PROVIDER_PROTOCOLS } from '~/types/enums'
-import { queryKeys } from '~/utils/queryKeys'
-import { PROVIDER_PROTOCOL_META } from '~/utils/studio'
+import type { ProviderVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 供应方。 */
-  provider?: Provider | null
+  provider?: ProviderVo | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
   /** 是否已保存。 */
-  saved: [provider: Provider]
+  saved: [provider: ProviderVo]
   /** 移除操作。 */
-  remove: [provider: Provider]
+  remove: [provider: ProviderVo]
 }>()
 
 const toast = useToast()
@@ -79,7 +76,7 @@ function resetForm() {
 /** 加载form。
  * @param provider - 供应方
  */
-function loadForm(provider: Provider) {
+function loadForm(provider: ProviderVo) {
   providerForm.name = provider.name
   providerForm.protocol = provider.protocol
   providerForm.baseUrl = provider.baseUrl
@@ -117,7 +114,7 @@ const apiKeyPlaceholder = computed(() => {
 })
 
 const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
-  mutation: (payload: {
+  mutation: async (payload: {
     /** 名称。 */
     name: string
     /** 协议。 */
@@ -129,8 +126,8 @@ const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
     /** clearAPI键。 */
     clearApiKey?: boolean
   }) => props.provider
-    ? $fetch<Provider>(`/api/providers/${props.provider.id}`, { method: 'PATCH', body: payload })
-    : $fetch<Provider>('/api/providers', { method: 'POST', body: payload }),
+    ? toProviderVo(await $fetch<ProviderDto>(`/api/providers/${props.provider.id}`, { method: 'PATCH', body: payload }))
+    : toProviderVo(await $fetch<ProviderDto>('/api/providers', { method: 'POST', body: payload })),
   /** on是否成功。 */
   async onSuccess() {
     await Promise.all([

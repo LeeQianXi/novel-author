@@ -2,12 +2,6 @@
 import type { LanguageModel } from 'ai'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import {
-  getModel,
-  getProvider,
-  getProviderCredential,
-  resolveModelRef
-} from './modelCatalog'
 
 /** 移除trailing Slash。
  * @param value - 值

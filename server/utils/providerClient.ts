@@ -1,5 +1,4 @@
 /** 适配不同供应方的模型发现和连接探测。 */
-import type { Provider } from '../../app/types/studio'
 
 /** 供应方 模型 Sync的数据结构。 */
 export interface ProviderModelSync {
@@ -30,7 +29,7 @@ const REQUEST_TIMEOUT = 15_000
 /** 处理供应方 Needs API 键。
  * @param provider - 供应方
  */
-export function providerNeedsApiKey(provider: Pick<Provider, 'protocol' | 'baseUrl'>) {
+export function providerNeedsApiKey(provider: Pick<ProviderDto, 'protocol' | 'baseUrl'>) {
   if (provider.protocol === 'ollama') {
     return false
   }
@@ -55,7 +54,7 @@ function trimBaseUrl(url: string) {
 /** 处理模型 Endpoint。
  * @param provider - 供应方
  */
-function modelEndpoint(provider: Provider) {
+function modelEndpoint(provider: ProviderDto) {
   const baseUrl = trimBaseUrl(provider.baseUrl)
   switch (provider.protocol) {
     case 'anthropic':
@@ -71,7 +70,7 @@ function modelEndpoint(provider: Provider) {
  * @param provider - 供应方
  * @param apiKey - API 键
  */
-function requestHeaders(provider: Provider, apiKey: string | null) {
+function requestHeaders(provider: ProviderDto, apiKey: string | null) {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (provider.protocol === 'anthropic') {
     if (apiKey) {
@@ -173,7 +172,7 @@ function looksLikeEmbeddingModel(modelId: string) {
  * @param record - record
  * @param provider - 供应方
  */
-function inferCaps(record: Record<string, unknown>, provider: Provider) {
+function inferCaps(record: Record<string, unknown>, provider: ProviderDto) {
   const caps = new Set<string>()
   const supportedParameters = new Set(arrayOfStrings(record.supported_parameters))
   const architecture = recordOf(record.architecture)
@@ -210,7 +209,7 @@ function inferCaps(record: Record<string, unknown>, provider: Provider) {
  * @param record - record
  * @param provider - 供应方
  */
-function normalizeOpenAiModel(record: Record<string, unknown>, provider: Provider): ProviderModelSync | null {
+function normalizeOpenAiModel(record: Record<string, unknown>, provider: ProviderDto): ProviderModelSync | null {
   const id = stringValue(record.id)
   if (!id) {
     return null
@@ -309,7 +308,7 @@ function responseErrorMessage(text: string, status: number) {
  * @param apiKey - API 键
  */
 export async function fetchProviderModels(
-  provider: Provider,
+  provider: ProviderDto,
   apiKey: string | null
 ): Promise<ProviderProbeResult> {
   const startedAt = Date.now()
@@ -330,11 +329,11 @@ export async function fetchProviderModels(
     try {
       payload = JSON.parse(text) as Record<string, unknown>
     } catch {
-      throw new Error('Provider 返回的不是合法 JSON')
+      throw new Error('ProviderDto 返回的不是合法 JSON')
     }
     const rawModels = provider.protocol === 'ollama' ? payload.models : payload.data
     if (!Array.isArray(rawModels)) {
-      throw new Error('Provider 返回的模型列表格式无法识别')
+      throw new Error('ProviderDto 返回的模型列表格式无法识别')
     }
 
     const models = rawModels.flatMap((item) => {

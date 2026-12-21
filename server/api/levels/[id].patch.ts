@@ -1,7 +1,4 @@
 /** 更新设定层级。 */
-import { levelUpdateSchema, readIdParam } from '../../utils/validation'
-import { getLevel, updateLevel } from '../../utils/repository/worksRepository.ts'
-
 export default defineEventHandler(async (event) => {
   const levelId = await readIdParam(event, '层级')
   const existing = await getLevel(levelId)

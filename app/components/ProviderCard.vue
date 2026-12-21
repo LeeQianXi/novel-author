@@ -1,11 +1,10 @@
 <!-- 展示模型供应方。 -->
 <script setup lang="ts">
-import type { Provider } from '~/types/studio'
-import { PROVIDER_PROTOCOL_META, PROVIDER_STATUS_META } from '~/utils/studio'
+import type { ProviderVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 供应方。 */
-  provider: Provider
+  provider: ProviderVo
   /** 测试状态。 */
   testing?: boolean
   /** 同步状态。 */
@@ -78,7 +77,7 @@ const icon = computed(() => PROVIDER_PROTOCOL_META[props.provider.protocol].icon
               最近同步
             </dt>
             <dd class="mt-0.5 text-default">
-              {{ provider.lastSync }}
+              {{ provider.lastSyncLabel }}
             </dd>
           </div>
         </dl>

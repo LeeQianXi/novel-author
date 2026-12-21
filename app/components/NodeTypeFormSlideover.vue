@@ -1,23 +1,15 @@
 <!-- 编辑节点类型和字段。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { NodeFieldType, NodeType, NodeTypeField, NodeTypeIcon, SemanticColor } from '~/types/studio'
-import { NODE_FIELD_TYPES, NODE_TYPE_ICONS, SEMANTIC_COLORS } from '~/types/enums'
-import { queryKeys } from '~/utils/queryKeys'
-import {
-  NODE_FIELD_TYPE_OPTIONS,
-  NODE_TYPE_COLOR_OPTIONS,
-  NODE_TYPE_ICON_OPTIONS
-} from '~/utils/studio'
+import type { NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 类型列表。 */
-  types: NodeType[]
+  types: NodeTypeVo[]
   /** 类型。 */
-  type?: NodeType | null
+  type?: NodeTypeVo | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -103,7 +95,7 @@ function resetTypeForm() {
 /** 加载类型 Form。
  * @param type - 类型
  */
-function loadTypeForm(type: NodeType) {
+function loadTypeForm(type: NodeTypeVo) {
   typeForm.type = type.type
   typeForm.name = type.name
   typeForm.description = type.description ?? ''
@@ -194,14 +186,14 @@ const { mutateAsync: saveTypeMutation, isLoading: saving } = useMutation({
       await $fetch(`/api/node-types/${input.id}`, { method: 'PATCH', body: input.body })
       return
     }
-    await $fetch('/api/node-types', { method: 'POST', body: { projectId: props.projectId, ...input.body } })
+    await $fetch('/api/node-types', { method: 'POST', body: { novelId: props.novelId, ...input.body } })
   },
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.projectId) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.novelId) })
 })
 
 const { mutateAsync: removeTypeMutation, isLoading: removing } = useMutation({
   mutation: (id: string) => $fetch(`/api/node-types/${id}`, { method: 'DELETE' }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.projectId) })
+  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.nodeTypes(props.novelId) })
 })
 
 /** 保存类型。 */

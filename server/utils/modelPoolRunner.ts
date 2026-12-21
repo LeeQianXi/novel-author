@@ -1,16 +1,7 @@
 /** 按模型池条目的身份与并行数维护全局槽位并领取对应队列。 */
 import { Client } from 'pg'
 import { generateText, hasToolCall, stepCountIs } from 'ai'
-import type { AgentIdentity } from '~/types/studio'
 import { pool } from '../database/client'
-import { getActionService } from './actionRegistry'
-import { buildActionTools } from './actionTools'
-import { resolveLanguageModel } from './languageModel'
-import { getIdentityPrompt } from './identityPrompts'
-import { modelGlobalId, resolveModelRef } from './modelCatalog'
-import { recordCall } from './repository/callLogRepository.ts'
-import { getGoal } from './repository/goalRepository.ts'
-import { findProjectTask } from './repository/taskRepository.ts'
 
 /** 模型池中的一条配置。 */
 interface PoolEntry {
@@ -90,7 +81,7 @@ interface ClaimedApproval {
   /** 证据。 */
   evidence: string
   /** 变更内容。 */
-  diff: { label: string, value: string }[]
+  diff: NodeField[]
   /** 模型。 */
   model: string
   /** 供应方 ID。 */
@@ -267,7 +258,7 @@ async function logCall(
   stats: { inputTokens: number, outputTokens: number, latencyMs: number, success: boolean }
 ) {
   const base = {
-    projectId: item.novelId,
+    novelId: item.novelId,
     identity: identityOf(item),
     model: item.model,
     providerId: item.providerId,
@@ -313,7 +304,7 @@ async function assertCompleted(item: ClaimedItem) {
     return
   }
   if (item.kind === 'task') {
-    const current = await findProjectTask(item.novelId, item.id)
+    const current = await findNovelTask(item.novelId, item.id)
     if (current?.status !== 'done') throw new Error('Agent 未完成任务，需人工检查后重试')
     return
   }

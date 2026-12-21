@@ -1,8 +1,5 @@
 /** 注册小说语义检索动作。 */
 import { z } from 'zod'
-import { AGENT_IDENTITIES } from '~/types/enums.ts'
-import { actionService } from '../actionService.ts'
-import { searchProjectEmbeddings } from '../embeddingService.ts'
 
 /** 注册小说 检索 Actions。 */
 export function registerNovelSearchActions() {
@@ -20,7 +17,7 @@ export function registerNovelSearchActions() {
      * @param context - 上下文
      */
     async execute(input, context) {
-      const result = await searchProjectEmbeddings(
+      const result = await searchNovelEmbeddings(
         context.novelId,
         input.query,
         input.limit

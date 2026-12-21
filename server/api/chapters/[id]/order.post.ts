@@ -1,7 +1,4 @@
 /** 提交章节的顺序。 */
-import { chapterOrderSchema, readIdParam } from '../../../utils/validation'
-import { moveChapterOrder } from '../../../utils/repository/worksRepository.ts'
-
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')
   const body = await readValidatedBody(event, data => chapterOrderSchema.parse(data))

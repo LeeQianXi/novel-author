@@ -1,12 +1,9 @@
 /** 管理全局模型池条目。 */
 import { randomUUID } from 'node:crypto'
-import { createError } from 'h3'
-import type { AgentIdentity, ModelPoolEntry } from '~/types/studio.ts'
 import { pool } from '../../database/client.ts'
-import { getModel } from '../modelCatalog.ts'
 
 /** 模型池查询返回的数据库记录。 */
-interface ModelPoolRow {
+interface ModelPoolRecord {
   /** ID。 */
   id: string
   /** 角色。 */
@@ -39,7 +36,7 @@ const MODEL_POOL_ORDER = `
 /** 转换为模型池条目。
  * @param row - 数据库记录
  */
-function toModelPoolEntry(row: ModelPoolRow): ModelPoolEntry {
+function toModelPoolEntry(row: ModelPoolRecord): ModelPoolEntryDto {
   return {
     id: row.id,
     role: row.role as AgentIdentity,
@@ -53,23 +50,23 @@ function toModelPoolEntry(row: ModelPoolRow): ModelPoolEntry {
 /** 列出模型池条目。
  * @param role - 可选角色过滤
  */
-export async function listModelPool(role?: AgentIdentity): Promise<ModelPoolEntry[]> {
+export async function listModelPool(role?: AgentIdentity): Promise<ModelPoolEntryDto[]> {
   if (role) {
-    const result = await pool.query<ModelPoolRow>(
+    const result = await pool.query<ModelPoolRecord>(
       `${MODEL_POOL_SELECT} where mp.role = $1 ${MODEL_POOL_ORDER}`,
       [role]
     )
     return result.rows.map(toModelPoolEntry)
   }
-  const result = await pool.query<ModelPoolRow>(`${MODEL_POOL_SELECT} ${MODEL_POOL_ORDER}`)
+  const result = await pool.query<ModelPoolRecord>(`${MODEL_POOL_SELECT} ${MODEL_POOL_ORDER}`)
   return result.rows.map(toModelPoolEntry)
 }
 
 /** 获取模型池条目。
  * @param id - ID
  */
-async function getModelPoolEntry(id: string): Promise<ModelPoolEntry | null> {
-  const result = await pool.query<ModelPoolRow>(
+async function getModelPoolEntry(id: string): Promise<ModelPoolEntryDto | null> {
+  const result = await pool.query<ModelPoolRecord>(
     `${MODEL_POOL_SELECT} where mp.id = $1 limit 1`,
     [id]
   )
@@ -79,14 +76,7 @@ async function getModelPoolEntry(id: string): Promise<ModelPoolEntry | null> {
 /** 创建模型池条目。
  * @param input - 输入
  */
-export async function createModelPoolEntry(input: {
-  /** Agent 角色。 */
-  role: AgentIdentity
-  /** 模型全局 ID。 */
-  providerModel: string
-  /** 副本数。 */
-  scale: number
-}): Promise<ModelPoolEntry> {
+export async function createModelPoolEntry(input: CreateModelPoolEntryDto): Promise<ModelPoolEntryDto> {
   const model = await getModel(input.providerModel)
   if (!model) {
     throw createError({ statusCode: 400, statusMessage: '模型不存在' })
@@ -120,7 +110,7 @@ export async function createModelPoolEntry(input: {
  */
 export async function updateModelPoolEntry(
   id: string,
-  input: { scale: number }
+  input: UpdateModelPoolEntryDto
 ): Promise<boolean> {
   const result = await pool.query(
     `update model_pool set scale = $2, updated_at = now() where id = $1`,

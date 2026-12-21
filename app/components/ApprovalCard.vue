@@ -1,9 +1,8 @@
 <!-- 展示审批内容并接收审批决定。 -->
 <script setup lang="ts">
-import type { Approval, ApprovalDecision } from '~/types/studio'
-import { APPROVAL_KIND_META, APPROVAL_RISK_META, APPROVAL_STATUS_META } from '~/utils/studio'
+import type { ApprovalVo } from '~/types/vo'
 
-defineProps<{ item: Approval }>()
+defineProps<{ item: ApprovalVo }>()
 
 const emit = defineEmits<{ decide: [decision: ApprovalDecision] }>()
 </script>
@@ -30,7 +29,7 @@ const emit = defineEmits<{ decide: [decision: ApprovalDecision] }>()
         >
           风险 {{ APPROVAL_RISK_META[item.risk].label }}
         </UBadge>
-        <span class="approval-card__time">{{ item.createdAt }}</span>
+        <span class="approval-card__time">{{ item.createdAtLabel }}</span>
       </div>
     </template>
 

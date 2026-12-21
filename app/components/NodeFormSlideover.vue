@@ -1,29 +1,27 @@
 <!-- 编辑设定节点。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { CanonNode, Level, NodeFieldType, NodeType, NodeTypeField } from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
+import type { CanonNodeVo, LevelVo, NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
-  projectId: string
+  novelId: string
   /** 节点类型列表。 */
-  nodeTypes: NodeType[]
+  nodeTypes: NodeTypeVo[]
   /** 层级列表。 */
-  levels: Level[]
+  levels: LevelVo[]
   /** 类型ID。 */
   typeId?: string
   /** 节点。 */
-  node?: CanonNode | null
+  node?: CanonNodeVo | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
   /** 是否已保存。 */
-  saved: [node: CanonNode]
+  saved: [node: CanonNodeVo]
   /** 移除操作。 */
-  remove: [node: CanonNode]
+  remove: [node: CanonNodeVo]
 }>()
 
 const toast = useToast()
@@ -293,23 +291,23 @@ interface NodePayload {
 }
 
 const { mutateAsync: saveNodeMutation, isLoading: saving } = useMutation({
-  mutation: (input: { id?: string, body: NodePayload }) => input.id
-    ? $fetch<CanonNode>(`/api/nodes/${input.id}`, { method: 'PATCH', body: input.body })
-    : $fetch<CanonNode>('/api/nodes', {
+  mutation: async (input: { id?: string, body: NodePayload }) => toCanonNodeVo(input.id
+    ? await $fetch<CanonNodeDto>(`/api/nodes/${input.id}`, { method: 'PATCH', body: input.body })
+    : await $fetch<CanonNodeDto>('/api/nodes', {
         method: 'POST',
-        body: { projectId: props.projectId, ...input.body }
-      }),
+        body: { novelId: props.novelId, ...input.body }
+      })),
   /** 处理on 是否成功。
    * @param _saved - 是否已保存
    * @param input - 输入
    */
   async onSuccess(_saved, input) {
     if (input.id) {
-      await queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) })
+      await queryCache.invalidateQueries({ key: queryKeys.nodes(props.novelId) })
       return
     }
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.novelId) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }

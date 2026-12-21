@@ -1,9 +1,4 @@
 /** 更新工作台全局设置。 */
-import { clearAllEmbeddings } from '../utils/repository/embeddingRepository.ts'
-import { getWorkspaceSettings, updateWorkspaceSettings } from '../utils/repository/settingRepository.ts'
-import { getModel } from '../utils/modelCatalog'
-import { workspaceSettingsUpdateSchema } from '../utils/validation'
-
 export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, data => workspaceSettingsUpdateSchema.parse(data ?? {}))
   if (body.embeddingProviderModel) {

@@ -1,7 +1,4 @@
 /** 提交章节的上下文召回。 */
-import { recallChapterContext } from '../../../utils/embeddingService'
-import { readIdParam } from '../../../utils/validation'
-
 export default defineEventHandler(async (event) => {
   const chapterId = await readIdParam(event, '章节')
 

@@ -1,31 +1,19 @@
 <!-- 编辑章节关联。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
 import type {
-  ChapterNodeRelation,
-  ChapterPreviousCandidate,
-  ChapterRelations,
-  ChapterRuleRelation,
-  SemanticColor,
-  ValidationRule,
-  ValidationRuleSeverity
-} from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
-import {
-  useChapterPreviousCandidatesQuery,
-  useChapterRelationsQuery,
-  useNovelLevelsQuery,
-  useNovelNodesQuery,
-  useNovelNodeTypesQuery,
-  useNovelValidationRulesQuery
-} from '~/composables/useStudioQueries'
+  ChapterNodeRelationVo,
+  ChapterPreviousCandidateVo,
+  ChapterRelationsVo,
+  ChapterRuleRelationVo,
+  ValidationRuleVo
+} from '~/types/vo'
 
 const props = defineProps<{
   /** 章节ID。 */
   chapterId: string
   /** 项目ID。 */
-  projectId: string
+  novelId: string
 }>()
 
 const toast = useToast()
@@ -33,10 +21,10 @@ const queryCache = useQueryCache()
 
 const relationsQuery = useChapterRelationsQuery(() => props.chapterId)
 const previousCandidatesQuery = useChapterPreviousCandidatesQuery(() => props.chapterId)
-const nodesQuery = useNovelNodesQuery(() => props.projectId)
-const nodeTypesQuery = useNovelNodeTypesQuery(() => props.projectId)
-const levelsQuery = useNovelLevelsQuery(() => props.projectId)
-const validationRulesQuery = useNovelValidationRulesQuery(() => props.projectId)
+const nodesQuery = useNovelNodesQuery(() => props.novelId)
+const nodeTypesQuery = useNovelNodeTypesQuery(() => props.novelId)
+const levelsQuery = useNovelLevelsQuery(() => props.novelId)
+const validationRulesQuery = useNovelValidationRulesQuery(() => props.novelId)
 
 await Promise.all([
   relationsQuery.refresh(),
@@ -67,9 +55,9 @@ const tabs: { label: string, value: RelationTab, icon: string, slot: RelationTab
 }))
 
 const { data: relations } = relationsQuery
-const nodeRelations = ref<ChapterNodeRelation[]>([])
+const nodeRelations = ref<ChapterNodeRelationVo[]>([])
 const previousSelection = ref<string[]>([])
-const ruleRelations = ref<ChapterRuleRelation[]>([])
+const ruleRelations = ref<ChapterRuleRelationVo[]>([])
 
 watch(relations, (value) => {
   const next = value ?? {
@@ -161,7 +149,7 @@ function closeNodeForm() {
 /** 处理edit 节点 关系。
  * @param relation - 关系
  */
-function editNodeRelation(relation: ChapterNodeRelation) {
+function editNodeRelation(relation: ChapterNodeRelationVo) {
   editingNodeId.value = relation.nodeId
   relationForm.nodeId = relation.nodeId
   relationForm.relation = relation.relation
@@ -169,7 +157,7 @@ function editNodeRelation(relation: ChapterNodeRelation) {
   nodeFormOpen.value = true
 }
 
-const previousCandidates = computed<ChapterPreviousCandidate[]>(() =>
+const previousCandidates = computed<ChapterPreviousCandidateVo[]>(() =>
   previousCandidatesQuery.data.value ?? []
 )
 const previousCandidateById = computed(() =>
@@ -181,7 +169,7 @@ const previousOptions = computed(() => previousCandidates.value
   .filter(candidate => candidate.id !== immediatePreviousId.value)
   .map(candidate => ({
     value: candidate.id,
-    label: `${candidate.volume} · ${candidate.title}`
+    label: `${candidate.volumeTitle} · ${candidate.title}`
   })))
 const previousSelectionItems = computed(() => {
   const selected = previousSelection.value
@@ -190,7 +178,7 @@ const previousSelectionItems = computed(() => {
       return previousCandidateById.value.get(id) ?? {
         id,
         title: id,
-        volume: '',
+        volumeTitle: '',
         summary: ''
       }
     })
@@ -203,7 +191,7 @@ watch(immediatePreviousId, (id) => {
   }
 }, { immediate: true })
 
-const validationRules = computed<ValidationRule[]>(() =>
+const validationRules = computed<ValidationRuleVo[]>(() =>
   validationRulesQuery.data.value ?? []
 )
 const ruleSeverityMeta: Record<ValidationRuleSeverity, { label: string, color: SemanticColor }> = {
@@ -213,22 +201,22 @@ const ruleSeverityMeta: Record<ValidationRuleSeverity, { label: string, color: S
 }
 
 const { mutateAsync: saveRelationsMutation, isLoading: saving } = useMutation({
-  mutation: (input: {
+  mutation: async (input: {
     /** 节点关联关系。 */
-    nodeRelations: ChapterNodeRelation[]
+    nodeRelations: ChapterNodeRelationVo[]
     /** 前文章节ID 列表。 */
     previousChapterIds: string[]
     /** 规则关联关系。 */
-    ruleRelations: ChapterRuleRelation[]
-  }) => $fetch<ChapterRelations>(`/api/chapters/${props.chapterId}/relations`, {
+    ruleRelations: ChapterRuleRelationVo[]
+  }) => toChapterRelationsVo(await $fetch<ChapterRelationsDto>(`/api/chapters/${props.chapterId}/relations`, {
     method: 'PUT',
     body: input
-  }),
+  })),
   /** 处理on 是否成功。
    * @param next - 下一个
    */
   onSuccess(next) {
-    queryCache.setQueryData<ChapterRelations>(
+    queryCache.setQueryData<ChapterRelationsVo>(
       queryKeys.chapterRelations(props.chapterId),
       () => next
     )
@@ -240,11 +228,11 @@ const { mutateAsync: saveRelationsMutation, isLoading: saving } = useMutation({
  */
 async function persistRelations(input: {
   /** 节点关联关系。 */
-  nodeRelations: ChapterNodeRelation[]
+  nodeRelations: ChapterNodeRelationVo[]
   /** 前文章节ID 列表。 */
   previousChapterIds: string[]
   /** 规则关联关系。 */
-  ruleRelations: ChapterRuleRelation[]
+  ruleRelations: ChapterRuleRelationVo[]
 }) {
   try {
     await saveRelationsMutation(input)
@@ -261,7 +249,7 @@ async function persistRelations(input: {
 
 /** 保存节点 关系。 */
 async function saveNodeRelation() {
-  const nextRelation: ChapterNodeRelation = {
+  const nextRelation: ChapterNodeRelationVo = {
     nodeId: relationForm.nodeId,
     relation: relationForm.relation.trim(),
     note: relationForm.note.trim()
@@ -327,7 +315,7 @@ async function removePreviousChapter(id: string) {
 /** 判断是否为规则 是否启用。
  * @param rule - 规则
  */
-function isRuleEnabled(rule: ValidationRule) {
+function isRuleEnabled(rule: ValidationRuleVo) {
   return ruleRelations.value.find(relation => relation.ruleId === rule.id)?.enabled ?? rule.enabled
 }
 
@@ -335,9 +323,9 @@ function isRuleEnabled(rule: ValidationRule) {
  * @param rule - 规则
  * @param enabled - 是否启用
  */
-async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
+async function toggleRuleRelation(rule: ValidationRuleVo, enabled: boolean) {
   const exists = ruleRelations.value.some(relation => relation.ruleId === rule.id)
-  let nextRelations: ChapterRuleRelation[]
+  let nextRelations: ChapterRuleRelationVo[]
   if (enabled === rule.enabled) {
     nextRelations = ruleRelations.value.filter(relation => relation.ruleId !== rule.id)
   } else if (exists) {
@@ -488,7 +476,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
                   <NuxtLink
-                    :to="`/novels/${projectId}/chapters/${item.id}`"
+                    :to="`/novels/${novelId}/chapters/${item.id}`"
                     class="block min-w-0 truncate text-sm font-medium text-highlighted transition hover:text-primary"
                   >
                     {{ item.title }}
@@ -503,10 +491,10 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
                   </UBadge>
                 </div>
                 <p
-                  v-if="item.volume"
+                  v-if="item.volumeTitle"
                   class="mt-0.5 text-xs text-dimmed"
                 >
-                  {{ item.volume }}
+                  {{ item.volumeTitle }}
                 </p>
                 <p
                   v-if="item.summary"
@@ -555,7 +543,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
             color="neutral"
             variant="ghost"
             label="管理规则"
-            :to="`/novels/${projectId}/validation-rules`"
+            :to="`/novels/${novelId}/validation-rules`"
           />
         </div>
         <p class="text-xs leading-5 text-dimmed">
@@ -607,7 +595,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
             <UButton
               size="xs"
               label="打开校验规则"
-              :to="`/novels/${projectId}/validation-rules`"
+              :to="`/novels/${novelId}/validation-rules`"
             />
           </template>
         </UEmpty>
@@ -618,7 +606,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
       <ChapterRecallPanel
         v-if="activeTab === 'recall'"
         :chapter-id="chapterId"
-        :project-id="projectId"
+        :novel-id="novelId"
       />
     </template>
   </UTabs>
