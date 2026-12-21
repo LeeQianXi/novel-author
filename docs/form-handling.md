@@ -49,4 +49,4 @@ async function save(event: FormSubmitEvent<FormSchema>) {
 - `@submit` 只在校验通过后触发，处理函数接收 `FormSubmitEvent<XxxSchema>`，直接使用 `event.data`（已按 schema 解析和转换），不再读取 reactive state 后重复 `trim()` 或手写 `if` 校验提示。
 - 表单 state 统一写成 `type XxxSchema = z.output<typeof xxxSchema>` + `reactive<Partial<XxxSchema>>({ ... })`；有默认值的字段保留初始值，其余字段可用 `undefined`。提交按钮使用 `type="submit"`，在表单外时通过 `form="<UForm id>"` 关联。
 - 校验失败由 `UFormField` 自动展示错误并标记输入框错误态，不再手动维护 `xxxValid` computed、`:color` 或错误文案节点。
-- 字段外的操作确认（如删除确认弹窗、提交修订前的业务检查）仍由操作函数处理；列表筛选、章节编辑器防抖自动保存等非提交型输入不强行套用 `UForm`。
+- 字段外的操作确认（如删除确认弹窗、章节状态切换前的空正文检查）仍由操作函数处理；列表筛选、章节编辑器防抖自动保存等非提交型输入不强行套用 `UForm`。

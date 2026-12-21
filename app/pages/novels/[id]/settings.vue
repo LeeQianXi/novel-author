@@ -1,12 +1,71 @@
 <!-- 管理作品设置。 -->
 <script setup lang="ts">
+import { z } from 'zod'
+
 const route = useRoute()
+const router = useRouter()
+const toast = useToast()
+const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
 const novelId = computed(() => String(route.params.id))
 const { data: novel } = useNovelQuery(novelId)
 const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 const editOpen = ref(false)
+
+const removeOpen = ref(false)
+const removeSchema = z.object({
+  confirm: z.string()
+}).superRefine((value, ctx) => {
+  if (value.confirm !== project.value?.title) {
+    ctx.addIssue({ code: 'custom', message: '输入的作品名称不匹配', path: ['confirm'] })
+  }
+})
+type RemoveSchema = z.output<typeof removeSchema>
+const removeForm = reactive<Partial<RemoveSchema>>({
+  confirm: ''
+})
+
+const { mutateAsync: removeNovelMutation, isLoading: removing } = useMutation({
+  mutation: () => $fetch<OkDto>(`/api/novels/${novelId.value}`, { method: 'DELETE' }),
+  /** 处理作品删除成功后的缓存与状态清理。 */
+  async onSuccess() {
+    novelStore.removeNovel(novelId.value)
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.novels() }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
+      queryCache.invalidateQueries({ key: queryKeys.queues() }),
+      queryCache.invalidateQueries({ key: queryKeys.queues(novelId.value) })
+    ])
+  }
+})
+
+/** 打开删除作品确认。 */
+function openRemove() {
+  removeForm.confirm = ''
+  removeOpen.value = true
+}
+
+/** 删除当前作品并返回工作台。 */
+async function removeNovel() {
+  const title = project.value?.title ?? ''
+  try {
+    await removeNovelMutation()
+    removeOpen.value = false
+    toast.add({
+      title: `已删除作品「${title}」`,
+      color: 'success'
+    })
+    await router.push('/')
+    void queryCache.invalidateQueries({ key: queryKeys.novel(novelId.value), exact: true })
+  } catch (error) {
+    toast.add({
+      title: '删除作品失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
+    })
+  }
+}
 
 useHead({
   title: () => project.value ? `${project.value.title} · 作品设置` : '作品设置'
@@ -123,6 +182,31 @@ useHead({
             />
           </div>
         </section>
+
+        <section class="danger-zone">
+          <div class="section-head">
+            <h2 class="section-title settings-detail__title">
+              危险操作
+            </h2>
+          </div>
+          <div class="danger-zone__row">
+            <div class="danger-zone__text">
+              <p class="danger-zone__title">
+                删除作品
+              </p>
+              <p class="danger-zone__desc">
+                将永久删除「{{ project.title }}」及其卷、章节、世界观节点、校验规则、工单任务、审批记录和向量索引，无法恢复。
+              </p>
+            </div>
+            <UButton
+              color="error"
+              variant="soft"
+              icon="i-lucide-trash-2"
+              label="删除作品"
+              @click="openRemove"
+            />
+          </div>
+        </section>
       </div>
 
       <NovelSettingsSlideover
@@ -130,6 +214,55 @@ useHead({
         :novel-id="novelId"
         :project="project"
       />
+
+      <UModal
+        v-model:open="removeOpen"
+        title="删除作品"
+      >
+        <template #body>
+          <UForm
+            id="novel-remove-form"
+            :schema="removeSchema"
+            :state="removeForm"
+            class="modal-body"
+            @submit="removeNovel"
+          >
+            <p>
+              删除「{{ project.title }}」后，该作品下的卷、章节、世界观节点、校验规则、工单任务、审批记录和向量索引都会一并删除，且不可恢复。
+            </p>
+            <UFormField
+              :label="`请输入「${project.title}」以确认`"
+              name="confirm"
+            >
+              <UInput
+                v-model="removeForm.confirm"
+                :placeholder="project.title"
+                class="w-full"
+              />
+            </UFormField>
+          </UForm>
+        </template>
+        <template #footer>
+          <div class="modal-actions">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              label="取消"
+              :disabled="removing"
+              @click="removeOpen = false"
+            />
+            <UButton
+              type="submit"
+              form="novel-remove-form"
+              color="error"
+              icon="i-lucide-trash-2"
+              label="删除作品"
+              :loading="removing"
+              :disabled="removing"
+            />
+          </div>
+        </template>
+      </UModal>
     </template>
   </UDashboardPanel>
 </template>
@@ -207,5 +340,36 @@ useHead({
   width: 10.5rem;
   max-width: 100%;
   justify-self: start;
+}
+
+.danger-zone {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--ui-border);
+}
+
+.danger-zone__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.danger-zone__text {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 42rem;
+}
+
+.danger-zone__title {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--ui-text-highlighted);
+}
+
+.danger-zone__desc {
+  font-size: 0.825rem;
+  line-height: 1.75;
+  color: var(--ui-text-muted);
 }
 </style>

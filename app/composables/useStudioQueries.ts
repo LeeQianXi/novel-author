@@ -123,6 +123,7 @@ export function useDashboardQuery() {
     initialData: () => ({
       novels: novelStore.list,
       pendingApprovals: [],
+      pendingApprovalCount: 0,
       activeTasks: [],
       runningTaskCount: 0,
       queuedTaskCount: 0,

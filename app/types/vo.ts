@@ -356,6 +356,7 @@ export interface SemanticSearchResponseVo {
 export interface DashboardVo {
   novels: NovelVo[]
   pendingApprovals: ApprovalVo[]
+  pendingApprovalCount: number
   activeTasks: TaskVo[]
   runningTaskCount: number
   queuedTaskCount: number

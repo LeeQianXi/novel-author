@@ -103,14 +103,15 @@ export const approvalDecisionSchema = z.object({
 /** 章节 Create 校验结构。 */
 export const chapterCreateSchema = z.object({
   volumeId: z.string().trim().min(1, '目标卷不存在').optional(),
-  title: z.string().optional()
+  title: z.string().trim().max(200, '章节标题过长').optional()
 })
 
 /** 章节 Update 校验结构。 */
 export const chapterUpdateSchema = z.object({
-  title: z.string().optional(),
+  title: z.string().trim().min(1, '章节标题不能为空').max(200, '章节标题过长').optional(),
   summary: z.string().optional(),
-  content: z.string().optional()
+  content: z.string().optional(),
+  status: z.enum(CHAPTER_STATUSES, '章节状态无效').optional()
 })
 
 /** 章节 Move 校验结构。 */
@@ -164,7 +165,7 @@ export const chapterPageQuerySchema = z.object({
 export const chapterRelationsSchema = z.object({
   nodeRelations: z.array(z.object({
     nodeId: requiredText('节点 id 不能为空'),
-    relation: z.string().default(''),
+    relation: z.string().max(100, '关系名称过长').default(''),
     note: z.string().default('')
   })).optional(),
   previousChapterIds: z.array(z.string().min(1, '章节 id 不能为空')).optional(),
@@ -176,14 +177,14 @@ export const chapterRelationsSchema = z.object({
 
 /** 层级 Create 校验结构。 */
 export const levelCreateSchema = z.object({
-  name: requiredText('层级名称不能为空'),
+  name: requiredText('层级名称不能为空').max(100, '层级名称过长'),
   level: z.number('层级必须是非负整数').int('层级必须是非负整数').min(0, '层级必须是非负整数'),
   description: z.string().nullish()
 })
 
 /** 层级 Update 校验结构。 */
 export const levelUpdateSchema = z.object({
-  name: requiredText('层级名称不能为空').optional(),
+  name: requiredText('层级名称不能为空').max(100, '层级名称过长').optional(),
   level: z.number('层级必须是非负整数').int('层级必须是非负整数').min(0, '层级必须是非负整数').optional(),
   description: z.string().nullish()
 })
@@ -197,7 +198,7 @@ export const levelMigrateSchema = z.object({
 export const nodeCreateSchema = z.object({
   nodeTypeId: requiredText('节点类型不能为空'),
   levelId: requiredText('层级不能为空'),
-  name: requiredText('节点名称不能为空'),
+  name: requiredText('节点名称不能为空').max(200, '节点名称过长'),
   description: z.string().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
   meta: z.record(z.string(), z.unknown()).optional()
@@ -207,7 +208,7 @@ export const nodeCreateSchema = z.object({
 export const nodeUpdateSchema = z.object({
   nodeTypeId: requiredText('节点类型不能为空').optional(),
   levelId: requiredText('层级不能为空').optional(),
-  name: requiredText('节点名称不能为空').optional(),
+  name: requiredText('节点名称不能为空').max(200, '节点名称过长').optional(),
   description: z.string().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
   meta: z.record(z.string(), z.unknown()).optional()
@@ -215,8 +216,8 @@ export const nodeUpdateSchema = z.object({
 
 /** 节点 类型 Create 校验结构。 */
 export const nodeTypeCreateSchema = z.object({
-  type: requiredText('节点类型 type 不能为空'),
-  name: requiredText('节点类型名称不能为空'),
+  type: requiredText('节点类型 type 不能为空').max(100, '节点类型标识过长').regex(/^[a-z0-9]+$/, 'type 只能包含小写字母和数字'),
+  name: requiredText('节点类型名称不能为空').max(100, '节点类型名称过长'),
   description: z.string().nullish(),
   icon: z.enum(NODE_TYPE_ICONS, '图标不合法').optional(),
   color: semanticColorSchema,
@@ -226,8 +227,8 @@ export const nodeTypeCreateSchema = z.object({
 
 /** 节点 类型 Update 校验结构。 */
 export const nodeTypeUpdateSchema = z.object({
-  type: requiredText('节点类型 type 不能为空').optional(),
-  name: requiredText('节点类型名称不能为空').optional(),
+  type: requiredText('节点类型 type 不能为空').max(100, '节点类型标识过长').regex(/^[a-z0-9]+$/, 'type 只能包含小写字母和数字').optional(),
+  name: requiredText('节点类型名称不能为空').max(100, '节点类型名称过长').optional(),
   description: z.string().nullish(),
   icon: z.enum(NODE_TYPE_ICONS, '图标不合法').optional(),
   color: semanticColorSchema.optional(),
@@ -238,23 +239,23 @@ export const nodeTypeUpdateSchema = z.object({
 
 /** 小说 Create 校验结构。 */
 export const novelCreateSchema = z.object({
-  title: requiredText('title 不能为空'),
+  title: requiredText('title 不能为空').max(200, '作品名称过长'),
   genre: novelGenreSchema.default(DEFAULT_NOVEL_GENRE),
   premise: z.string().default(''),
-  targetWords: z.coerce.number().default(0)
+  targetWords: z.coerce.number().int('目标字数必须是整数').min(0, '目标字数不能为负数').max(10000000, '目标字数过大').default(0)
 })
 
 /** 小说 Update 校验结构。 */
 export const novelUpdateSchema = z.object({
-  title: requiredText('作品名称不能为空').optional(),
+  title: requiredText('作品名称不能为空').max(200, '作品名称过长').optional(),
   genre: novelGenreSchema.optional(),
   premise: z.string().trim().optional(),
   status: z.enum(NOVEL_STATUSES, '作品状态无效').optional(),
   cover: z.enum(NOVEL_COVERS, '封面色无效').optional(),
-  targetWords: z.number().finite('目标字数必须大于 0').positive('目标字数必须大于 0').optional(),
+  targetWords: z.number('目标字数必须大于 0').finite('目标字数必须大于 0').int('目标字数必须是整数').positive('目标字数必须大于 0').max(10000000, '目标字数过大').optional(),
   volumes: z.array(z.object({
     id: requiredText('卷 id 不能为空'),
-    title: requiredText('卷名称不能为空'),
+    title: requiredText('卷名称不能为空').max(200, '卷名称过长'),
     description: z.string().nullish(),
     status: z.enum(VOLUME_STATUSES, '卷状态无效')
   })).min(1, '至少保留一个卷').optional()
@@ -264,7 +265,7 @@ const validationSeveritySchema = z.enum(VALIDATION_RULE_SEVERITIES, '严重度�
 
 /** 校验 规则 Create 校验结构。 */
 export const validationRuleCreateSchema = z.object({
-  name: requiredText('规则名称和判定指令不能为空'),
+  name: requiredText('规则名称和判定指令不能为空').max(200, '规则名称过长'),
   description: z.string().optional(),
   instruction: requiredText('规则名称和判定指令不能为空'),
   severity: validationSeveritySchema.default('warning'),
@@ -273,7 +274,7 @@ export const validationRuleCreateSchema = z.object({
 
 /** 校验 规则 Update 校验结构。 */
 export const validationRuleUpdateSchema = z.object({
-  name: requiredText('规则名称不能为空').optional(),
+  name: requiredText('规则名称不能为空').max(200, '规则名称过长').optional(),
   description: z.string().optional(),
   instruction: requiredText('判定指令不能为空').optional(),
   severity: validationSeveritySchema.optional(),
@@ -287,7 +288,7 @@ const providerBaseUrl = z.string()
 
 /** 供应方 Create 校验结构。 */
 export const providerCreateSchema = z.object({
-  name: requiredText('Provider 名称不能为空'),
+  name: requiredText('Provider 名称不能为空').max(200, 'Provider 名称过长'),
   protocol: z.enum(PROVIDER_PROTOCOLS, 'Provider 协议不合法'),
   baseUrl: providerBaseUrl,
   apiKey: z.string().optional()
@@ -295,7 +296,7 @@ export const providerCreateSchema = z.object({
 
 /** 供应方 Update 校验结构。 */
 export const providerUpdateSchema = z.object({
-  name: requiredText('Provider 名称不能为空').optional(),
+  name: requiredText('Provider 名称不能为空').max(200, 'Provider 名称过长').optional(),
   protocol: z.enum(PROVIDER_PROTOCOLS, 'Provider 协议不合法').optional(),
   baseUrl: providerBaseUrl.optional(),
   apiKey: z.string().optional(),

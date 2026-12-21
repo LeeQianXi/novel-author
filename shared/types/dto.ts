@@ -147,6 +147,7 @@ export interface UpdateChapterDto {
   title?: string
   summary?: string
   content?: string
+  status?: ChapterStatus
 }
 
 export interface MoveChapterDto {
@@ -560,6 +561,7 @@ export interface SemanticSearchDto {
 export interface DashboardDto {
   novels: NovelDto[]
   pendingApprovals: ApprovalDto[]
+  pendingApprovalCount: number
   activeTasks: TaskDto[]
   runningTaskCount: number
   queuedTaskCount: number

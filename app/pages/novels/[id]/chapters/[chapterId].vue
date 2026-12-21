@@ -54,7 +54,7 @@ const saveStatusMeta = computed<{ label: string, tone: SaveStatus }>(() => {
 })
 
 const { mutateAsync: saveChapterMutation } = useMutation({
-  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters/${input.id}`, {
+  mutation: (input: { id: string, title: string, summary: string, content: string }) => $fetch<{ chapter: ChapterDto }>(`/api/novels/${novelId.value}/chapters/${input.id}`, {
     method: 'PATCH',
     body: {
       title: input.title,
@@ -65,18 +65,29 @@ const { mutateAsync: saveChapterMutation } = useMutation({
   onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) })
 })
 
-const { mutateAsync: submitChapterMutation } = useMutation({
-  mutation: (id: string) => $fetch(`/api/novels/${novelId.value}/chapters/${id}/submit`, { method: 'POST' }),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) })
+const { mutateAsync: updateStatusMutation } = useMutation({
+  mutation: (input: { id: string, status: ChapterStatus }) => $fetch<{ chapter: ChapterDto }>(`/api/novels/${novelId.value}/chapters/${input.id}`, {
+    method: 'PATCH',
+    body: { status: input.status }
+  }),
+  async onSuccess() {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapters(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.continueChapter(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
 })
 
 /** 保存章节。
  * @param id - ID
  */
-async function saveChapter(id: string) {
+async function saveChapter(id: string): Promise<boolean> {
   const target = chapter.value
   if (!target || target.id !== id) {
-    return
+    return false
   }
   saveStatus.value = 'saving'
   try {
@@ -87,6 +98,7 @@ async function saveChapter(id: string) {
       content: target.content
     })
     saveStatus.value = hasPendingSave.value ? 'pending' : 'saved'
+    return true
   } catch (error) {
     saveStatus.value = 'error'
     toast.add({
@@ -94,6 +106,7 @@ async function saveChapter(id: string) {
       description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
+    return false
   }
 }
 
@@ -117,13 +130,13 @@ function scheduleChapterSave(id: string) {
 }
 
 /** flush章节Saves。 */
-async function flushChapterSaves() {
+async function flushChapterSaves(): Promise<boolean> {
   if (!hasPendingSave.value || !pendingChapterId.value) {
-    return
+    return true
   }
   const id = pendingChapterId.value
   hasPendingSave.value = false
-  await saveChapter(id)
+  return saveChapter(id)
 }
 
 onBeforeUnmount(() => {
@@ -187,33 +200,88 @@ function updateChapterInCache(id: string, patch: Partial<ChapterVo>) {
 }
 
 const contextOpen = ref(false)
+const updatingStatus = ref<ChapterStatus | null>(null)
 
-/** submit。 */
-async function submit() {
-  if (!chapter.value) {
+/** 人工编辑直接切换章节状态的动作列表。 */
+const statusActions = computed(() => {
+  switch (chapter.value?.status) {
+    case 'canon':
+      return [{
+        label: '转为草稿',
+        status: 'draft' as const,
+        icon: 'i-lucide-file-pen-line',
+        color: 'neutral' as const,
+        variant: 'ghost' as const
+      }]
+    case 'planned':
+      return [{
+        label: '转为草稿',
+        status: 'draft' as const,
+        icon: 'i-lucide-pen-line',
+        color: 'primary' as const,
+        variant: 'solid' as const
+      }]
+    case 'review':
+      return [{
+        label: '退回草稿',
+        status: 'draft' as const,
+        icon: 'i-lucide-undo-2',
+        color: 'neutral' as const,
+        variant: 'ghost' as const
+      }, {
+        label: '并入正典',
+        status: 'canon' as const,
+        icon: 'i-lucide-book-check',
+        color: 'primary' as const,
+        variant: 'solid' as const
+      }]
+    case 'draft':
+      return [{
+        label: '并入正典',
+        status: 'canon' as const,
+        icon: 'i-lucide-book-check',
+        color: 'primary' as const,
+        variant: 'solid' as const
+      }]
+    default:
+      return []
+  }
+})
+
+/** 直接保存章节状态，人工编辑不经过审批。
+ * @param nextStatus - 目标状态
+ */
+async function changeStatus(nextStatus: ChapterStatus) {
+  const target = chapter.value
+  if (!target || updatingStatus.value || target.status === nextStatus) {
     return
   }
-  if (!chapter.value.content.trim()) {
+  if (nextStatus === 'canon' && !target.content.trim()) {
     toast.add({
       title: '正文还是空的',
       color: 'warning'
     })
     return
   }
-  await flushChapterSaves()
+  updatingStatus.value = nextStatus
   try {
-    await submitChapterMutation(chapter.value.id)
-    updateChapterInCache(chapter.value.id, { status: 'review', updatedAtLabel: '刚刚' })
+    if (!(await flushChapterSaves())) {
+      return
+    }
+    await updateStatusMutation({ id: target.id, status: nextStatus })
+    updateChapterInCache(target.id, { status: nextStatus, updatedAtLabel: '刚刚' })
     toast.add({
-      title: '已标记为待审',
+      title: `章节状态已更新为「${CHAPTER_STATUS_META[nextStatus].label}」`,
       color: 'success'
     })
   } catch (error) {
     toast.add({
-      title: '提交修订失败',
+      title: '更新章节状态失败',
       description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
+  } finally {
+    updatingStatus.value = null
   }
 }
 
@@ -259,11 +327,16 @@ function generate() {
             <span class="editor__context-label">关联 / 校验</span>
           </UButton>
           <UButton
-            icon="i-lucide-send"
+            v-for="action in statusActions"
+            :key="action.status"
+            :icon="action.icon"
+            :color="action.color"
+            :variant="action.variant"
             size="sm"
-            label="提交修订"
-            :disabled="!chapter || chapter.status === 'planned'"
-            @click="submit"
+            :label="action.label"
+            :loading="updatingStatus === action.status"
+            :disabled="!chapter || updatingStatus !== null"
+            @click="changeStatus(action.status)"
           />
         </template>
       </UDashboardNavbar>

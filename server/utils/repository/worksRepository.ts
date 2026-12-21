@@ -965,6 +965,28 @@ export async function updateNovel(
   return getNovel(novelId)
 }
 
+/** 删除作品及其全部关联数据。
+ * @param novelId - 作品 ID
+ */
+export async function deleteNovel(novelId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [found] = await tx.select({ id: novel.id }).from(novel)
+      .where(eq(novel.externalId, novelId))
+      .for('update')
+    if (!found) {
+      return false
+    }
+    // task→goal 为 RESTRICT；先删任务，避免作品级联删除时触发约束。
+    await tx.delete(task).where(eq(task.novelId, found.id))
+    // chapter_volume→volume 与 node→node_type/level 为 RESTRICT；先删子表。
+    await tx.delete(chapterVolume).where(eq(chapterVolume.novelId, found.id))
+    await tx.delete(node).where(eq(node.novelId, found.id))
+    const deleted = await tx.delete(novel).where(eq(novel.id, found.id))
+      .returning({ id: novel.id })
+    return deleted.length > 0
+  })
+}
+
 /** 处理reorder 分卷 Group。
  * @param tx - 事务
  * @param novelId - 小说 ID
@@ -2288,6 +2310,9 @@ export async function updateChapter(
       updates.content = patch.content
       updates.wordCount = countWords(patch.content)
     }
+    if (patch.status !== undefined) {
+      updates.status = patch.status
+    }
     await tx.update(chapter).set(updates).where(eq(chapter.id, id))
     if (patch.content !== undefined) {
       await refreshNovelStats(tx, novelId)
@@ -2377,21 +2402,6 @@ export async function deleteChapter(chapterId: string): Promise<boolean> {
     await refreshNovelStats(tx, novelId)
     return true
   })
-}
-
-/** 提交章节。
- * @param chapterId - 章节 ID
- */
-export async function submitChapter(chapterId: string): Promise<boolean> {
-  const id = parseDbId(chapterId)
-  if (id === null) {
-    return false
-  }
-  const updated = await db.update(chapter).set({
-    status: 'review',
-    updatedAt: sql`now()`
-  }).where(eq(chapter.id, id)).returning({ id: chapter.id })
-  return updated.length > 0
 }
 
 /** 移动章节。

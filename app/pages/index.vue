@@ -60,6 +60,7 @@ watch(settings, applyWorkspaceDefaults, { immediate: true })
 
 const novels = computed(() => dashboard.value.novels)
 const pending = computed(() => dashboard.value.pendingApprovals)
+const pendingCount = computed(() => dashboard.value.pendingApprovalCount)
 const activeTasks = computed(() => dashboard.value.activeTasks)
 const totalWords = computed(() => novels.value.reduce((total, project) => total + project.wordCount, 0))
 const totalChapters = computed(() => novels.value.reduce((total, project) => total + project.chapterCount, 0))
@@ -89,7 +90,7 @@ const stats = computed(() => [
   },
   {
     label: '待审批变更',
-    value: String(pending.value.length),
+    value: String(pendingCount.value),
     icon: 'i-lucide-stamp'
   },
   {
@@ -228,7 +229,7 @@ async function createNovel(event: FormSubmitEvent<NovelSchema>) {
                   variant="subtle"
                   size="sm"
                 >
-                  {{ pending.length }}
+                  {{ pendingCount }}
                 </UBadge>
               </div>
 
@@ -258,7 +259,7 @@ async function createNovel(event: FormSubmitEvent<NovelSchema>) {
                       {{ item.title }}
                     </p>
                     <p class="mt-1 truncate text-xs text-muted">
-                      {{ projectTitle(item.novelId) }}
+                      {{ item.novelTitle ?? projectTitle(item.novelId) }}
                     </p>
                   </NuxtLink>
                 </li>
@@ -305,7 +306,7 @@ async function createNovel(event: FormSubmitEvent<NovelSchema>) {
                     {{ task.title }}
                   </p>
                   <p class="mt-1 text-xs text-dimmed">
-                    {{ projectTitle(task.novelId) }}
+                    {{ task.novelTitle ?? projectTitle(task.novelId) }}
                   </p>
                   <UProgress
                     v-if="task.progress"

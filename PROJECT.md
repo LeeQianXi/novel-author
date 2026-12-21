@@ -1,6 +1,6 @@
 # 墨案 · Novel Author — 项目状态、目标与方向
 
-维护方式：纯 Markdown 同级清单，每行一项，直接增删改整行即可。最后更新：2026-12-22（基于 `master` 分支 `f40accf`，含类型系统分层与自动导入整理、API 路由资源化、Zod 与 Drizzle 整理、链式模型池重构、工作台设置页、作品-模型解耦与路由/侧栏导航迁移、异常抛错规范与错误展示整理）。
+维护方式：纯 Markdown 同级清单，每行一项，直接增删改整行即可。最后更新：2026-12-22（基于 `master` 分支 `f9ee5e5`；本次完成非 AI 流程收尾：工作台真实数据、人工章节状态直接保存、作品删除、CRUD 校验补齐、无用组件清理与项目文档同步）。
 
 状态标记：`- [x]` 已实现，`* [~]` 部分实现，`* [A]` 准备添加，`* [M]` 准备调整，`* [D]` 准备移除，`* [F]` 待修复，`* [P]` 计划中，`* [?]` 待评估。
 
@@ -16,24 +16,24 @@
 
 ## 功能清单
 
-* [~] 工作台首页 — 统计指标、我的作品、新建作品、待处理与 AI 团队运行概览；待审批与任务统计仍为硬编码空值
+- [x] 工作台首页 — 统计指标、我的作品、新建作品、待处理与 AI 团队运行概览；待审批条目与活跃任务来自队列接口，统计计数使用状态聚合
 - [x] 作品概览 — 项目状态、写作指标、按卷章节列表、节点计数、待审批预览、继续写作
-- [x] 作品设置 — 编辑作品信息、封面与简介；卷管理迁至章节目录页的「管理卷」滑层
+- [x] 作品设置 — 编辑作品信息、封面与简介；卷管理迁至章节目录页的「管理卷」滑层；危险操作区支持输入作品标题确认后删除作品及其关联数据
 - [x] 侧栏导航 — 全局与作品两套独立侧栏布局，`UNavigationMenu` 分组、动态节点类型子项、作品切换、待审批徽标与折叠状态持久化
 - [x] 页面路由与导航调整 — 两套独立侧栏布局、作品前缀 `/novels/:id`、节点内容 `/novels/:id/nodes/:type`、语义检索 `/novels/:id/search`、全局设置子项进侧栏；方案见 `docs/navigation-redesign.md`，旧路由不做兼容
 - [x] API 路由资源化 — 作品归属接口统一收敛到 `/api/novels/:id/...`，单条资源使用嵌套资源 ID（如 `/api/novels/:id/rules/:ruleId`），服务端校验资源归属；工作台级接口保留顶层
 - [x] Zod 与 Drizzle 整理 — Drizzle schema 拆分为 `server/database/tables/` 领域模块并由 `schema.ts` 聚合导出，枚举 CHECK 约束从 `shared/types/enums.ts` 派生，schema 改用相对路径导入 shared 以支持 drizzle-kit；删除过期的 `server/database/validation.ts`；模型测试校验收敛到 `server/utils/validation.ts`（未生成迁移）
 - [x] 章节目录 — 按卷折叠的虚拟滚动分页列表，支持新建、移动、删除与卷内拖拽排序；页头「管理卷」通过 `USlideover` 管理卷增删改、排序与章节迁移
-- [x] 章节编辑 — 标题/摘要/正文编辑，500ms 防抖自动保存，字数统计与保存状态提示
+- [x] 章节编辑 — 标题/摘要/正文编辑，500ms 防抖自动保存，字数统计与保存状态提示；人工编辑直接 PATCH 保存，不走审批
 - [x] 继续写作 — 从概览页快速进入下一待写章节
-- [x] 提交修订 — 将章节状态置为 review，空正文警告，planned 状态禁用
+- [x] 章节人工状态流转 — canon/draft/review/planned 状态通过 PATCH 直接保存；状态切换前先落盘待保存编辑，空正文禁止并入正典；移除旧的人工「提交修订」接口与审批创建
 * [A] 生成草稿 — 按钮仅提示「生成草稿尚未接入」，为占位功能，准备接入 AI 生成流程
 - [x] 节点关联 — 章节关联节点的新增、编辑、移除
 - [x] 前文章节 — 紧邻上一章只读派生，其他前文可手动选择并自动保存
 - [x] 章节校验覆盖 — 章节级启用/停用校验规则覆盖
 - [x] 上下文召回 — 基于章节标题、摘要与正文做语义上下文召回
 - [x] 校验规则配置 — 规则 CRUD、blocker/warning/suggestion 严重度、默认启用与章节继承
-* [A] 校验规则 AI 判定 — 提交修订与审批尚未依据校验规则生成检查结果或审批
+* [A] 校验规则 AI 判定 — AI 流程尚未依据校验规则生成检查结果或审批
 - [x] 层级管理 — 层级 CRUD、节点迁移、带确认的级联删除与节点数量/占比
 - [x] 节点类型 — 类型 CRUD、排序与动态字段定义（string/text/number/boolean/date/enum/json）
 - [x] 节点管理 — 按类型列表、关键词搜索、层级筛选、动态字段校验与删除
@@ -63,14 +63,12 @@
 * [P] 其他审批应用 — state_extraction 与 setting_change 提议无法批准落地
 - [x] 调用记录 — 按身份拆分为 planner_call_log / worker_call_log / checker_call_log，分别绑定 goal/task/approval，合并展示最近 500 条
 - [x] 类型系统分层 — `shared/types` 集中闭合枚举（`enums`）、领域值对象（`domain`）与 API DTO（`dto`），前端 `app/types/vo.ts` 定义含展示字段的 VO 并由 `viewModels` 统一映射；数据库行类型统一为 `XxxRow` / `XxxInsertRow`，仓储返回 DTO；题材改为自由文本 `string`（最长 50，移除枚举约束与展示映射，直接存储与展示用户填写的题材文本）
-- [x] 数据模型 — PostgreSQL 24 张表，覆盖作品、章节、世界观、Provider/模型、工作台设置、模型池、三身份队列与三张调用日志（schema 已重构，迁移待确认）
-- [x] 历史迁移 — 仓库已有 0000–0009 迁移文件
-* [A] 应用链式池与设置迁移 — schema 已新增 workspace_setting（含全局 embedding_provider_model）、model_pool（role/provider_model/scale）、goal 队列字段、approval.task_id/队列字段与 review，拆分 planner_call_log/worker_call_log/checker_call_log，从 goal/task/approval 移除模型快照列与 provider_model 外键，移除 role_binding、leader_goal/scheduling_event/conversation、chapter_embedding/node_embedding 的 provider_id/model_id 列与外键，以及 novel/workspace_setting 的题材枚举 CHECK 约束；待用户确认后生成迁移
-* [M] README 更新 — 「当前开发状态」仍描述旧占位行为，需要同步
-* [M] 数据库文档更新 — docs/database-er.md 仍写 20 张表，需要同步 schema
-- [x] 类型检查验证 — `pnpm typecheck` 与 `pnpm lint` 已通过；修复章节关系、作品设置、Provider 表单与仓储的类型错误；`pnpm build` 编译通过，预渲染因 `workspace_setting` 表尚未迁移而失败
-* [M] 工作台真实数据 — 首页待审批与任务统计来自硬编码空值，需要接入真实数据
-* [D] 无用组件清理 — TemplateMenu、CodePanel、TaskCard、ColorPicker、ProviderCard 未被引用，准备移除
+- [x] 数据模型 — PostgreSQL 24 张表，覆盖作品、章节、世界观、Provider/模型、工作台设置、模型池、三身份队列与三张调用日志（schema 已重构，迁移 0010 已提交）
+- [x] 历史迁移 — 仓库已有 0000–0010 迁移文件
+- [x] 链式池与设置迁移 — `0010_workspace_model_pool.sql` 已包含 workspace_setting、model_pool、goal/approval 队列字段、三张身份调用日志，移除 role_binding / leader_goal / scheduling_event / conversation / call_log、模型快照列与向量表 provider/model 外键，以及题材枚举 CHECK
+- [x] 无用组件清理 — 已移除未被引用的 TemplateMenu、CodePanel、TaskCard、ColorPicker、ProviderCard
+- [x] README 更新 — 已同步功能概览、启用向量化步骤与当前开发状态
+- [x] 数据库文档更新 — docs/database-er.md 已同步为当前 24 张表与迁移状态
 * [P] 执行器健壮性 — 任务租约、心跳、重试、幂等及审批结构化变更尚未落地
 
 ## 后续方向
@@ -78,9 +76,9 @@
 * [A] 打通章节 AI 生产闭环 — 实现生成草稿入口，让任务经执行者产出草稿、检查池检查后进入人工审批
 * [A] 接入校验规则 AI 判定 — 依据校验规则生成检查结果并在审批中展示审查报告
 * [A] 补齐 Agent 工具面 — 注册读取/检索动作，并继续扩展三种身份的动作面
-* [M] 工作台状态真实化 — dashboard 接口接入真实待审批与任务统计
+- [x] 工作台状态真实化 — dashboard 接口已接入真实待审批与任务队列数据
 * [P] 扩展审批应用 — 为状态抽取与设定变更定义结构化 diff、基准版本与事务应用
 * [P] 模型池任务控制 — 支持任务取消、重试与运行中超时回收策略
 * [P] 执行器加固 — 实现任务租约、心跳续期、超时回收、重试上限与动作幂等
 - [x] 类型检查绿灯 — 已执行 pnpm typecheck 与 pnpm lint 并通过，保持 CI 通过
-* [M] 同步项目文档 — 更新 README「当前开发状态」与 docs/database-er.md 至当前 schema
+- [x] 同步项目文档 — README「当前开发状态」、docs/database-er.md 与 docs/form-handling.md 已同步

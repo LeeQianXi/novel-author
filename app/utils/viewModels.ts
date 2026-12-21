@@ -417,6 +417,7 @@ export function toDashboardVo(dto: DashboardDto): DashboardVo {
   return {
     novels: dto.novels.map(toNovelVo),
     pendingApprovals: dto.pendingApprovals.map(toApprovalVo),
+    pendingApprovalCount: dto.pendingApprovalCount,
     activeTasks: dto.activeTasks.map(toTaskVo),
     runningTaskCount: dto.runningTaskCount,
     queuedTaskCount: dto.queuedTaskCount,
