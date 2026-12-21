@@ -1,7 +1,5 @@
-import { listNodes } from '../../../utils/worksRepository'
-import { readIdParam } from '../../../utils/validation'
-
+/** 读取小说的设定节点。 */
 export default defineEventHandler(async (event) => {
-  const projectId = await readIdParam(event, '小说')
-  return listNodes(projectId)
+  const novelId = await readIdParam(event, '小说')
+  return listNodes(novelId)
 })

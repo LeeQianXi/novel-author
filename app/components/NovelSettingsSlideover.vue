@@ -1,15 +1,15 @@
+<!-- 编辑作品设置。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { CoverKey, Project, ProjectGenre, ProjectStatus } from '~/types/studio'
-import { COVER_KEYS, PROJECT_GENRES, PROJECT_STATUSES } from '~/types/enums'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { COVER_LABEL, PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
+import type { FormSubmitEvent } from '@nuxt/ui'
+import type { NovelVo } from '~/types/vo'
+import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
 
 const props = defineProps<{
-  projectId: string
-  project: Project
+  /** 项目ID。 */
+  novelId: string
+  /** 项目。 */
+  project: NovelVo
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -18,39 +18,31 @@ const toast = useToast()
 const queryCache = useQueryCache()
 const novelStore = useNovelMetadataStore()
 
-const settingsForm = reactive<{
-  title: string
-  genre: ProjectGenre
-  premise: string
-  status: ProjectStatus
-  cover: CoverKey
-  targetWords: number
-}>({
+const settingsSchema = z.object({
+  title: z.string().trim().min(1, '请填写作品名称'),
+  genre: z.string().trim().min(1, '请填写作品类型').max(NOVEL_GENRE_MAX_LENGTH, '作品类型过长'),
+  premise: z.string().trim(),
+  status: z.enum(NOVEL_STATUSES, '作品状态无效'),
+  cover: z.enum(NOVEL_COVERS, '封面色无效'),
+  targetWords: z.number('目标字数必须大于 0').positive('目标字数必须大于 0').transform(value => Math.round(value))
+})
+type SettingsSchema = z.output<typeof settingsSchema>
+const settingsForm = reactive<Partial<SettingsSchema>>({
   title: '',
-  genre: PROJECT_GENRES[0],
+  genre: DEFAULT_NOVEL_GENRE,
   premise: '',
   status: 'draft',
   cover: 'amber',
   targetWords: 0
 })
 
-const settingsSchema = z.object({
-  title: z.string().trim().min(1, '请填写作品名称'),
-  genre: z.enum(PROJECT_GENRES, '请选择作品类型'),
-  premise: z.string(),
-  status: z.enum(PROJECT_STATUSES, '作品状态无效'),
-  cover: z.enum(COVER_KEYS, '封面色无效'),
-  targetWords: z.number('目标字数必须大于 0').positive('目标字数必须大于 0')
-})
-
-const genreItems = computed(() => PROJECT_GENRES.map(genre => ({ label: PROJECT_GENRE_LABELS[genre], value: genre })))
-
-const statusItems = computed(() => (Object.entries(PROJECT_STATUS_META) as [ProjectStatus, { label: string }][])
+const statusItems = computed(() => (Object.entries(NOVEL_STATUS_META) as [NovelStatus, { label: string }][])
   .map(([value, meta]) => ({ label: meta.label, value })))
 
-const coverItems = computed(() => (Object.entries(COVER_LABEL) as [CoverKey, string][])
+const coverItems = computed(() => (Object.entries(NOVEL_COVER_LABEL) as [NovelCover, string][])
   .map(([value, label]) => ({ label, value })))
 
+/** 加载form。 */
 function loadForm() {
   settingsForm.title = props.project.title
   settingsForm.genre = props.project.genre
@@ -67,44 +59,33 @@ watch(open, (isOpen) => {
 }, { immediate: true })
 
 const { mutateAsync: saveSettingsMutation, isLoading: saving } = useMutation({
-  mutation: (payload: {
-    title: string
-    genre: ProjectGenre
-    premise: string
-    status: ProjectStatus
-    cover: CoverKey
-    targetWords: number
-  }) => $fetch<Project>(`/api/novels/${props.projectId}`, {
+  mutation: async (payload: SettingsSchema) => toNovelVo(await $fetch<NovelDto>(`/api/novels/${props.novelId}`, {
     method: 'PATCH',
     body: payload
-  }),
+  })),
+  /** 处理on 是否成功。
+   * @param updated - 更新时间
+   */
   async onSuccess(updated) {
     novelStore.upsert(updated)
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.novels() }),
-      queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
+      queryCache.invalidateQueries({ key: queryKeys.novel(props.novelId), exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }
 })
 
-async function saveSettings() {
-  const payload = {
-    title: settingsForm.title.trim(),
-    genre: settingsForm.genre,
-    premise: settingsForm.premise.trim(),
-    status: settingsForm.status,
-    cover: settingsForm.cover,
-    targetWords: Math.round(settingsForm.targetWords)
-  }
+/** 保存settings。 */
+async function saveSettings(event: FormSubmitEvent<SettingsSchema>) {
   try {
-    await saveSettingsMutation(payload)
-    toast.add({ title: '小说设置已保存', color: 'success' })
+    await saveSettingsMutation(event.data)
+    toast.add({ title: '作品设置已保存', color: 'success' })
     open.value = false
   } catch (error) {
     toast.add({
-      title: '保存小说设置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      title: '保存作品设置失败',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -114,7 +95,7 @@ async function saveSettings() {
 <template>
   <USlideover
     v-model:open="open"
-    title="编辑小说设置"
+    title="编辑作品设置"
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>
@@ -148,9 +129,10 @@ async function saveSettings() {
               name="genre"
               required
             >
-              <USelect
+              <UInput
                 v-model="settingsForm.genre"
-                :items="genreItems"
+                :maxlength="NOVEL_GENRE_MAX_LENGTH"
+                placeholder="例如：东方悬疑、科幻、公路冒险"
                 class="w-full"
               />
             </UFormField>

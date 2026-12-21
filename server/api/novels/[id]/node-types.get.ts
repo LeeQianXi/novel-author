@@ -1,7 +1,5 @@
-import { listNodeTypes } from '../../../utils/worksRepository'
-import { readIdParam } from '../../../utils/validation'
-
+/** 读取小说的节点类型。 */
 export default defineEventHandler(async (event) => {
-  const projectId = await readIdParam(event, '小说')
-  return listNodeTypes(projectId)
+  const novelId = await readIdParam(event, '小说')
+  return listNodeTypes(novelId)
 })

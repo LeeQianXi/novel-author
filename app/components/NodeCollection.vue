@@ -1,15 +1,18 @@
+<!-- 组织设定节点列表。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
-import type { CanonNode, Level, NodeType } from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
-import { formatNodeFieldValue } from '~/utils/studio'
+import type { CanonNodeVo, LevelVo, NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
-  projectId: string
+  /** 项目ID。 */
+  novelId: string
+  /** 类型ID。 */
   typeId: string
-  nodes: CanonNode[]
-  nodeTypes: NodeType[]
-  levels: Level[]
+  /** 节点列表。 */
+  nodes: CanonNodeVo[]
+  /** 节点类型列表。 */
+  nodeTypes: NodeTypeVo[]
+  /** 层级列表。 */
+  levels: LevelVo[]
 }>()
 
 const toast = useToast()
@@ -28,15 +31,24 @@ const levelFilterItems = computed(() => [
   }))
 ])
 
+/** 处理节点 类型 By ID。
+ * @param typeId - 类型 ID
+ */
 function nodeTypeById(typeId: string) {
   return props.nodeTypes.find(type => type.id === typeId)
 }
 
+/** 处理层级 By ID。
+ * @param levelId - 层级 ID
+ */
 function levelById(levelId: string) {
   return props.levels.find(level => level.id === levelId)
 }
 
-function searchableData(node: CanonNode) {
+/** 处理searchable 数据。
+ * @param node - 节点
+ */
+function searchableData(node: CanonNodeVo) {
   return Object.values(node.data)
     .map(value => typeof value === 'string' ? value : formatNodeFieldValue(value))
     .join(' ')
@@ -60,16 +72,23 @@ const filtered = computed(() => {
 
 const deleteOpen = ref(false)
 const formOpen = ref(false)
-const editingNode = ref<CanonNode | null>(null)
+const editingNode = ref<CanonNodeVo | null>(null)
 
-function nodeTypeOf(node: CanonNode) {
+/** 处理节点 类型 Of。
+ * @param node - 节点
+ */
+function nodeTypeOf(node: CanonNodeVo) {
   return nodeTypeById(node.nodeTypeId)
 }
 
-function levelOf(node: CanonNode) {
+/** 处理层级 Of。
+ * @param node - 节点
+ */
+function levelOf(node: CanonNodeVo) {
   return levelById(node.levelId)
 }
 
+/** 打开create 节点。 */
 function openCreateNode() {
   if (!props.nodeTypes.length) {
     toast.add({
@@ -89,17 +108,24 @@ function openCreateNode() {
   formOpen.value = true
 }
 
-function openEditNode(node: CanonNode) {
+/** 打开edit 节点。
+ * @param node - 节点
+ */
+function openEditNode(node: CanonNodeVo) {
   editingNode.value = node
   formOpen.value = true
 }
 
-function handleNodeRemove(node: CanonNode) {
+/** 处理节点 Remove。
+ * @param node - 节点
+ */
+function handleNodeRemove(node: CanonNodeVo) {
   formOpen.value = false
   editingNode.value = node
   deleteOpen.value = true
 }
 
+/** confirmRemove。 */
 async function confirmRemove() {
   if (!editingNode.value) {
     return
@@ -114,23 +140,24 @@ async function confirmRemove() {
   } catch (error) {
     toast.add({
       title: '移除节点失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
 }
 
 const { mutateAsync: removeNodeMutation, isLoading: removing } = useMutation({
-  mutation: (id: string) => $fetch(`/api/nodes/${id}`, { method: 'DELETE' }),
+  mutation: (id: string) => $fetch(`/api/novels/${props.novelId}/nodes/${id}`, { method: 'DELETE' }),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.novelId) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }
 })
 
-watch([() => props.projectId, () => props.typeId], () => {
+watch([() => props.novelId, () => props.typeId], () => {
   search.value = ''
   levelFilter.value = 'all'
   formOpen.value = false
@@ -197,7 +224,7 @@ watch([() => props.projectId, () => props.typeId], () => {
 
     <NodeFormSlideover
       v-model:open="formOpen"
-      :project-id="projectId"
+      :novel-id="novelId"
       :node-types="nodeTypes"
       :levels="levels"
       :type-id="typeId"

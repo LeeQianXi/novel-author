@@ -1,7 +1,11 @@
+<!-- 展示统计指标。 -->
 <script setup lang="ts">
 defineProps<{
+  /** 显示名称。 */
   label: string
+  /** 值。 */
   value: string
+  /** 图标。 */
   icon?: string
 }>()
 </script>

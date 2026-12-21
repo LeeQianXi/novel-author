@@ -1,7 +1,5 @@
-import { listLevels } from '../../../utils/worksRepository'
-import { readIdParam } from '../../../utils/validation'
-
+/** 读取小说的设定层级。 */
 export default defineEventHandler(async (event) => {
-  const projectId = await readIdParam(event, '小说')
-  return listLevels(projectId)
+  const novelId = await readIdParam(event, '小说')
+  return listLevels(novelId)
 })

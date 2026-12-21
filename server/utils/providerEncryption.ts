@@ -1,3 +1,4 @@
+/** 加解密供应方凭据。 */
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
 const ALGORITHM = 'aes-256-gcm'
@@ -5,13 +6,19 @@ const KEY_VERSION = 1
 const IV_LENGTH = 12
 const ENV_KEY = 'PROVIDER_ENCRYPTION_KEY'
 
+/** Encrypted 供应方 凭据的数据结构。 */
 export interface EncryptedProviderCredential {
+  /** 密文。 */
   ciphertext: string
+  /** 初始化向量。 */
   iv: string
+  /** 认证标签。 */
   authTag: string
+  /** 键Version。 */
   keyVersion: number
 }
 
+/** encryption键。 */
 function encryptionKey() {
   const raw = process.env[ENV_KEY]?.trim()
   if (!raw) {
@@ -28,6 +35,9 @@ function encryptionKey() {
   throw new Error(`${ENV_KEY} 必须是 32 字节密钥（Base64 编码或 32 字符原始密钥）`)
 }
 
+/** 加密供应方 API 键。
+ * @param apiKey - API 键
+ */
 export function encryptProviderApiKey(apiKey: string): EncryptedProviderCredential {
   const value = apiKey.trim()
   if (!value) {
@@ -44,6 +54,9 @@ export function encryptProviderApiKey(apiKey: string): EncryptedProviderCredenti
   }
 }
 
+/** 解密供应方 API 键。
+ * @param credential - 凭据
+ */
 export function decryptProviderApiKey(credential: EncryptedProviderCredential) {
   if (credential.keyVersion !== KEY_VERSION) {
     throw new Error(`不支持的 Provider 密钥版本：${credential.keyVersion}`)

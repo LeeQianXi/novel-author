@@ -1,3 +1,4 @@
+/** 向空数据库导入种子数据。 */
 import 'dotenv/config'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
@@ -11,6 +12,7 @@ const seed = JSON.parse(await readFile(new URL('../server/database/seed-data.jso
 const client = new pg.Client({ connectionString })
 await client.connect()
 
+/** 执行种子数据脚本。 */
 async function main() {
   const existing = await client.query('select (select count(*) from novel)::int as novels, (select count(*) from provider)::int as providers')
   if (existing.rows[0].novels > 0 || existing.rows[0].providers > 0) {
@@ -18,7 +20,6 @@ async function main() {
   }
 
   await client.query('BEGIN')
-  const modelById = new Map(seed.models.map(model => [model.id, model]))
 
   for (const provider of seed.providers) {
     await client.query(
@@ -87,7 +88,7 @@ async function main() {
        values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb)
        returning id`,
       [
-        novelIdByExternalId.get(nodeType.projectId),
+        novelIdByExternalId.get(nodeType.novelId),
         nodeType.type,
         nodeType.name,
         nodeType.description,
@@ -108,7 +109,7 @@ async function main() {
        values ($1, $2, $3, $4)
        returning id`,
       [
-        novelIdByExternalId.get(level.projectId),
+        novelIdByExternalId.get(level.novelId),
         level.name,
         level.description,
         level.level
@@ -123,7 +124,7 @@ async function main() {
          (novel_id, node_type_id, level_id, name, description, data, meta)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)`,
       [
-        novelIdByExternalId.get(node.projectId),
+        novelIdByExternalId.get(node.novelId),
         nodeTypeIdByLegacyId.get(node.nodeTypeId),
         levelIdByLegacyId.get(node.levelId),
         node.name,
@@ -135,7 +136,7 @@ async function main() {
   }
 
   for (const chapter of seed.chapters) {
-    const novelId = novelIdByExternalId.get(chapter.projectId)
+    const novelId = novelIdByExternalId.get(chapter.novelId)
     const inserted = await client.query(
       `insert into chapter
          (novel_id, title, summary, content, status, word_count)
@@ -151,7 +152,7 @@ async function main() {
       ]
     )
     const chapterId = inserted.rows[0].id
-    const volumeId = volumeIdByLegacyId.get(`${chapter.projectId}:${chapter.volume}`)
+    const volumeId = volumeIdByLegacyId.get(`${chapter.novelId}:${chapter.volume}`)
     if (!volumeId) {
       throw new Error(`找不到章节 ${chapter.id} 所属的卷 ${chapter.volume}`)
     }
@@ -168,37 +169,12 @@ async function main() {
          (novel_id, name, description, instruction, severity, enabled)
        values ($1, $2, $3, $4, $5, $6)`,
       [
-        novelIdByExternalId.get(rule.projectId),
+        novelIdByExternalId.get(rule.novelId),
         rule.name,
         rule.description,
         rule.instruction,
         rule.severity,
         rule.enabled
-      ]
-    )
-  }
-
-  for (const binding of seed.roleBindings) {
-    const primary = modelById.get(binding.primary)
-    const backup = modelById.get(binding.backup)
-    if (!primary || !backup) {
-      throw new Error(`角色绑定 ${binding.id} 引用的模型不存在`)
-    }
-    await client.query(
-      `insert into role_binding
-         (id, novel_id, role, primary_provider_id, primary_model_id,
-          backup_provider_id, backup_model_id, output, permission)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        binding.id,
-        novelIdByExternalId.get(binding.projectId),
-        binding.role,
-        primary.providerId,
-        primary.id,
-        backup.providerId,
-        backup.id,
-        binding.output,
-        binding.permission
       ]
     )
   }
@@ -212,8 +188,7 @@ async function main() {
     nodes: seed.nodes.length,
     validationRules: seed.validationRules.length,
     providers: seed.providers.length,
-    models: seed.models.length,
-    roleBindings: seed.roleBindings.length
+    models: seed.models.length
   }))
 }
 

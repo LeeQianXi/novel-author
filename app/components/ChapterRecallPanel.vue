@@ -1,25 +1,33 @@
+<!-- 展示章节召回的参考资料。 -->
 <script setup lang="ts">
-import type { SemanticSearchResponse } from '~/types/studio'
+import type { SemanticSearchResponseVo } from '~/types/vo'
 
 const props = defineProps<{
+  /** 章节ID。 */
   chapterId: string
-  projectId: string
+  /** 项目ID。 */
+  novelId: string
 }>()
 
 const loading = ref(false)
-const result = ref<SemanticSearchResponse | null>(null)
+const result = ref<SemanticSearchResponseVo | null>(null)
 const errorMessage = ref('')
+const errorStatusCode = ref<number | null>(null)
 
+/** 加载recall。 */
 async function loadRecall() {
   loading.value = true
   errorMessage.value = ''
+  errorStatusCode.value = null
   try {
-    result.value = await $fetch<SemanticSearchResponse>(`/api/chapters/${props.chapterId}/recall`, {
+    const response = await $fetch<SemanticSearchResponseDto | null>(`/api/novels/${props.novelId}/chapters/${props.chapterId}/recall`, {
       method: 'POST'
     })
+    result.value = response ? toSemanticSearchResponseVo(response) : null
   } catch (error) {
     result.value = null
-    errorMessage.value = error instanceof Error ? error.message : '上下文召回失败'
+    errorMessage.value = getErrorMessage(error, '上下文召回失败')
+    errorStatusCode.value = getErrorStatusCode(error)
   } finally {
     loading.value = false
   }
@@ -46,12 +54,22 @@ watch(() => props.chapterId, loadRecall)
       />
     </div>
 
-    <p
+    <div
       v-if="errorMessage"
-      class="rounded-lg border border-error/30 bg-error/5 p-3 text-xs leading-5 text-error"
+      class="space-y-3 rounded-lg border border-error/30 bg-error/5 p-3"
     >
-      {{ errorMessage }}
-    </p>
+      <p class="text-xs leading-5 text-error">
+        {{ errorMessage }}
+      </p>
+      <UButton
+        v-if="errorStatusCode === 400"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        label="前往向量化配置"
+        to="/setting/embedding"
+      />
+    </div>
 
     <p
       v-else-if="loading && !result"
@@ -61,24 +79,8 @@ watch(() => props.chapterId, loadRecall)
     </p>
 
     <template v-else-if="result">
-      <div
-        v-if="!result.available"
-        class="space-y-3 rounded-lg border border-warning/30 bg-warning/5 p-3"
-      >
-        <p class="text-xs leading-5 text-warning">
-          向量化模型不可用：{{ result.reason }}
-        </p>
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          label="前往模型与角色"
-          to="/models"
-        />
-      </div>
-
       <UEmpty
-        v-else-if="!result.results.length"
+        v-if="!result.results.length"
         icon="i-lucide-search-x"
         title="暂无召回结果"
         description="先确认章节和节点已经建立向量索引，再重新召回。"
@@ -91,7 +93,7 @@ watch(() => props.chapterId, loadRecall)
             color="neutral"
             variant="outline"
             label="打开语义检索"
-            :to="`/search?project=${projectId}`"
+            :to="`/novels/${novelId}/search`"
           />
         </template>
       </UEmpty>

@@ -1,16 +1,15 @@
+<!-- 管理小说分卷。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { Project, Volume, VolumeStatus } from '~/types/studio'
-import { VOLUME_STATUSES } from '~/types/enums'
-import { useNovelMetadataStore } from '~/stores/novels'
-import { queryKeys } from '~/utils/queryKeys'
-import { nextSortOrder } from '~/utils/sortOrder'
-import { formatVolumeNumber, formatVolumeTitle, VOLUME_STATUS_META } from '~/utils/studio'
+import type { FormSubmitEvent } from '@nuxt/ui'
+import type { VolumeVo } from '~/types/vo'
 
 const props = defineProps<{
-  projectId: string
-  volumes: Volume[]
+  /** 项目ID。 */
+  novelId: string
+  /** 分卷列表。 */
+  volumes: VolumeVo[]
+  /** 章节Counts。 */
   chapterCounts: Record<string, number>
 }>()
 
@@ -22,42 +21,38 @@ const NEW_VOLUME_ID = '__new_volume__'
 
 const editingId = ref<string | null>(null)
 const migrateOpen = ref(false)
-const migratingVolume = ref<Volume | null>(null)
-const migrateForm = reactive({
-  targetVolumeId: ''
-})
+const migratingVolume = ref<VolumeVo | null>(null)
 const dragIndex = ref<number | null>(null)
 const dragOverIndex = ref<number | null>(null)
 const volumeKeySequence = ref(0)
 
-const editForm = reactive<{
-  title: string
-  description: string
-  status: VolumeStatus
-}>({
-  title: '',
-  description: '',
-  status: 'planned'
-})
-
 const volumeSchema = z.object({
   title: z.string().trim().min(1, '请填写卷名'),
-  description: z.string(),
+  description: z.string().trim(),
   status: z.enum(VOLUME_STATUSES, '卷状态无效')
 }).superRefine((value, ctx) => {
   if (props.volumes.some(volume => volume.title === value.title && volume.id !== editingId.value)) {
     ctx.addIssue({ code: 'custom', message: `卷名重复：${value.title}`, path: ['title'] })
   }
 })
-
+type VolumeSchema = z.output<typeof volumeSchema>
 const migrateSchema = z.object({
   targetVolumeId: z.string().min(1, '请选择目标卷')
+})
+type MigrateSchema = z.output<typeof migrateSchema>
+const migrateForm = reactive<Partial<MigrateSchema>>({
+  targetVolumeId: ''
+})
+const editForm = reactive<Partial<VolumeSchema>>({
+  title: '',
+  description: '',
+  status: 'planned'
 })
 
 const statusItems = computed(() => (Object.entries(VOLUME_STATUS_META) as [VolumeStatus, { label: string }][])
   .map(([value, meta]) => ({ label: meta.label, value })))
 
-const displayVolumes = computed<Volume[]>(() => {
+const displayVolumes = computed<VolumeVo[]>(() => {
   if (editingId.value !== NEW_VOLUME_ID) {
     return props.volumes
   }
@@ -87,15 +82,24 @@ const migratingChapterCount = computed(() => {
   return migratingVolume.value ? volumeChapterCount(migratingVolume.value) : 0
 })
 
-function volumeChapterCount(volume: Volume) {
+/** 处理分卷 章节 数量。
+ * @param volume - 分卷
+ */
+function volumeChapterCount(volume: VolumeVo) {
   return props.chapterCounts[volume.title] ?? 0
 }
 
-function volumeDeleteDisabled(volume: Volume) {
+/** 处理分卷 Delete Disabled。
+ * @param volume - 分卷
+ */
+function volumeDeleteDisabled(volume: VolumeVo) {
   return props.volumes.length === 1 || volumeChapterCount(volume) > 0
 }
 
-function volumeDeleteTitle(volume: Volume) {
+/** 处理分卷 Delete 标题。
+ * @param volume - 分卷
+ */
+function volumeDeleteTitle(volume: VolumeVo) {
   if (props.volumes.length === 1) {
     return '至少保留一个卷'
   }
@@ -103,11 +107,15 @@ function volumeDeleteTitle(volume: Volume) {
   return count > 0 ? `该卷仍有 ${count} 章，请先迁移章节` : '删除卷'
 }
 
-function volumeDisplayTitle(volume: Volume) {
+/** 处理分卷 Display 标题。
+ * @param volume - 分卷
+ */
+function volumeDisplayTitle(volume: VolumeVo) {
   const index = props.volumes.findIndex(item => item.id === volume.id)
   return index >= 0 ? formatVolumeTitle(index, volume.title) : volume.title
 }
 
+/** 下一个分卷ID。 */
 function nextVolumeId() {
   while (true) {
     volumeKeySequence.value += 1
@@ -118,22 +126,26 @@ function nextVolumeId() {
   }
 }
 
+/** invalidate分卷Queries。 */
 async function invalidateVolumeQueries() {
   await Promise.all([
     queryCache.invalidateQueries({ key: queryKeys.novels() }),
-    queryCache.invalidateQueries({ key: queryKeys.novel(props.projectId), exact: true }),
-    queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
-    queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
+    queryCache.invalidateQueries({ key: queryKeys.novel(props.novelId), exact: true }),
+    queryCache.invalidateQueries({ key: queryKeys.chapters(props.novelId) }),
+    queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.novelId) }),
     queryCache.invalidateQueries({ key: queryKeys.dashboard() }),
-    queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
+    queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.novelId) })
   ])
 }
 
 const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutation({
-  mutation: (volumes: Volume[]) => $fetch<Project>(`/api/novels/${props.projectId}`, {
+  mutation: async (volumes: VolumeVo[]) => toNovelVo(await $fetch<NovelDto>(`/api/novels/${props.novelId}`, {
     method: 'PATCH',
     body: { volumes }
-  }),
+  })),
+  /** 处理on 是否成功。
+   * @param updated - 更新时间
+   */
   async onSuccess(updated) {
     novelStore.upsert(updated)
     await invalidateVolumeQueries()
@@ -142,10 +154,13 @@ const { mutateAsync: patchVolumesMutation, isLoading: savingVolumes } = useMutat
 
 const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = useMutation({
   mutation: (input: {
+    /** 分卷ID。 */
     volumeId: string
+    /** target分卷ID。 */
     targetVolumeId: string
+    /** 位置。 */
     position: 'before' | 'after'
-  }) => $fetch(`/api/volumes/${input.volumeId}/order`, {
+  }) => $fetch(`/api/novels/${props.novelId}/volumes/${input.volumeId}/order`, {
     method: 'POST',
     body: {
       targetVolumeId: input.targetVolumeId,
@@ -156,25 +171,30 @@ const { mutateAsync: reorderVolumesMutation, isLoading: reorderingVolumes } = us
 })
 
 const { mutateAsync: migrateMutation, isLoading: migrating } = useMutation({
-  mutation: (input: { volumeId: string, targetVolumeId: string }) => $fetch<{ migrated: number }>(
-    `/api/volumes/${input.volumeId}/migrate`,
+  mutation: (input: { volumeId: string, targetVolumeId: string }) => $fetch<MigratedResultDto>(
+    `/api/novels/${props.novelId}/volumes/${input.volumeId}/migrate`,
     {
       method: 'POST',
       body: { targetVolumeId: input.targetVolumeId }
     }
   ),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.chapters(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.projectId) }),
-      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.projectId) })
+      queryCache.invalidateQueries({ key: queryKeys.chapters(props.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterStats(props.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.chapterPages(props.novelId) })
     ])
   }
 })
 
 const saving = computed(() => savingVolumes.value || migrating.value || reorderingVolumes.value)
 
-async function persistVolumes(volumes: Volume[], success: string) {
+/** 处理persist 分卷列表。
+ * @param volumes - 分卷列表
+ * @param success - 是否成功
+ */
+async function persistVolumes(volumes: VolumeVo[], success: string) {
   try {
     await patchVolumesMutation(volumes)
     toast.add({ title: success, color: 'success' })
@@ -182,14 +202,17 @@ async function persistVolumes(volumes: Volume[], success: string) {
   } catch (error) {
     toast.add({
       title: '保存卷设置失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
     return false
   }
 }
 
-function startEdit(volume: Volume) {
+/** 启动edit。
+ * @param volume - 分卷
+ */
+function startEdit(volume: VolumeVo) {
   if (saving.value || editingId.value) {
     return
   }
@@ -199,6 +222,7 @@ function startEdit(volume: Volume) {
   editForm.status = volume.status
 }
 
+/** 启动add。 */
 function startAdd() {
   if (saving.value || editingId.value) {
     return
@@ -209,7 +233,10 @@ function startAdd() {
   editForm.status = 'planned'
 }
 
-function openMigrate(volume: Volume) {
+/** 打开migrate。
+ * @param volume - 分卷
+ */
+function openMigrate(volume: VolumeVo) {
   if (saving.value || editingId.value || props.volumes.length < 2 || volumeChapterCount(volume) === 0) {
     return
   }
@@ -218,9 +245,10 @@ function openMigrate(volume: Volume) {
   migrateOpen.value = true
 }
 
-async function migrateChapters() {
+/** 迁移章节列表。 */
+async function migrateChapters(event: FormSubmitEvent<MigrateSchema>) {
   const source = migratingVolume.value
-  const target = props.volumes.find(volume => volume.id === migrateForm.targetVolumeId)
+  const target = props.volumes.find(volume => volume.id === event.data.targetVolumeId)
   if (!source || !target) {
     return
   }
@@ -235,17 +263,19 @@ async function migrateChapters() {
   } catch (error) {
     toast.add({
       title: '迁移章节失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
 }
 
+/** cancelEdit。 */
 function cancelEdit() {
   editingId.value = null
 }
 
-async function saveEdit() {
+/** 保存edit。 */
+async function saveEdit(event: FormSubmitEvent<VolumeSchema>) {
   if (!editingId.value) {
     return
   }
@@ -258,12 +288,12 @@ async function saveEdit() {
     return
   }
 
-  const title = editForm.title.trim()
-  const volume: Volume = {
+  const title = event.data.title
+  const volume: VolumeVo = {
     id: current?.id ?? nextVolumeId(),
     title,
-    description: editForm.description.trim() || null,
-    status: editForm.status,
+    description: event.data.description || null,
+    status: event.data.status,
     sortOrder: current?.sortOrder ?? nextSortOrder(props.volumes)
   }
   const next = current
@@ -274,7 +304,10 @@ async function saveEdit() {
   }
 }
 
-async function deleteVolume(volume: Volume) {
+/** 删除分卷。
+ * @param volume - 分卷
+ */
+async function deleteVolume(volume: VolumeVo) {
   if (saving.value || editingId.value || volumeDeleteDisabled(volume)) {
     return
   }
@@ -282,6 +315,10 @@ async function deleteVolume(volume: Volume) {
   await persistVolumes(next, `已删除卷「${volume.title}」`)
 }
 
+/** 处理drag Start。
+ * @param index - 索引
+ * @param event - 事件
+ */
 function dragStart(index: number, event: Event) {
   if (saving.value || editingId.value) {
     return
@@ -295,17 +332,24 @@ function dragStart(index: number, event: Event) {
   }
 }
 
+/** 处理drag Over。
+ * @param index - 索引
+ */
 function dragOver(index: number) {
   if (dragIndex.value !== null) {
     dragOverIndex.value = index
   }
 }
 
+/** dragEnd。 */
 function dragEnd() {
   dragIndex.value = null
   dragOverIndex.value = null
 }
 
+/** 处理drop 分卷。
+ * @param index - 索引
+ */
 async function dropVolume(index: number) {
   const from = dragIndex.value
   dragEnd()
@@ -329,7 +373,7 @@ async function dropVolume(index: number) {
   } catch (error) {
     toast.add({
       title: '调整卷顺序失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

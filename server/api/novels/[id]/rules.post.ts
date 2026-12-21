@@ -1,15 +1,13 @@
-import { readIdParam, validationRuleCreateSchema } from '../../../utils/validation'
-import { createValidationRule, projectExists } from '../../../utils/worksRepository'
-
+/** 提交小说的校验规则。 */
 export default defineEventHandler(async (event) => {
-  const projectId = await readIdParam(event, '小说')
-  if (!(await projectExists(projectId))) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+  const novelId = await readIdParam(event, '小说')
+  if (!(await novelExists(novelId))) {
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
 
   const body = await readValidatedBody(event, data => validationRuleCreateSchema.parse(data))
 
-  const rule = await createValidationRule(projectId, {
+  const rule = await createValidationRule(novelId, {
     name: body.name,
     description: body.description,
     instruction: body.instruction,

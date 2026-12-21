@@ -1,10 +1,8 @@
-import { projectExists } from '../../../utils/worksRepository'
-import { readIdParam } from '../../../utils/validation'
-
+/** 读取小说的任务。 */
 export default defineEventHandler(async (event) => {
-  const projectId = await readIdParam(event, '小说')
-  if (!(await projectExists(projectId))) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+  const novelId = await readIdParam(event, '小说')
+  if (!(await novelExists(novelId))) {
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
-  return []
+  return listNovelTasks(novelId)
 })

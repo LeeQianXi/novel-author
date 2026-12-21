@@ -1,3 +1,2 @@
-import { listProjects } from '../utils/worksRepository'
-
-export default defineEventHandler(() => listProjects())
+/** 读取小说。 */
+export default defineEventHandler(() => listNovels())

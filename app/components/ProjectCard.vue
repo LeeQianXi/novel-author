@@ -1,17 +1,17 @@
+<!-- 展示小说项目。 -->
 <script setup lang="ts">
-import type { Project } from '~/types/studio'
-import { COVER_CLASS, PROJECT_GENRE_LABELS, PROJECT_STATUS_META, formatWordCount } from '~/utils/studio'
+import type { NovelVo } from '~/types/vo'
 
-const props = defineProps<{ project: Project }>()
+const props = defineProps<{ project: NovelVo }>()
 
 const progress = computed(() => Math.min(100, Math.round(props.project.wordCount / props.project.targetWords * 100)))
 </script>
 
 <template>
   <NuxtLink
-    :to="`/projects/${project.id}`"
+    :to="`/novels/${project.id}`"
     class="project-card"
-    :class="COVER_CLASS[project.cover]"
+    :class="NOVEL_COVER_CLASS[project.cover]"
   >
     <span
       class="project-card__spine"
@@ -20,9 +20,9 @@ const progress = computed(() => Math.min(100, Math.round(props.project.wordCount
 
     <div class="project-card__face">
       <div class="project-card__top">
-        <span class="project-card__genre">{{ PROJECT_GENRE_LABELS[project.genre] }}</span>
+        <span class="project-card__genre">{{ project.genre }}</span>
         <span class="project-card__status">
-          {{ PROJECT_STATUS_META[project.status].label }}
+          {{ NOVEL_STATUS_META[project.status].label }}
         </span>
       </div>
 
@@ -58,7 +58,7 @@ const progress = computed(() => Math.min(100, Math.round(props.project.wordCount
               name="i-lucide-clock"
               class="project-card__stat-icon"
             />
-            {{ project.updatedAt }}
+            {{ project.updatedAtLabel }}
           </span>
           <UIcon
             name="i-lucide-arrow-right"

@@ -1,14 +1,17 @@
+<!-- 展示设定节点。 -->
 <script setup lang="ts">
-import type { CanonNode, Level, NodeType } from '~/types/studio'
-import { getNodeFieldRows } from '~/utils/nodeFields'
+import type { CanonNodeVo, LevelVo, NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
-  node: CanonNode
-  nodeType?: NodeType
-  level?: Level
+  /** 节点。 */
+  node: CanonNodeVo
+  /** 节点类型。 */
+  nodeType?: NodeTypeVo
+  /** 层级。 */
+  level?: LevelVo
 }>()
 
-const emit = defineEmits<{ edit: [node: CanonNode] }>()
+const emit = defineEmits<{ edit: [node: CanonNodeVo] }>()
 
 const fieldRows = computed(() => getNodeFieldRows(props.nodeType, props.node))
 </script>

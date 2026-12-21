@@ -1,11 +1,9 @@
-import { getEmbeddingIndexStatus } from '../../../utils/embeddingService'
-import { readIdParam } from '../../../utils/validation'
-
+/** 读取小说的向量索引。 */
 export default defineEventHandler(async (event) => {
-  const projectId = await readIdParam(event, '小说')
-  const status = await getEmbeddingIndexStatus(projectId)
+  const novelId = await readIdParam(event, '小说')
+  const status = await getEmbeddingIndexStatus(novelId)
   if (!status) {
-    throw createError({ statusCode: 404, statusMessage: '小说不存在' })
+    throw createError({ statusCode: 404, message: '小说不存在' })
   }
   return status
 })

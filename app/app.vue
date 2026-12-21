@@ -1,5 +1,8 @@
+<!-- 配置应用入口和全局界面。 -->
 <script setup lang="ts">
 import { zh_cn } from '@nuxt/ui/locale'
+
+useRealtimeUpdates()
 
 // html 已用 scrollbar-gutter: stable 预留滚动条空间，关闭 Reka 滚动锁的 padding 补偿，避免弹窗打开时内容横向偏移。
 const scrollBody = { padding: 0, margin: 0 }

@@ -1,33 +1,34 @@
+<!-- 编辑设定节点。 -->
 <script setup lang="ts">
-import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
-import type { CanonNode, Level, NodeFieldType, NodeType, NodeTypeField } from '~/types/studio'
-import { queryKeys } from '~/utils/queryKeys'
+import type { FormSubmitEvent } from '@nuxt/ui'
+import type { CanonNodeVo, LevelVo, NodeTypeVo } from '~/types/vo'
 
 const props = defineProps<{
-  projectId: string
-  nodeTypes: NodeType[]
-  levels: Level[]
+  /** 项目ID。 */
+  novelId: string
+  /** 节点类型列表。 */
+  nodeTypes: NodeTypeVo[]
+  /** 层级列表。 */
+  levels: LevelVo[]
+  /** 类型ID。 */
   typeId?: string
-  node?: CanonNode | null
+  /** 节点。 */
+  node?: CanonNodeVo | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
-  saved: [node: CanonNode]
-  remove: [node: CanonNode]
+  /** 是否已保存。 */
+  saved: [node: CanonNodeVo]
+  /** 移除操作。 */
+  remove: [node: CanonNodeVo]
 }>()
 
 const toast = useToast()
 const queryCache = useQueryCache()
 
-const nodeForm = reactive<{
-  nodeTypeId: string
-  levelId: string
-  name: string
-  description: string
-  data: Record<string, unknown>
-}>({
+const nodeForm = reactive<Partial<NodeSchema>>({
   nodeTypeId: '',
   levelId: '',
   name: '',
@@ -45,7 +46,10 @@ const levelSelectItems = computed(() => props.levels.map(level => ({
   value: level.id
 })))
 
-function nodeTypeById(typeId: string) {
+/** 处理节点 类型 By ID。
+ * @param typeId - 类型 ID
+ */
+function nodeTypeById(typeId: string | undefined) {
   return props.nodeTypes.find(type => type.id === typeId)
 }
 
@@ -95,11 +99,16 @@ const nodeSchema = computed(() => {
     data: z.object(dataShape)
   })
 })
+type NodeSchema = z.output<typeof nodeSchema.value>
 
+/** 处理clone 数据。
+ * @param data - 数据
+ */
 function cloneData(data: Record<string, unknown>) {
   return JSON.parse(JSON.stringify(data ?? {})) as Record<string, unknown>
 }
 
+/** initializeForm。 */
 function initializeForm() {
   if (props.node) {
     nodeForm.nodeTypeId = props.node.nodeTypeId
@@ -124,6 +133,7 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
+/** reset节点数据。 */
 function resetNodeData() {
   const fields = nodeTypeById(nodeForm.nodeTypeId)?.fields ?? []
   const data: Record<string, unknown> = {}
@@ -135,15 +145,24 @@ function resetNodeData() {
   nodeForm.data = data
 }
 
+/** 处理on 类型 Change。
+ * @param value - 值
+ */
 function onTypeChange(value: unknown) {
   nodeForm.nodeTypeId = String(value)
   resetNodeData()
 }
 
+/** 处理字段 值。
+ * @param field - 字段
+ */
 function fieldValue(field: NodeTypeField) {
-  return nodeForm.data[field.key]
+  return nodeForm.data?.[field.key]
 }
 
+/** 处理字段 String 值。
+ * @param field - 字段
+ */
 function fieldStringValue(field: NodeTypeField) {
   const value = fieldValue(field)
   if (value === undefined || value === null) {
@@ -152,6 +171,9 @@ function fieldStringValue(field: NodeTypeField) {
   return typeof value === 'string' ? value : String(value)
 }
 
+/** 处理json Text。
+ * @param field - 字段
+ */
 function jsonText(field: NodeTypeField) {
   const value = fieldValue(field)
   if (value === undefined || value === null) {
@@ -160,33 +182,56 @@ function jsonText(field: NodeTypeField) {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
+/** 设置字段 String 值。
+ * @param field - 字段
+ * @param value - 值
+ */
 function setFieldStringValue(field: NodeTypeField, value: unknown) {
+  const data = nodeForm.data ??= {}
   const text = String(value)
   if (text === '') {
-    nodeForm.data[field.key] = undefined
+    data[field.key] = undefined
     return
   }
-  nodeForm.data[field.key] = text
+  data[field.key] = text
 }
 
+/** 设置number 字段 值。
+ * @param field - 字段
+ * @param value - 值
+ */
 function setNumberFieldValue(field: NodeTypeField, value: unknown) {
+  const data = nodeForm.data ??= {}
   const text = String(value)
   if (text === '') {
-    nodeForm.data[field.key] = undefined
+    data[field.key] = undefined
     return
   }
   const number = Number(text)
-  nodeForm.data[field.key] = Number.isFinite(number) ? number : text
+  data[field.key] = Number.isFinite(number) ? number : text
 }
 
+/** 设置json 字段 值。
+ * @param field - 字段
+ * @param value - 值
+ */
 function setJsonFieldValue(field: NodeTypeField, value: unknown) {
-  nodeForm.data[field.key] = String(value)
+  const data = nodeForm.data ??= {}
+  data[field.key] = String(value)
 }
 
+/** 设置boolean 字段 值。
+ * @param field - 字段
+ * @param value - 值
+ */
 function setBooleanFieldValue(field: NodeTypeField, value: unknown) {
-  nodeForm.data[field.key] = Boolean(value)
+  const data = nodeForm.data ??= {}
+  data[field.key] = Boolean(value)
 }
 
+/** 处理字段 输入 类型。
+ * @param field - 字段
+ */
 function fieldInputType(field: NodeTypeField) {
   return field.type === 'number' ? 'number' : 'text'
 }
@@ -201,10 +246,13 @@ const fieldInputPlaceholders: Record<NodeFieldType, string> = {
   json: '输入 JSON'
 }
 
-function prepareNodeData() {
+/** prepare节点数据。
+ * @param values - 已校验的字段值
+ */
+function prepareNodeData(values: Record<string, unknown>) {
   const data: Record<string, unknown> = {}
   for (const field of formFields.value) {
-    const value = nodeForm.data[field.key]
+    const value = values[field.key]
     if (field.type === 'boolean') {
       data[field.key] = Boolean(value)
       continue
@@ -225,40 +273,51 @@ function prepareNodeData() {
   return data
 }
 
+/** 节点 Payload的数据结构。 */
 interface NodePayload {
+  /** 节点类型ID。 */
   nodeTypeId: string
+  /** 层级ID。 */
   levelId: string
+  /** 名称。 */
   name: string
+  /** 描述。 */
   description: string
+  /** 数据。 */
   data: Record<string, unknown>
 }
 
 const { mutateAsync: saveNodeMutation, isLoading: saving } = useMutation({
-  mutation: (input: { id?: string, body: NodePayload }) => input.id
-    ? $fetch<CanonNode>(`/api/nodes/${input.id}`, { method: 'PATCH', body: input.body })
-    : $fetch<CanonNode>('/api/nodes', {
+  mutation: async (input: { id?: string, body: NodePayload }) => toCanonNodeVo(input.id
+    ? await $fetch<CanonNodeDto>(`/api/novels/${props.novelId}/nodes/${input.id}`, { method: 'PATCH', body: input.body })
+    : await $fetch<CanonNodeDto>(`/api/novels/${props.novelId}/nodes`, {
         method: 'POST',
-        body: { projectId: props.projectId, ...input.body }
-      }),
+        body: input.body
+      })),
+  /** 处理on 是否成功。
+   * @param _saved - 是否已保存
+   * @param input - 输入
+   */
   async onSuccess(_saved, input) {
     if (input.id) {
-      await queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) })
+      await queryCache.invalidateQueries({ key: queryKeys.nodes(props.novelId) })
       return
     }
     await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.nodes(props.projectId) }),
+      queryCache.invalidateQueries({ key: queryKeys.nodes(props.novelId) }),
       queryCache.invalidateQueries({ key: queryKeys.dashboard() })
     ])
   }
 })
 
-async function saveNode() {
+/** 保存节点。 */
+async function saveNode(event: FormSubmitEvent<NodeSchema>) {
   const payload: NodePayload = {
-    nodeTypeId: nodeForm.nodeTypeId,
-    levelId: nodeForm.levelId,
-    name: nodeForm.name.trim(),
-    description: nodeForm.description,
-    data: prepareNodeData()
+    nodeTypeId: event.data.nodeTypeId,
+    levelId: event.data.levelId,
+    name: event.data.name,
+    description: event.data.description,
+    data: prepareNodeData(event.data.data)
   }
   try {
     const saved = await saveNodeMutation({ id: props.node?.id, body: payload })
@@ -268,7 +327,7 @@ async function saveNode() {
   } catch (error) {
     toast.add({
       title: props.node ? '更新节点失败' : '创建节点失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }

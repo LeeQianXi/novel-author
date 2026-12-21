@@ -1,3 +1,4 @@
+/** 配置项目运行与开发工具。 */
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   modules: [
@@ -17,19 +18,11 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
 
   ui: {
-    // 禁用远程字体元数据拉取，避免离线/受限网络下阻塞 Vite SSR worker。
-    fonts: false,
-    eslint: {
-      // 放行页面与组件内的语义化 BEM 类，原子类仍按 Tailwind 注册表校验。
-      ignore: [
-        '^(?:app-brand|approval-|aside-|back-link|book-cover|card-|detail-|distribution-|editor|empty-state|level-card|log-table|metric|modal-|nav-|node-|overview|page-|project-|section-|settings-|sidebar-|tab-|task-|volume-)'
-      ],
-      rules: {
-        'no-unknown-classes': 'error',
-        'no-conflicting-classes': 'error',
-        'no-palette-colors': 'error'
-      }
-    }
+    fonts: false
+  },
+
+  runtimeConfig: {
+    databaseUrl: process.env.DATABASE_URL
   },
 
   routeRules: {

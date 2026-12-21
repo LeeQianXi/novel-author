@@ -1,3 +1,4 @@
+/** 清理开发环境的种子数据。 */
 import 'dotenv/config'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
@@ -24,7 +25,7 @@ const expectedCounts = {
   validation_rule: seed.validationRules.length,
   provider: seed.providers.length,
   provider_model: seed.models.length,
-  role_binding: seed.roleBindings.length,
+  model_pool: 0,
   provider_credential: 0,
   chapter_node_relation: 0,
   chapter_previous: 0,
@@ -36,11 +37,15 @@ const expectedCounts = {
 const seedProjectIds = seed.projects.map(project => project.id).sort()
 const seedProviderIds = seed.providers.map(provider => provider.id).sort()
 const seedModelKeys = seed.models.map(model => `${model.providerId}:${model.id}`).sort()
-const seedRoleBindingIds = seed.roleBindings.map(binding => binding.id).sort()
 
 const client = new pg.Client({ connectionString })
 await client.connect()
 
+/** 处理compare Lists。
+ * @param label - 显示名称
+ * @param actual - actual
+ * @param expected - expected
+ */
 function compareLists(label, actual, expected) {
   const current = [...actual].sort()
   if (current.length === expected.length && current.every((value, index) => value === expected[index])) {
@@ -49,6 +54,7 @@ function compareLists(label, actual, expected) {
   return `${label} 与种子清单不一致`
 }
 
+/** 执行种子数据脚本。 */
 async function main() {
   const countSql = Object.keys(expectedCounts)
     .map(table => `(select count(*) from ${table})::int as ${table}`)
@@ -63,12 +69,10 @@ async function main() {
   const models = (await client.query(
     'select provider_id || \':\' || model_id as key from provider_model'
   )).rows.map(row => row.key)
-  const roleBindings = (await client.query('select id from role_binding')).rows.map(row => row.id)
   const identityMismatches = [
     compareLists('novel.external_id', projects, seedProjectIds),
     compareLists('provider.id', providers, seedProviderIds),
-    compareLists('provider_model', models, seedModelKeys),
-    compareLists('role_binding.id', roleBindings, seedRoleBindingIds)
+    compareLists('provider_model', models, seedModelKeys)
   ].filter(Boolean)
 
   console.log('seed rows:', JSON.stringify(expectedCounts))

@@ -1,20 +1,28 @@
+<!-- 展示和管理卷内章节。 -->
 <script setup lang="ts">
-import type { ChapterOrderPosition, ChapterPage, ChapterSummary, Volume } from '~/types/studio'
-import { VOLUME_STATUS_META } from '~/utils/studio'
-import { queryKeys } from '~/utils/queryKeys'
+import type { ChapterPageVo, ChapterSummaryVo, VolumeVo } from '~/types/vo'
 
 const props = defineProps<{
-  projectId: string
-  volume: Volume
+  /** 项目ID。 */
+  novelId: string
+  /** 分卷。 */
+  volume: VolumeVo
+  /** 显示名称。 */
   label: string
+  /** 总数。 */
   total: number
+  /** layoutVersion。 */
   layoutVersion: number
+  /** 只读标记。 */
   readonly?: boolean
 }>()
 
 const emit = defineEmits<{
-  move: [chapter: ChapterSummary]
-  remove: [chapter: ChapterSummary]
+  /** 移动操作。 */
+  move: [chapter: ChapterSummaryVo]
+  /** 移除操作。 */
+  remove: [chapter: ChapterSummaryVo]
+  /** layoutChange。 */
   layoutChange: []
 }>()
 
@@ -34,17 +42,24 @@ const columns = computed(() => props.readonly
 
 const expanded = ref(false)
 const sectionRef = ref<HTMLElement | null>(null)
-const tableRef = ref<{ $el?: HTMLElement } | null>(null)
+const tableRef = ref<{ /** $el。 */ $el?: HTMLElement } | null>(null)
 const scrollElement = ref<HTMLElement | null>(null)
 const scrollMargin = ref(0)
 
 const draggingChapterId = ref<string | null>(null)
 const dragOverChapterId = ref<string | null>(null)
 
-const pagesQuery = useInfiniteQuery(() => ({
-  key: queryKeys.chapterPages(props.projectId, props.volume.id),
-  query: ({ pageParam }: { pageParam: number }) => $fetch<ChapterPage>(
-    `/api/novels/${props.projectId}/chapters/page`,
+const {
+  data: pagesData,
+  error: pagesError,
+  isLoading: loading,
+  hasNextPage,
+  refresh: refreshPages,
+  loadNextPage
+} = useInfiniteQuery(() => ({
+  key: queryKeys.chapterPages(props.novelId, props.volume.id),
+  query: async ({ pageParam }: { pageParam: number }) => toChapterPageVo(await queryFetch<ChapterPageDto>(
+    `/api/novels/${props.novelId}/chapters/page`,
     {
       query: {
         volumeId: props.volume.id,
@@ -52,26 +67,25 @@ const pagesQuery = useInfiniteQuery(() => ({
         pageSize: PAGE_SIZE
       }
     }
-  ),
+  )),
   initialPageParam: 1,
-  getNextPageParam: (lastPage: ChapterPage) => {
+  getNextPageParam: (lastPage: ChapterPageVo) => {
     const loadedCount = lastPage.page * lastPage.pageSize
     return loadedCount < lastPage.total ? lastPage.page + 1 : undefined
   },
   enabled: expanded.value && props.total > 0
 }))
 
-const loading = pagesQuery.isLoading
 const loadError = computed(() => {
-  const error = pagesQuery.error.value
+  const error = pagesError.value
   if (!error) {
     return ''
   }
-  return error instanceof Error ? error.message : '加载章节失败'
+  return getErrorMessage(error, '加载章节失败')
 })
-const loadedItems = computed<ChapterSummary[]>(() => {
+const loadedItems = computed<ChapterSummaryVo[]>(() => {
   const seen = new Set<string>()
-  return (pagesQuery.data.value?.pages ?? [])
+  return (pagesData.value?.pages ?? [])
     .flatMap(page => page.items)
     .filter((chapter) => {
       if (seen.has(chapter.id)) {
@@ -85,20 +99,21 @@ const totalCount = computed(() => {
   if (props.total === 0) {
     return 0
   }
-  return pagesQuery.data.value?.pages.at(-1)?.total ?? props.total
+  return pagesData.value?.pages.at(-1)?.total ?? props.total
 })
 
 const { mutateAsync: orderMutation, isLoading: reordering } = useMutation({
-  mutation: (input: { sourceId: string, targetChapterId: string, position: ChapterOrderPosition }) =>
-    $fetch(`/api/chapters/${input.sourceId}/order`, {
+  mutation: (input: { sourceId: string, targetChapterId: string, position: OrderPosition }) =>
+    $fetch(`/api/novels/${props.novelId}/chapters/${input.sourceId}/order`, {
       method: 'POST',
       body: {
         targetChapterId: input.targetChapterId,
         position: input.position
       }
     }),
+  /** on是否成功。 */
   async onSuccess() {
-    await pagesQuery.refresh()
+    await refreshPages()
   }
 })
 
@@ -111,6 +126,7 @@ const virtualizeOptions = computed(() => ({
   initialOffset: () => scrollElement.value?.scrollTop ?? 0
 }))
 
+/** 更新scroll Margin。 */
 function updateScrollMargin() {
   const root = tableRef.value?.$el
   const scroll = scrollElement.value
@@ -123,21 +139,25 @@ function updateScrollMargin() {
   )
 }
 
+/** notifyLayoutChange。 */
 async function notifyLayoutChange() {
   await nextTick()
   updateScrollMargin()
   emit('layoutChange')
 }
 
+/** 处理virtualizer Change。
+ * @param instance - instance
+ */
 function handleVirtualizerChange(instance: unknown) {
-  if (loading.value || !pagesQuery.hasNextPage.value) {
+  if (loading.value || !hasNextPage.value) {
     return
   }
   const virtualizer = instance as { getVirtualItems: () => Array<{ index: number }> }
   const virtualItems = virtualizer.getVirtualItems()
   const last = virtualItems[virtualItems.length - 1]
   if (last && last.index >= loadedItems.value.length - 4) {
-    void pagesQuery.loadNextPage()
+    void loadNextPage()
   }
 }
 
@@ -154,20 +174,26 @@ onMounted(() => {
   emit('layoutChange')
 })
 
+/** retryLoad。 */
 function retryLoad() {
   if (loadedItems.value.length) {
-    void pagesQuery.loadNextPage()
+    void loadNextPage()
   } else {
-    void pagesQuery.refresh()
+    void refreshPages()
   }
 }
 
+/** toggleExpanded。 */
 function toggleExpanded() {
   expanded.value = !expanded.value
   void notifyLayoutChange()
 }
 
-function startChapterDrag(chapter: ChapterSummary, event: Event) {
+/** 启动章节 Drag。
+ * @param chapter - 章节
+ * @param event - 事件
+ */
+function startChapterDrag(chapter: ChapterSummaryVo, event: Event) {
   if (props.readonly || reordering.value) {
     return
   }
@@ -180,19 +206,26 @@ function startChapterDrag(chapter: ChapterSummary, event: Event) {
   }
 }
 
-function dragOverChapter(chapter: ChapterSummary) {
+/** 处理drag Over 章节。
+ * @param chapter - 章节
+ */
+function dragOverChapter(chapter: ChapterSummaryVo) {
   if (props.readonly || !draggingChapterId.value || draggingChapterId.value === chapter.id) {
     return
   }
   dragOverChapterId.value = chapter.id
 }
 
+/** end章节Drag。 */
 function endChapterDrag() {
   draggingChapterId.value = null
   dragOverChapterId.value = null
 }
 
-async function dropOnChapter(target: ChapterSummary) {
+/** 处理drop On 章节。
+ * @param target - target
+ */
+async function dropOnChapter(target: ChapterSummaryVo) {
   const sourceId = draggingChapterId.value
   endChapterDrag()
   if (props.readonly || !sourceId || sourceId === target.id || reordering.value) {
@@ -211,7 +244,7 @@ async function dropOnChapter(target: ChapterSummary) {
   } catch (error) {
     toast.add({
       title: '调整章节顺序失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
@@ -300,7 +333,7 @@ async function dropOnChapter(target: ChapterSummary) {
               </button>
 
               <NuxtLink
-                :to="`/projects/${projectId}/chapters/${row.original.id}`"
+                :to="`/novels/${novelId}/chapters/${row.original.id}`"
                 class="group min-w-0 flex-1"
               >
                 <div class="flex flex-wrap items-center gap-2">
@@ -313,8 +346,8 @@ async function dropOnChapter(target: ChapterSummary) {
                   {{ row.original.summary || '暂无摘要' }}
                 </p>
                 <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-dimmed">
-                  <span>{{ row.original.words }} 字</span>
-                  <span>最后编辑 {{ row.original.updatedAt }}</span>
+                  <span>{{ row.original.wordCount }} 字</span>
+                  <span>最后编辑 {{ row.original.updatedAtLabel }}</span>
                 </div>
               </NuxtLink>
             </div>

@@ -1,17 +1,21 @@
+<!-- 切换小说项目。 -->
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { Project } from '~/types/studio'
-import { PROJECT_GENRE_LABELS, PROJECT_STATUS_META } from '~/utils/studio'
+import type { NovelVo } from '~/types/vo'
 
 const props = defineProps<{
-  project: Project
-  projects: Project[]
+  /** 作品。 */
+  project: NovelVo
+  /** 作品列表。 */
+  projects: NovelVo[]
+  /** 侧栏折叠态。 */
+  collapsed?: boolean
 }>()
 
 const projectMenuItems = computed<DropdownMenuItem[]>(() => [
   ...props.projects.map(item => ({
     label: item.title,
-    to: `/projects/${item.id}`,
+    to: `/novels/${item.id}`,
     icon: item.id === props.project.id ? 'i-lucide-check' : 'i-lucide-book-open'
   })),
   { type: 'separator' },
@@ -28,8 +32,10 @@ const projectMenuItems = computed<DropdownMenuItem[]>(() => [
     <UButton
       color="neutral"
       variant="outline"
-      block
-      :ui="{ base: 'h-auto items-center gap-2.5 px-2.5 py-2 text-left' }"
+      :block="!collapsed"
+      :square="collapsed"
+      :aria-label="collapsed ? project.title : undefined"
+      :ui="{ base: collapsed ? 'size-8 justify-center p-0' : 'h-auto items-center gap-2.5 px-2.5 py-2 text-left' }"
     >
       <template #leading>
         <BookCover
@@ -38,12 +44,16 @@ const projectMenuItems = computed<DropdownMenuItem[]>(() => [
           compact
         />
       </template>
-      <span class="min-w-0 flex-1">
+      <span
+        v-if="!collapsed"
+        class="min-w-0 flex-1"
+      >
         <span class="block truncate text-sm font-medium text-highlighted">{{ project.title }}</span>
-        <span class="block truncate text-[11px] text-dimmed">{{ PROJECT_GENRE_LABELS[project.genre] }} · {{ PROJECT_STATUS_META[project.status].label }}</span>
+        <span class="block truncate text-[11px] text-dimmed">{{ project.genre }} · {{ NOVEL_STATUS_META[project.status].label }}</span>
       </span>
       <template #trailing>
         <UIcon
+          v-if="!collapsed"
           name="i-lucide-chevrons-up-down"
           class="size-3.5 shrink-0 text-dimmed"
         />

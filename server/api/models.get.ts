@@ -1,3 +1,2 @@
-import { listModels } from '../utils/modelCatalog'
-
+/** 读取模型。 */
 export default defineEventHandler(() => listModels())

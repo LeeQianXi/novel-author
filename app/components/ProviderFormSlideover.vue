@@ -1,18 +1,20 @@
+<!-- 编辑模型供应方配置。 -->
 <script setup lang="ts">
 import { z } from 'zod'
-import type { Provider, ProviderProtocol } from '~/types/studio'
-import { PROVIDER_PROTOCOLS } from '~/types/enums'
-import { queryKeys } from '~/utils/queryKeys'
-import { PROVIDER_PROTOCOL_META } from '~/utils/studio'
+import type { FormSubmitEvent } from '@nuxt/ui'
+import type { ProviderVo } from '~/types/vo'
 
 const props = defineProps<{
-  provider?: Provider | null
+  /** 供应方。 */
+  provider?: ProviderVo | null
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
-  saved: [provider: Provider]
-  remove: [provider: Provider]
+  /** 是否已保存。 */
+  saved: [provider: ProviderVo]
+  /** 移除操作。 */
+  remove: [provider: ProviderVo]
 }>()
 
 const toast = useToast()
@@ -30,22 +32,6 @@ const protocolOptions = PROVIDER_PROTOCOLS.map(value => ({
   value
 }))
 
-interface ProviderFormState {
-  name: string
-  protocol: ProviderProtocol
-  baseUrl: string
-  apiKey: string
-  clearApiKey: boolean
-}
-
-const providerForm = reactive<ProviderFormState>({
-  name: '',
-  protocol: 'openai',
-  baseUrl: protocolDefaults.openai,
-  apiKey: '',
-  clearApiKey: false
-})
-
 const providerSchema = z.object({
   name: z.string().trim().min(1, '请填写 Provider 名称'),
   protocol: z.enum(PROVIDER_PROTOCOLS),
@@ -53,10 +39,19 @@ const providerSchema = z.object({
     .trim()
     .min(1, '请填写 Base URL')
     .refine(value => /^https?:\/\//.test(value), 'Base URL 必须以 http:// 或 https:// 开头'),
-  apiKey: z.string(),
+  apiKey: z.string().trim(),
   clearApiKey: z.boolean()
 })
+type ProviderSchema = z.output<typeof providerSchema>
+const providerForm = reactive<Partial<ProviderSchema>>({
+  name: '',
+  protocol: 'openai',
+  baseUrl: protocolDefaults.openai,
+  apiKey: '',
+  clearApiKey: false
+})
 
+/** resetForm。 */
 function resetForm() {
   providerForm.name = ''
   providerForm.protocol = 'openai'
@@ -65,7 +60,10 @@ function resetForm() {
   providerForm.clearApiKey = false
 }
 
-function loadForm(provider: Provider) {
+/** 加载form。
+ * @param provider - 供应方
+ */
+function loadForm(provider: ProviderVo) {
   providerForm.name = provider.name
   providerForm.protocol = provider.protocol
   providerForm.baseUrl = provider.baseUrl
@@ -84,6 +82,9 @@ watch([open, () => props.provider?.id], ([isOpen]) => {
   }
 }, { immediate: true })
 
+/** 处理on 协议 Change。
+ * @param value - 值
+ */
 function onProtocolChange(value: unknown) {
   const protocol = value as ProviderProtocol
   providerForm.protocol = protocol
@@ -100,31 +101,37 @@ const apiKeyPlaceholder = computed(() => {
 })
 
 const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
-  mutation: (payload: {
+  mutation: async (payload: {
+    /** 名称。 */
     name: string
+    /** 协议。 */
     protocol: ProviderProtocol
+    /** baseURL。 */
     baseUrl: string
+    /** API键。 */
     apiKey?: string
+    /** clearAPI键。 */
     clearApiKey?: boolean
   }) => props.provider
-    ? $fetch<Provider>(`/api/providers/${props.provider.id}`, { method: 'PATCH', body: payload })
-    : $fetch<Provider>('/api/providers', { method: 'POST', body: payload }),
+    ? toProviderVo(await $fetch<ProviderDto>(`/api/providers/${props.provider.id}`, { method: 'PATCH', body: payload }))
+    : toProviderVo(await $fetch<ProviderDto>('/api/providers', { method: 'POST', body: payload })),
+  /** on是否成功。 */
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.providers() }),
-      queryCache.invalidateQueries({ key: queryKeys.models() })
+      queryCache.invalidateQueries({ key: queryKeys.models() }),
+      queryCache.invalidateQueries({ key: queryKeys.modelPool() })
     ])
   }
 })
 
-async function saveProvider() {
-  const apiKey = providerForm.apiKey.trim()
+/** 保存供应方。 */
+async function saveProvider(event: FormSubmitEvent<ProviderSchema>) {
+  const { apiKey, clearApiKey, ...rest } = event.data
   const payload = {
-    name: providerForm.name.trim(),
-    protocol: providerForm.protocol,
-    baseUrl: providerForm.baseUrl.trim(),
+    ...rest,
     ...(apiKey ? { apiKey } : {}),
-    ...(props.provider && providerForm.clearApiKey ? { clearApiKey: true } : {})
+    ...(props.provider && clearApiKey ? { clearApiKey: true } : {})
   }
 
   try {
@@ -138,12 +145,13 @@ async function saveProvider() {
   } catch (error) {
     toast.add({
       title: '保存 Provider 失败',
-      description: error instanceof Error ? error.message : '请稍后重试',
+      description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
   }
 }
 
+/** 移除供应方。 */
 function removeProvider() {
   if (props.provider) {
     emit('remove', props.provider)

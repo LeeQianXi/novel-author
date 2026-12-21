@@ -1,3 +1,4 @@
+<!-- 应用标志。 -->
 <template>
   <svg
     width="1020"

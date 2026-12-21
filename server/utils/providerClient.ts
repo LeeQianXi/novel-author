@@ -1,22 +1,35 @@
-import type { Provider } from '../../app/types/studio'
+/** 适配不同供应方的模型发现和连接探测。 */
 
+/** 供应方 模型 Sync的数据结构。 */
 export interface ProviderModelSync {
+  /** ID。 */
   id: string
+  /** 名称。 */
   name: string
+  /** 上下文Window。 */
   contextWindow: string
+  /** max输出。 */
   maxOutput: string
+  /** 模型能力。 */
   caps: string[]
+  /** 价格。 */
   price: string
 }
 
+/** 供应方 Probe 结果的数据结构。 */
 export interface ProviderProbeResult {
+  /** 模型列表。 */
   models: ProviderModelSync[]
+  /** 耗时（毫秒）。 */
   latencyMs: number
 }
 
 const REQUEST_TIMEOUT = 15_000
 
-export function providerNeedsApiKey(provider: Provider) {
+/** 处理供应方 Needs API 键。
+ * @param provider - 供应方
+ */
+export function providerNeedsApiKey(provider: Pick<ProviderDto, 'protocol' | 'baseUrl'>) {
   if (provider.protocol === 'ollama') {
     return false
   }
@@ -31,11 +44,17 @@ export function providerNeedsApiKey(provider: Provider) {
   return true
 }
 
+/** 去除首尾空白基础 地址。
+ * @param url - 地址
+ */
 function trimBaseUrl(url: string) {
   return url.trim().replace(/\/+$/, '')
 }
 
-function modelEndpoint(provider: Provider) {
+/** 处理模型 Endpoint。
+ * @param provider - 供应方
+ */
+function modelEndpoint(provider: ProviderDto) {
   const baseUrl = trimBaseUrl(provider.baseUrl)
   switch (provider.protocol) {
     case 'anthropic':
@@ -47,7 +66,11 @@ function modelEndpoint(provider: Provider) {
   }
 }
 
-function requestHeaders(provider: Provider, apiKey: string | null) {
+/** 处理request Headers。
+ * @param provider - 供应方
+ * @param apiKey - API 键
+ */
+function requestHeaders(provider: ProviderDto, apiKey: string | null) {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (provider.protocol === 'anthropic') {
     if (apiKey) {
@@ -60,18 +83,30 @@ function requestHeaders(provider: Provider, apiKey: string | null) {
   return headers
 }
 
+/** 记录of。
+ * @param value - 值
+ */
 function recordOf(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? value as Record<string, unknown> : null
 }
 
+/** 处理string 值。
+ * @param value - 值
+ */
 function stringValue(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/** 处理array Of Strings。
+ * @param value - 值
+ */
 function arrayOfStrings(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
+/** 格式化数量上限。
+ * @param value - 值
+ */
 function formatLimit(value: unknown) {
   if (typeof value === 'string' && value.trim()) {
     return value.trim()
@@ -89,10 +124,16 @@ function formatLimit(value: unknown) {
   return String(number)
 }
 
+/** 格式化price。
+ * @param value - 值
+ */
 function formatPrice(value: number) {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)))
 }
 
+/** 格式化pricing。
+ * @param value - 值
+ */
 function formatPricing(value: unknown) {
   const pricing = recordOf(value)
   if (!pricing) {
@@ -106,24 +147,51 @@ function formatPricing(value: unknown) {
   return `$${formatPrice(prompt * 1_000_000)} / $${formatPrice(completion * 1_000_000)} 每百万 token`
 }
 
+/** 处理capability Supported。
+ * @param value - 值
+ */
+function capabilitySupported(value: unknown) {
+  if (typeof value === 'boolean') {
+    return value
+  }
+  const capability = recordOf(value)
+  if (!capability) {
+    return false
+  }
+  return capability.supported === true
+}
+
+/** 处理looks Like 向量 模型。
+ * @param modelId - 模型 ID
+ */
 function looksLikeEmbeddingModel(modelId: string) {
   return /(embed|bge|e5|nomic|mxbai)/i.test(modelId)
 }
 
-function inferCaps(record: Record<string, unknown>, provider: Provider) {
+/** 推断caps。
+ * @param record - record
+ * @param provider - 供应方
+ */
+function inferCaps(record: Record<string, unknown>, provider: ProviderDto) {
   const caps = new Set<string>()
   const supportedParameters = new Set(arrayOfStrings(record.supported_parameters))
   const architecture = recordOf(record.architecture)
-  const inputModalities = new Set(arrayOfStrings(architecture?.input_modalities))
+  const capabilities = recordOf(record.capabilities)
+  const inputModalities = new Set([
+    ...arrayOfStrings(record.input_modalities),
+    ...arrayOfStrings(architecture?.input_modalities)
+  ])
   const modelId = stringValue(record.id).toLowerCase()
 
-  if (supportedParameters.has('tools')) {
+  if (supportedParameters.has('tools') || capabilitySupported(capabilities?.tool_use)) {
     caps.add('工具')
   }
-  if (supportedParameters.has('response_format') || supportedParameters.has('structured_outputs')) {
+  if (supportedParameters.has('response_format')
+    || supportedParameters.has('structured_outputs')
+    || capabilitySupported(capabilities?.structured_outputs)) {
     caps.add('结构化输出')
   }
-  if (inputModalities.has('image')) {
+  if (inputModalities.has('image') || capabilitySupported(capabilities?.image_input)) {
     caps.add('视觉')
   }
   if (looksLikeEmbeddingModel(modelId)) {
@@ -137,7 +205,11 @@ function inferCaps(record: Record<string, unknown>, provider: Provider) {
   return [...caps]
 }
 
-function normalizeOpenAiModel(record: Record<string, unknown>, provider: Provider): ProviderModelSync | null {
+/** 规范化open Ai 模型。
+ * @param record - record
+ * @param provider - 供应方
+ */
+function normalizeOpenAiModel(record: Record<string, unknown>, provider: ProviderDto): ProviderModelSync | null {
   const id = stringValue(record.id)
   if (!id) {
     return null
@@ -155,40 +227,69 @@ function normalizeOpenAiModel(record: Record<string, unknown>, provider: Provide
       ?? topProvider?.max_completion_tokens
     ),
     caps: inferCaps(record, provider),
-    price: provider.protocol === 'openrouter' ? formatPricing(record.pricing) : '—'
+    price: formatPricing(record.pricing)
   }
 }
 
+/** 规范化anthropic 模型。
+ * @param record - record
+ */
 function normalizeAnthropicModel(record: Record<string, unknown>): ProviderModelSync | null {
   const id = stringValue(record.id)
   if (!id) {
     return null
   }
+  const capabilities = recordOf(record.capabilities)
+  const caps = ['流式', '工具']
+  if (capabilitySupported(capabilities?.structured_outputs)) {
+    caps.push('结构化输出')
+  }
+  if (capabilitySupported(capabilities?.image_input)) {
+    caps.push('视觉')
+  }
   return {
     id,
-    name: stringValue(record.display_name) || id,
-    contextWindow: formatLimit(record.context_window ?? record.context_length),
-    maxOutput: formatLimit(record.max_output_tokens),
-    caps: ['流式', '工具'],
+    name: stringValue(record.display_name) || stringValue(record.name) || id,
+    contextWindow: formatLimit(record.max_input_tokens ?? record.context_window ?? record.context_length),
+    maxOutput: formatLimit(record.max_tokens ?? record.max_output_tokens),
+    caps,
     price: '—'
   }
 }
 
+/** 规范化ollama 模型。
+ * @param record - record
+ */
 function normalizeOllamaModel(record: Record<string, unknown>): ProviderModelSync | null {
   const id = stringValue(record.model) || stringValue(record.name)
   if (!id) {
     return null
+  }
+  const capabilities = arrayOfStrings(record.capabilities)
+  const caps = new Set<string>()
+  if (capabilities.includes('tools')) {
+    caps.add('工具')
+  }
+  if (capabilities.includes('vision')) {
+    caps.add('视觉')
+  }
+  if (capabilities.includes('embedding') || looksLikeEmbeddingModel(id)) {
+    caps.add('Embedding')
   }
   return {
     id,
     name: stringValue(record.name) || id,
     contextWindow: '—',
     maxOutput: '—',
-    caps: looksLikeEmbeddingModel(id) ? ['Embedding'] : [],
-    price: '本地运行'
+    caps: [...caps],
+    price: '—'
   }
 }
 
+/** 处理response 错误信息 消息。
+ * @param text - 文本
+ * @param status - 状态
+ */
 function responseErrorMessage(text: string, status: number) {
   try {
     const payload = JSON.parse(text) as Record<string, unknown>
@@ -202,8 +303,12 @@ function responseErrorMessage(text: string, status: number) {
   }
 }
 
+/** 请求供应方 模型列表。
+ * @param provider - 供应方
+ * @param apiKey - API 键
+ */
 export async function fetchProviderModels(
-  provider: Provider,
+  provider: ProviderDto,
   apiKey: string | null
 ): Promise<ProviderProbeResult> {
   const startedAt = Date.now()
@@ -224,11 +329,11 @@ export async function fetchProviderModels(
     try {
       payload = JSON.parse(text) as Record<string, unknown>
     } catch {
-      throw new Error('Provider 返回的不是合法 JSON')
+      throw new Error('ProviderDto 返回的不是合法 JSON')
     }
     const rawModels = provider.protocol === 'ollama' ? payload.models : payload.data
     if (!Array.isArray(rawModels)) {
-      throw new Error('Provider 返回的模型列表格式无法识别')
+      throw new Error('ProviderDto 返回的模型列表格式无法识别')
     }
 
     const models = rawModels.flatMap((item) => {
