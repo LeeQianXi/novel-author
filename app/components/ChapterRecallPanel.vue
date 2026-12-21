@@ -76,8 +76,8 @@ watch(() => props.chapterId, loadRecall)
           size="xs"
           color="neutral"
           variant="outline"
-          label="前往模型与角色"
-          to="/models"
+          label="前往向量化配置"
+          to="/setting/embedding"
         />
       </div>
 
@@ -95,7 +95,7 @@ watch(() => props.chapterId, loadRecall)
             color="neutral"
             variant="outline"
             label="打开语义检索"
-            :to="`/search?project=${projectId}`"
+            :to="`/novels/${projectId}/search`"
           />
         </template>
       </UEmpty>

@@ -1,7 +1,7 @@
 <!-- 展示任务状态与结果。 -->
 <script setup lang="ts">
 import type { Task } from '~/types/studio'
-import { ROLE_LABELS } from '~/utils/studio'
+import { TASK_STATUS_META } from '~/utils/studio'
 
 defineProps<{ task: Task }>()
 </script>
@@ -15,11 +15,11 @@ defineProps<{ task: Task }>()
     <template #header>
       <div class="task-card__head">
         <UBadge
-          color="neutral"
+          :color="TASK_STATUS_META[task.status].color"
           variant="subtle"
           size="xs"
         >
-          {{ ROLE_LABELS[task.role] }}
+          {{ TASK_STATUS_META[task.status].label }}
         </UBadge>
         <span class="task-card__time">{{ task.updatedAt }}</span>
       </div>
@@ -37,7 +37,7 @@ defineProps<{ task: Task }>()
             name="i-lucide-cpu"
             class="task-card__model-icon"
           />
-          {{ task.model }}
+          {{ task.model ?? '—' }}
         </div>
       </div>
     </template>

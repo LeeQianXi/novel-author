@@ -131,13 +131,9 @@ interface SearchRow {
 
 /** 获取stored 向量列表。
  * @param projectId - 项目 ID
- * @param providerId - 供应方 ID
- * @param modelId - 模型 ID
  */
 export async function getStoredEmbeddings(
-  projectId: string,
-  providerId: string,
-  modelId: string
+  projectId: string
 ): Promise<StoredEmbeddingRecord[]> {
   const result = await pool.query<StoredRow>(
     `select 'chapter' as "sourceType", ce.chapter_id as "sourceId",
@@ -146,7 +142,7 @@ export async function getStoredEmbeddings(
             ce.embedding::text as embedding
      from chapter_embedding ce
      join novel n on n.id = ce.novel_id
-     where n.external_id = $1 and ce.provider_id = $2 and ce.model_id = $3
+     where n.external_id = $1
      union all
      select 'node' as "sourceType", ne.node_id as "sourceId",
             ne.title, ne.chunk_index as "chunkIndex", ne.chunk_text as "text",
@@ -154,9 +150,9 @@ export async function getStoredEmbeddings(
             ne.embedding::text as embedding
      from node_embedding ne
      join novel n on n.id = ne.novel_id
-     where n.external_id = $1 and ne.provider_id = $2 and ne.model_id = $3
+     where n.external_id = $1
      order by "sourceType", "sourceId", "chunkIndex"`,
-    [projectId, providerId, modelId]
+    [projectId]
   )
   return result.rows.map(row => ({
     sourceType: row.sourceType,
@@ -172,41 +168,31 @@ export async function getStoredEmbeddings(
 
 /** 判断是否存在stored 向量列表。
  * @param projectId - 项目 ID
- * @param providerId - 供应方 ID
- * @param modelId - 模型 ID
  */
-export async function hasStoredEmbeddings(
-  projectId: string,
-  providerId: string,
-  modelId: string
-) {
+export async function hasStoredEmbeddings(projectId: string) {
   const result = await pool.query<{ exists: boolean }>(
     `select (
        exists(
          select 1 from chapter_embedding ce
          join novel n on n.id = ce.novel_id
-         where n.external_id = $1 and ce.provider_id = $2 and ce.model_id = $3
+         where n.external_id = $1
        )
        or exists(
          select 1 from node_embedding ne
          join novel n on n.id = ne.novel_id
-         where n.external_id = $1 and ne.provider_id = $2 and ne.model_id = $3
+         where n.external_id = $1
        )
      ) as "exists"`,
-    [projectId, providerId, modelId]
+    [projectId]
   )
   return result.rows[0]?.exists ?? false
 }
 
 /** 获取向量 索引 Stats。
  * @param projectId - 项目 ID
- * @param providerId - 供应方 ID
- * @param modelId - 模型 ID
  */
 export async function getEmbeddingIndexStats(
-  projectId: string,
-  providerId: string,
-  modelId: string
+  projectId: string
 ): Promise<EmbeddingIndexStats> {
   const result = await pool.query<{
     /** 章节列表。 */
@@ -226,28 +212,28 @@ export async function getEmbeddingIndexStats(
        (select count(distinct ce.chapter_id)::int
         from chapter_embedding ce
         join novel n on n.id = ce.novel_id
-        where n.external_id = $1 and ce.provider_id = $2 and ce.model_id = $3) as chapters,
+        where n.external_id = $1) as chapters,
        (select count(distinct ne.node_id)::int
         from node_embedding ne
         join novel n on n.id = ne.novel_id
-        where n.external_id = $1 and ne.provider_id = $2 and ne.model_id = $3) as nodes,
+        where n.external_id = $1) as nodes,
        (select count(*)::int
         from chapter_embedding ce
         join novel n on n.id = ce.novel_id
-        where n.external_id = $1 and ce.provider_id = $2 and ce.model_id = $3) as "chapterChunks",
+        where n.external_id = $1) as "chapterChunks",
        (select count(*)::int
         from node_embedding ne
         join novel n on n.id = ne.novel_id
-        where n.external_id = $1 and ne.provider_id = $2 and ne.model_id = $3) as "nodeChunks",
+        where n.external_id = $1) as "nodeChunks",
        (select max(ce.updated_at)
         from chapter_embedding ce
         join novel n on n.id = ce.novel_id
-        where n.external_id = $1 and ce.provider_id = $2 and ce.model_id = $3) as "chapterLastIndexedAt",
+        where n.external_id = $1) as "chapterLastIndexedAt",
        (select max(ne.updated_at)
         from node_embedding ne
         join novel n on n.id = ne.novel_id
-        where n.external_id = $1 and ne.provider_id = $2 and ne.model_id = $3) as "nodeLastIndexedAt"`,
-    [projectId, providerId, modelId]
+        where n.external_id = $1) as "nodeLastIndexedAt"`,
+    [projectId]
   )
   const row = result.rows[0]
   const candidates = [row?.chapterLastIndexedAt, row?.nodeLastIndexedAt]
@@ -262,43 +248,13 @@ export async function getEmbeddingIndexStats(
   }
 }
 
-/** 清除项目 向量列表。
- * @param projectId - 项目 ID
- */
-export async function clearProjectEmbeddings(projectId: string) {
+/** 清除全部向量索引，用于全局向量化模型或供应方连接变化时失效旧向量。 */
+export async function clearAllEmbeddings() {
   const client = await pool.connect()
   try {
     await client.query('begin')
-    await client.query(
-      `delete from chapter_embedding ce
-       using novel n
-       where ce.novel_id = n.id and n.external_id = $1`,
-      [projectId]
-    )
-    await client.query(
-      `delete from node_embedding ne
-       using novel n
-       where ne.novel_id = n.id and n.external_id = $1`,
-      [projectId]
-    )
-    await client.query('commit')
-  } catch (error) {
-    await client.query('rollback').catch(() => {})
-    throw error
-  } finally {
-    client.release()
-  }
-}
-
-/** 清除供应方 向量列表。
- * @param providerId - 供应方 ID
- */
-export async function clearProviderEmbeddings(providerId: string) {
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
-    await client.query('delete from chapter_embedding where provider_id = $1', [providerId])
-    await client.query('delete from node_embedding where provider_id = $1', [providerId])
+    await client.query('delete from chapter_embedding')
+    await client.query('delete from node_embedding')
     await client.query('commit')
   } catch (error) {
     await client.query('rollback').catch(() => {})
@@ -310,15 +266,11 @@ export async function clearProviderEmbeddings(providerId: string) {
 
 /** 检索stored 向量列表。
  * @param projectId - 项目 ID
- * @param providerId - 供应方 ID
- * @param modelId - 模型 ID
  * @param queryVector - 查询 Vector
  * @param options - 选项
  */
 export async function searchStoredEmbeddings(
   projectId: string,
-  providerId: string,
-  modelId: string,
   queryVector: number[],
   options: {
     /** 数量上限。 */
@@ -346,20 +298,20 @@ export async function searchStoredEmbeddings(
   const results: StoredEmbeddingSearchResult[] = []
 
   if (chapterIds === undefined || chapterIds.length) {
-    const params: unknown[] = [novelId, providerId, modelId, vector, candidateLimit]
+    const params: unknown[] = [novelId, vector, candidateLimit]
     let chapterFilter = ''
     if (chapterIds !== undefined) {
       params.push(chapterIds)
-      chapterFilter = ' and ce.chapter_id = any($6::int[])'
+      chapterFilter = ' and ce.chapter_id = any($4::int[])'
     }
     const chapters = await pool.query<SearchRow>(
       `select 'chapter' as "sourceType", ce.chapter_id as "sourceId", ce.title,
               ce.chunk_index as "chunkIndex", ce.chunk_text as "text",
-              (1 - (ce.embedding <=> $4::vector))::float8 as score
+              (1 - (ce.embedding <=> $2::vector))::float8 as score
        from chapter_embedding ce
-       where ce.novel_id = $1 and ce.provider_id = $2 and ce.model_id = $3${chapterFilter}
-       order by ce.embedding <=> $4::vector
-       limit $5`,
+       where ce.novel_id = $1${chapterFilter}
+       order by ce.embedding <=> $2::vector
+       limit $3`,
       params
     )
     results.push(...chapters.rows.map(row => ({
@@ -375,12 +327,12 @@ export async function searchStoredEmbeddings(
   const nodes = await pool.query<SearchRow>(
     `select 'node' as "sourceType", ne.node_id as "sourceId", ne.title,
             ne.chunk_index as "chunkIndex", ne.chunk_text as "text",
-            (1 - (ne.embedding <=> $4::vector))::float8 as score
+            (1 - (ne.embedding <=> $2::vector))::float8 as score
      from node_embedding ne
-     where ne.novel_id = $1 and ne.provider_id = $2 and ne.model_id = $3
-     order by ne.embedding <=> $4::vector
-     limit $5`,
-    [novelId, providerId, modelId, vector, candidateLimit]
+     where ne.novel_id = $1
+     order by ne.embedding <=> $2::vector
+     limit $3`,
+    [novelId, vector, candidateLimit]
   )
   results.push(...nodes.rows.map(row => ({
     sourceType: row.sourceType,
@@ -396,15 +348,11 @@ export async function searchStoredEmbeddings(
 
 /** 替换stored 向量列表。
  * @param projectId - 项目 ID
- * @param providerId - 供应方 ID
- * @param modelId - 模型 ID
  * @param records - records
  * @param options - 选项
  */
 export async function replaceStoredEmbeddings(
   projectId: string,
-  providerId: string,
-  modelId: string,
   records: EmbeddingWriteRecord[],
   options: {
     /** replace项目。 */
@@ -463,17 +411,14 @@ export async function replaceStoredEmbeddings(
       const batch = chapterRecords.slice(start, start + 100)
       await client.query(
         `insert into chapter_embedding
-           (novel_id, chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash,
-            provider_id, model_id, embedding)
+           (novel_id, chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)
          select $1, u.chapter_id, u.chunk_index, u.title, u.chunk_text, u.chunk_hash,
-                u.source_hash, $2, $3, u.embedding::vector
+                u.source_hash, u.embedding::vector
          from unnest(
-           $4::int[], $5::int[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]
+           $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]
          ) as u(chapter_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
         [
           novelId,
-          providerId,
-          modelId,
           batch.map(record => record.sourceId),
           batch.map(record => record.chunkIndex),
           batch.map(record => record.title),
@@ -489,17 +434,14 @@ export async function replaceStoredEmbeddings(
       const batch = nodeRecords.slice(start, start + 100)
       await client.query(
         `insert into node_embedding
-           (novel_id, node_id, chunk_index, title, chunk_text, chunk_hash, source_hash,
-            provider_id, model_id, embedding)
+           (novel_id, node_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)
          select $1, u.node_id, u.chunk_index, u.title, u.chunk_text, u.chunk_hash,
-                u.source_hash, $2, $3, u.embedding::vector
+                u.source_hash, u.embedding::vector
          from unnest(
-           $4::int[], $5::int[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[]
+           $2::int[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]
          ) as u(node_id, chunk_index, title, chunk_text, chunk_hash, source_hash, embedding)`,
         [
           novelId,
-          providerId,
-          modelId,
           batch.map(record => record.sourceId),
           batch.map(record => record.chunkIndex),
           batch.map(record => record.title),

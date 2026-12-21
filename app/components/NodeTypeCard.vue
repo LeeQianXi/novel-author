@@ -70,7 +70,7 @@ const emit = defineEmits<{
     </template>
     <template #leading>
       <NuxtLink
-        :to="`/projects/${type.projectId}/${type.type}`"
+        :to="`/novels/${type.projectId}/nodes/${type.type}`"
         class="node-type-card__link"
       >
         {{ type.name }}

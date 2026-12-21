@@ -1,4 +1,4 @@
-<!-- 提供小说项目导航布局。 -->
+<!-- 提供作品侧栏布局。 -->
 <script setup lang="ts">
 import { useNovelMetadataStore } from '~/stores/novels'
 import { useNovelQuery, useNovelsQuery } from '~/composables/useStudioQueries'
@@ -22,32 +22,58 @@ const novelList = computed(() => novelStore.list)
     unit="rem"
     class="project-layout bg-default"
   >
-    <UDashboardSidebar :default-size="15">
-      <template #header>
-        <AppBrand />
+    <UDashboardSidebar
+      id="nav"
+      collapsible
+      resizable
+      :default-size="15"
+      :collapsed-size="4"
+    >
+      <template #header="{ collapsed }">
+        <AppBrand :collapsed="collapsed" />
       </template>
 
-      <template #default>
+      <template #default="{ collapsed }">
         <ProjectSwitcher
           :project="project"
           :projects="novelList"
+          :collapsed="collapsed"
         />
 
-        <ProjectNav :project-id="projectId" />
+        <ProjectNav
+          :project-id="projectId"
+          :collapsed="collapsed"
+        />
       </template>
 
-      <template #footer>
-        <div class="sidebar-footer">
-          <NuxtLink
+      <template #footer="{ collapsed }">
+        <div class="flex w-full flex-col gap-1">
+          <UButton
             to="/"
-            class="back-link"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-arrow-left"
+            :label="collapsed ? undefined : '返回工作台'"
+            :aria-label="collapsed ? '返回工作台' : undefined"
+            block
+            :ui="{ base: collapsed ? 'justify-center' : 'justify-start' }"
+          />
+          <UButton
+            to="/setting"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-settings"
+            :label="collapsed ? undefined : '工作台设置'"
+            :aria-label="collapsed ? '工作台设置' : undefined"
+            block
+            :ui="{ base: collapsed ? 'justify-center' : 'justify-start' }"
+          />
+          <div
+            class="flex w-full pt-1"
+            :class="collapsed ? 'justify-center' : 'justify-start'"
           >
-            <UIcon
-              name="i-lucide-arrow-left"
-              class="back-link__icon"
-            />
-            返回工作台
-          </NuxtLink>
+            <UColorModeButton />
+          </div>
         </div>
       </template>
     </UDashboardSidebar>
@@ -70,33 +96,6 @@ const novelList = computed(() => novelStore.list)
 </template>
 
 <style scoped>
-.sidebar-footer {
-  width: 100%;
-}
-
-.back-link {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.375rem 0.625rem;
-  border-radius: 0.5rem;
-  font-size: 0.75rem;
-  color: var(--ui-text-muted);
-  transition:
-    color 0.16s ease,
-    background-color 0.16s ease;
-}
-
-.back-link:hover {
-  color: var(--ui-text-highlighted);
-  background-color: var(--ui-bg-elevated);
-}
-
-.back-link__icon {
-  width: 0.875rem;
-  height: 0.875rem;
-}
-
 .project-missing {
   display: grid;
   min-height: 100dvh;

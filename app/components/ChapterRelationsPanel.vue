@@ -488,7 +488,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
                   <NuxtLink
-                    :to="`/projects/${projectId}/chapters/${item.id}`"
+                    :to="`/novels/${projectId}/chapters/${item.id}`"
                     class="block min-w-0 truncate text-sm font-medium text-highlighted transition hover:text-primary"
                   >
                     {{ item.title }}
@@ -555,7 +555,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
             color="neutral"
             variant="ghost"
             label="管理规则"
-            :to="`/projects/${projectId}/validation-rules`"
+            :to="`/novels/${projectId}/validation-rules`"
           />
         </div>
         <p class="text-xs leading-5 text-dimmed">
@@ -607,7 +607,7 @@ async function toggleRuleRelation(rule: ValidationRule, enabled: boolean) {
             <UButton
               size="xs"
               label="打开校验规则"
-              :to="`/projects/${projectId}/validation-rules`"
+              :to="`/novels/${projectId}/validation-rules`"
             />
           </template>
         </UEmpty>

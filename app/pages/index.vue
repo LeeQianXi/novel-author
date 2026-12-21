@@ -4,10 +4,10 @@ import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
 import type { Project, ProjectGenre } from '~/types/studio'
 import { PROJECT_GENRES } from '~/types/enums'
-import { useDashboardQuery } from '~/composables/useStudioQueries'
+import { useDashboardQuery, useWorkspaceSettingsQuery } from '~/composables/useStudioQueries'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
-import { APPROVAL_KIND_META, PROJECT_GENRE_LABELS, ROLE_LABELS, formatWordCount, TASK_STATUS_META } from '~/utils/studio'
+import { APPROVAL_KIND_META, PROJECT_GENRE_LABELS, formatWordCount, TASK_STATUS_META } from '~/utils/studio'
 
 useHead({ title: '工作台' })
 
@@ -44,14 +44,34 @@ const genreItems = PROJECT_GENRES.map(genre => ({
   label: PROJECT_GENRE_LABELS[genre],
   value: genre
 }))
-const targetItems = [100000, 200000, 300000, 500000].map(words => ({
-  label: formatWordCount(words),
-  value: words
-}))
 
+const settingsQuery = useWorkspaceSettingsQuery()
 const dashboardQuery = useDashboardQuery()
-await dashboardQuery.refresh()
+await Promise.all([
+  dashboardQuery.refresh(),
+  settingsQuery.refresh()
+])
 const { data: dashboard } = dashboardQuery
+const { data: settings } = settingsQuery
+
+const targetItems = computed(() => {
+  const presets = [100000, 200000, 300000, 500000]
+  const defaultValue = settings.value.defaultTargetWords
+  const values = presets.includes(defaultValue)
+    ? presets
+    : [...presets, defaultValue].sort((a, b) => a - b)
+  return values.map(words => ({
+    label: formatWordCount(words),
+    value: words
+  }))
+})
+
+/** 将工作台默认设置填入新建作品表单。 */
+function applyWorkspaceDefaults() {
+  form.genre = settings.value.defaultGenre
+  form.targetWords = settings.value.defaultTargetWords
+}
+applyWorkspaceDefaults()
 
 const novels = computed(() => dashboard.value.novels)
 const pending = computed(() => dashboard.value.pendingApprovals)
@@ -123,11 +143,12 @@ async function createProject() {
     newOpen.value = false
     form.title = ''
     form.premise = ''
+    applyWorkspaceDefaults()
     toast.add({
       title: '作品已创建',
       color: 'success'
     })
-    router.push(`/projects/${project.id}`)
+    router.push(`/novels/${project.id}`)
   } catch (error) {
     toast.add({
       title: '创建作品失败',
@@ -139,28 +160,22 @@ async function createProject() {
 </script>
 
 <template>
-  <UPage>
-    <UContainer>
-      <UPageHeader
-        title="工作台"
-      >
-        <template #links>
-          <UButton
-            to="/models"
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-cpu"
-            label="模型与角色"
-          />
+  <UDashboardPanel id="dashboard-panel">
+    <template #header>
+      <UDashboardNavbar title="工作台">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
           <UButton
             icon="i-lucide-plus"
             label="新建作品"
             @click="newOpen = true"
           />
         </template>
-      </UPageHeader>
-    </UContainer>
-    <UPageBody>
+      </UDashboardNavbar>
+    </template>
+    <template #body>
       <UContainer>
         <div class="metric-grid">
           <MetricCard
@@ -189,26 +204,20 @@ async function createProject() {
               />
             </UPageGrid>
 
-            <div
+            <UEmpty
               v-else
-              class="rounded-2xl border border-dashed border-default px-6 py-16 text-center"
+              icon="i-lucide-book-plus"
+              title="从第一部作品开始"
+              variant="naked"
             >
-              <div class="mx-auto grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-                <UIcon
-                  name="i-lucide-book-plus"
-                  class="size-6"
+              <template #actions>
+                <UButton
+                  icon="i-lucide-plus"
+                  label="新建作品"
+                  @click="newOpen = true"
                 />
-              </div>
-              <p class="mt-4 font-serif text-lg font-semibold text-highlighted">
-                从第一部作品开始
-              </p>
-              <UButton
-                class="mt-5"
-                icon="i-lucide-plus"
-                label="新建作品"
-                @click="newOpen = true"
-              />
-            </div>
+              </template>
+            </UEmpty>
           </section>
 
           <aside class="space-y-6">
@@ -235,7 +244,7 @@ async function createProject() {
                   :key="item.id"
                 >
                   <NuxtLink
-                    :to="`/projects/${item.projectId}/tasks?tab=approvals`"
+                    :to="`/novels/${item.projectId}/tasks?tab=approvals`"
                     class="block px-4 py-3 transition hover:bg-elevated"
                   >
                     <div class="flex items-center gap-2">
@@ -293,13 +302,13 @@ async function createProject() {
                     >
                       {{ TASK_STATUS_META[task.status].label }}
                     </UBadge>
-                    <span class="ml-auto text-[11px] text-dimmed">{{ ROLE_LABELS[task.role] }}</span>
+                    <span class="ml-auto text-[11px] text-dimmed">{{ task.updatedAt }}</span>
                   </div>
                   <p class="mt-1.5 text-sm font-medium text-highlighted">
                     {{ task.title }}
                   </p>
                   <p class="mt-1 text-xs text-dimmed">
-                    {{ projectTitle(task.projectId) }} · {{ task.model }}
+                    {{ projectTitle(task.projectId) }} · {{ task.model ?? '等待模型池领取' }}
                   </p>
                   <UProgress
                     v-if="task.progress"
@@ -316,12 +325,6 @@ async function createProject() {
                 暂无
               </p>
             </div>
-
-            <UPageCard
-              to="/models"
-              icon="i-lucide-cpu"
-              title="模型与角色"
-            />
           </aside>
         </div>
 
@@ -406,6 +409,6 @@ async function createProject() {
           </template>
         </UModal>
       </UContainer>
-    </UPageBody>
-  </UPage>
+    </template>
+  </UDashboardPanel>
 </template>

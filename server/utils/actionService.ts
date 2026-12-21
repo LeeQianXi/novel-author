@@ -1,22 +1,22 @@
-/** 注册动作并按任务角色限定工具可见范围与执行权限。 */
+/** 注册动作并按任务身份限定工具可见范围与执行权限。 */
 import type { ZodType } from 'zod'
-import type { RoleName } from '~/types/studio'
+import type { AgentIdentity } from '~/types/studio'
 
-/** 动作执行时由服务端注入的任务范围。 */
+/** 动作执行时由服务端注入的处理范围。 */
 export interface ActionContext {
   /** 小说ID。 */
   novelId: string
-  /** 成员ID。 */
-  memberId: string
-  /** 角色。 */
-  role: RoleName
+  /** Agent 身份。 */
+  identity: AgentIdentity
   /** 任务ID。 */
   taskId: string | null
   /** 工单ID。 */
   goalId: number | null
+  /** 审批ID。 */
+  approvalId: string | null
 }
 
-/** 动作的名称、输入结构、角色权限和执行函数。 */
+/** 动作的名称、输入结构、身份权限和执行函数。 */
 export interface ActionDefinition<Input = unknown> {
   /** 名称。 */
   name: string
@@ -26,8 +26,8 @@ export interface ActionDefinition<Input = unknown> {
   description: string
   /** 输入校验结构。 */
   inputSchema: ZodType<Input>
-  /** 允许的角色列表。 */
-  allowedRoles: readonly RoleName[]
+  /** 允许的身份列表。 */
+  allowedIdentities: readonly AgentIdentity[]
   /** 结束任务。 */
   endsTask?: boolean
   /** 执行动作。 */
@@ -45,7 +45,7 @@ export interface ScopedActions {
   execute: (name: string, input: unknown) => Promise<ActionExecutionResult>
 }
 
-const RESERVED_INPUT_KEYS = ['novelId', 'projectId', 'role']
+const RESERVED_INPUT_KEYS = ['novelId', 'projectId', 'identity', 'role', 'goalId', 'taskId', 'approvalId']
 
 /** Action Service的管理与执行逻辑。 */
 export class ActionService {
@@ -56,8 +56,8 @@ export class ActionService {
    * @param definition - 动作定义
    */
   register<Input>(definition: ActionDefinition<Input>) {
-    if (!definition.allowedRoles.length) {
-      throw new Error(`action 必须声明 allowedRoles：${definition.name}`)
+    if (!definition.allowedIdentities.length) {
+      throw new Error(`action 必须声明 allowedIdentities：${definition.name}`)
     }
     if (this.actions.has(definition.name)) {
       throw new Error(`action 已注册：${definition.name}`)
@@ -66,16 +66,14 @@ export class ActionService {
     return this
   }
 
-  /** 根据任务角色筛选可用动作。
+  /** 根据任务身份筛选可用动作。
    * @param context - 上下文
    */
   forContext(context: ActionContext): ScopedActions {
-    // 工具列表和执行入口使用同一份角色筛选结果。
+    // 工具列表和执行入口使用同一份身份筛选结果；要求的上下文由各动作自行校验。
     const scopedContext = { ...context }
     const actions = [...this.actions.values()].filter(action => (
-      scopedContext.goalId !== null
-      && scopedContext.taskId !== null
-      && action.allowedRoles.includes(scopedContext.role)
+      action.allowedIdentities.includes(scopedContext.identity)
     ))
     const byName = new Map(actions.map(action => [action.name, action]))
     let finished = false
@@ -85,7 +83,7 @@ export class ActionService {
       actions,
       execute: (name, input) => {
         const operation = pending.then(async (): Promise<ActionExecutionResult> => {
-          if (finished) return { ok: false, error: '任务已结束' }
+          if (finished) return { ok: false, error: '当前处理已结束' }
           const action = byName.get(name)
           const result = await this.execute(action, input, scopedContext)
           // 完成动作成功后，本次任务的动作范围立即关闭。
@@ -108,8 +106,8 @@ export class ActionService {
     input: unknown,
     context: ActionContext
   ): Promise<ActionExecutionResult> {
-    // 未注册与当前 role 无权限时返回完全相同的结果。
-    if (!action || !action.allowedRoles.includes(context.role)) {
+    // 未注册与当前 identity 无权限时返回完全相同的结果。
+    if (!action || !action.allowedIdentities.includes(context.identity)) {
       return { ok: false, error: '未找到 action' }
     }
     if (

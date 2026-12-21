@@ -135,7 +135,8 @@ const { mutateAsync: saveProviderMutation, isLoading: saving } = useMutation({
   async onSuccess() {
     await Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.providers() }),
-      queryCache.invalidateQueries({ key: queryKeys.models() })
+      queryCache.invalidateQueries({ key: queryKeys.models() }),
+      queryCache.invalidateQueries({ key: queryKeys.modelPool() })
     ])
   }
 })

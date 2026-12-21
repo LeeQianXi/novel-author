@@ -1,6 +1,6 @@
 /** 注册读取当前工单的动作。 */
 import { z } from 'zod'
-import { SCHEDULING_MEMBER_ROLES } from '~/types/scheduling.ts'
+import { AGENT_IDENTITIES } from '~/types/enums.ts'
 import { actionService } from '../actionService.ts'
 import { getGoal } from '../repository/goalRepository.ts'
 
@@ -9,10 +9,10 @@ export function registerGoalActions() {
   actionService.register({
     name: 'read_current_goal',
     title: '当前目标',
-    description: '读取 Leader 当前选择的作品目标，用于对齐写作方向。',
+    description: '读取当前处理对象关联的作品目标，用于对齐写作方向。',
     inputSchema: z.strictObject({}),
-    allowedRoles: SCHEDULING_MEMBER_ROLES,
-    /** 读取 Leader 当前选择的作品目标，用于对齐写作方向。
+    allowedIdentities: AGENT_IDENTITIES,
+    /** 读取当前工单的作品目标，用于对齐写作方向。
      * @param _input - 输入
      * @param context - 上下文
      */

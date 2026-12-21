@@ -135,7 +135,8 @@ html {
 }
 
 /* 仪表盘页使用内部滚动，避免根滚动条再占一列空白。 */
-html:has(.project-layout) {
+html:has(.project-layout),
+html:has(.workspace-layout) {
   scrollbar-gutter: auto;
 }
 
@@ -371,12 +372,6 @@ body {
 }
 
 .editor-panel__body {
-  padding: 0;
-  overflow: hidden;
-  scrollbar-gutter: auto;
-}
-
-.scheduling-member-body {
   padding: 0;
   overflow: hidden;
   scrollbar-gutter: auto;

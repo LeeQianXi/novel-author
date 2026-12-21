@@ -20,13 +20,10 @@ export const queryKeys = {
   approvals: (id: string) => ['novel', id, 'approvals'],
   tasks: (id: string) => ['novel', id, 'tasks'],
   goals: (id: string) => ['novel', id, 'goals'],
-  scheduling: (id: string) => ['novel', id, 'scheduling'],
-  schedulingMember: (id: string, memberId: string) => ['novel', id, 'scheduling', memberId],
-  schedulingConversation: (id: string, memberId: string) => ['novel', id, 'scheduling', memberId, 'conversation'],
-  schedulingShared: (id: string) => ['novel', id, 'scheduling-shared'],
-  roleBindings: () => ['role-bindings'],
+  modelPool: (role?: 'planner' | 'worker' | 'checker') => role ? ['model-pool', role] : ['model-pool'],
   providers: () => ['providers'],
   models: () => ['models'],
+  settings: () => ['settings'],
   callLogs: () => ['call-logs'],
   embeddings: (id: string) => ['novel', id, 'embeddings']
 }

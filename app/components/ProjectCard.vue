@@ -10,7 +10,7 @@ const progress = computed(() => Math.min(100, Math.round(props.project.wordCount
 
 <template>
   <NuxtLink
-    :to="`/projects/${project.id}`"
+    :to="`/novels/${project.id}`"
     class="project-card"
     :class="COVER_CLASS[project.cover]"
   >

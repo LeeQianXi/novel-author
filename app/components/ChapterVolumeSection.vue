@@ -329,7 +329,7 @@ async function dropOnChapter(target: ChapterSummary) {
               </button>
 
               <NuxtLink
-                :to="`/projects/${projectId}/chapters/${row.original.id}`"
+                :to="`/novels/${projectId}/chapters/${row.original.id}`"
                 class="group min-w-0 flex-1"
               >
                 <div class="flex flex-wrap items-center gap-2">

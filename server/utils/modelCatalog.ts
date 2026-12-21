@@ -399,8 +399,11 @@ export async function removeProvider(providerId: string): Promise<{ removed: boo
     return { removed: false, inUse: false }
   }
   const inUse = await pool.query<{ id: string }>(
-    `select id from role_binding
-     where primary_provider_id = $1 or backup_provider_id = $1
+    `select id from model_pool where split_part(provider_model, ':', 1) = $1
+     union all
+     select id from workspace_setting
+     where embedding_provider_model is not null
+       and split_part(embedding_provider_model, ':', 1) = $1
      limit 1`,
     [providerId]
   )
@@ -454,18 +457,21 @@ export async function replaceProviderModels(
     const incomingIds = new Set(incoming.map(model => model.id).filter(Boolean))
     const lostEmbeddingModels = new Set<string>()
     const bound = await client.query<{ modelId: string }>(
-      `select primary_model_id as "modelId" from role_binding where primary_provider_id = $1
+      `select substr(provider_model, strpos(provider_model, ':') + 1) as "modelId"
+       from model_pool where split_part(provider_model, ':', 1) = $1
        union
-       select backup_model_id as "modelId" from role_binding
-       where backup_provider_id = $1 and backup_model_id is not null`,
+       select substr(embedding_provider_model, strpos(embedding_provider_model, ':') + 1) as "modelId"
+       from workspace_setting
+       where embedding_provider_model is not null
+         and split_part(embedding_provider_model, ':', 1) = $1`,
       [providerId]
     )
     const usedBound = bound.rows
       .map(row => row.modelId)
       .filter(modelId => !incomingIds.has(modelId))
     if (usedBound.length) {
-      const error = new Error(`以下模型仍被角色绑定使用，无法移除：${usedBound.join('、')}`)
-      Object.assign(error, { statusCode: 409, statusMessage: '模型仍被角色绑定使用' })
+      const error = new Error(`以下模型仍被向量化配置或模型池使用，无法移除：${usedBound.join('、')}`)
+      Object.assign(error, { statusCode: 409, statusMessage: '模型仍被向量化配置或模型池使用' })
       throw error
     }
 
@@ -513,15 +519,16 @@ export async function replaceProviderModels(
       )
     }
     if (lostEmbeddingModels.size) {
-      const lost = [...lostEmbeddingModels]
-      await client.query(
-        'delete from chapter_embedding where provider_id = $1 and model_id = any($2::text[])',
-        [providerId, lost]
+      const setting = await client.query<{ providerModel: string | null }>(
+        `select embedding_provider_model as "providerModel"
+         from workspace_setting where id = 'default'`
       )
-      await client.query(
-        'delete from node_embedding where provider_id = $1 and model_id = any($2::text[])',
-        [providerId, lost]
-      )
+      const configuredModel = setting.rows[0]?.providerModel ?? null
+      const lostKeys = new Set([...lostEmbeddingModels].map(modelId => modelGlobalId(providerId, modelId)))
+      if (configuredModel && lostKeys.has(configuredModel)) {
+        await client.query('delete from chapter_embedding')
+        await client.query('delete from node_embedding')
+      }
     }
     await client.query(
       `update provider set status = 'connected', last_synced_at = now(), updated_at = now()

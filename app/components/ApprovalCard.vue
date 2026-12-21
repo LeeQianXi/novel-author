@@ -1,7 +1,7 @@
 <!-- 展示审批内容并接收审批决定。 -->
 <script setup lang="ts">
 import type { Approval, ApprovalDecision } from '~/types/studio'
-import { APPROVAL_KIND_META, APPROVAL_RISK_META } from '~/utils/studio'
+import { APPROVAL_KIND_META, APPROVAL_RISK_META, APPROVAL_STATUS_META } from '~/utils/studio'
 
 defineProps<{ item: Approval }>()
 
@@ -51,6 +51,13 @@ const emit = defineEmits<{ decide: [decision: ApprovalDecision] }>()
           证据 · {{ item.evidence }}
         </div>
 
+        <div
+          v-if="item.review"
+          class="approval-card__evidence"
+        >
+          检查结论 · {{ item.review }}
+        </div>
+
         <div class="approval-card__actions">
           <span class="approval-card__source">{{ item.source }}</span>
 
@@ -74,11 +81,11 @@ const emit = defineEmits<{ decide: [decision: ApprovalDecision] }>()
           <UBadge
             v-else
             class="approval-card__result"
-            :color="item.status === 'approved' ? 'success' : 'error'"
+            :color="APPROVAL_STATUS_META[item.status].color"
             variant="subtle"
             size="sm"
           >
-            {{ item.status === 'approved' ? '已批准' : '已驳回' }}
+            {{ APPROVAL_STATUS_META[item.status].label }}
           </UBadge>
         </div>
       </div>

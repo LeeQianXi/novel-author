@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   if (result.inUse) {
     throw createError({
       statusCode: 409,
-      statusMessage: '仍有角色绑定使用该 Provider 的模型，无法删除'
+      statusMessage: '仍有向量化配置或模型池使用该 Provider 的模型，无法删除'
     })
   }
   return { ok: true }

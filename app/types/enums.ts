@@ -33,18 +33,24 @@ export const PROVIDER_STATUSES = ['configured', 'connected', 'unconfigured'] as 
 export const PROVIDER_PROTOCOLS = ['openai', 'anthropic', 'ollama', 'openrouter'] as const
 /** 验证规则严重性 */
 export const VALIDATION_RULE_SEVERITIES = ['blocker', 'warning', 'suggestion'] as const
-/** Embedding */
-export const EMBEDDING_ROLE = 'embedding' as const
-/** 模型身份 */
-export const ROLE_NAMES = [
-  'lead_editor',
-  'author',
-  'continuity_reviewer',
-  'state_extractor',
-  'style_editor',
-  'worldbuilding_manager',
-  EMBEDDING_ROLE
+/** Agent 身份 */
+export const AGENT_IDENTITIES = ['planner', 'worker', 'checker'] as const
+/** 语义颜色 */
+export const SEMANTIC_COLORS = ['primary', 'secondary', 'info', 'success', 'warning', 'error', 'neutral'] as const
+/** 作品题材 */
+export const PROJECT_GENRES = [
+  'eastern_mystery',
+  'eastern_fantasy',
+  'mystery',
+  'road_fantasy',
+  'urban',
+  'science_fiction',
+  'historical'
 ] as const
+/** 审批决定 */
+export const APPROVAL_DECISIONS = ['approved', 'rejected'] as const
+/** 审批状态；queued/running/blocked 属于检查队列，pending 属于用户审批队列 */
+export const APPROVAL_STATUSES = ['queued', 'running', 'blocked', 'changes_requested', 'pending', 'approved', 'rejected'] as const
 /** 向量 DIMENSIONS。 */
 export const EMBEDDING_DIMENSIONS = 1024
 /** Embedding源类型 */

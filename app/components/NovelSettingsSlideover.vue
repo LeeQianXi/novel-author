@@ -1,4 +1,4 @@
-<!-- 编辑小说设置。 -->
+<!-- 编辑作品设置。 -->
 <script setup lang="ts">
 import { useQueryCache } from '@pinia/colada'
 import { z } from 'zod'
@@ -119,11 +119,11 @@ async function saveSettings() {
   }
   try {
     await saveSettingsMutation(payload)
-    toast.add({ title: '小说设置已保存', color: 'success' })
+    toast.add({ title: '作品设置已保存', color: 'success' })
     open.value = false
   } catch (error) {
     toast.add({
-      title: '保存小说设置失败',
+      title: '保存作品设置失败',
       description: error instanceof Error ? error.message : '请稍后重试',
       color: 'error'
     })
@@ -134,7 +134,7 @@ async function saveSettings() {
 <template>
   <USlideover
     v-model:open="open"
-    title="编辑小说设置"
+    title="编辑作品设置"
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>

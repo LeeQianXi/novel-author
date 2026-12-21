@@ -20,7 +20,6 @@ async function main() {
   }
 
   await client.query('BEGIN')
-  const modelById = new Map(seed.models.map(model => [model.id, model]))
 
   for (const provider of seed.providers) {
     await client.query(
@@ -180,31 +179,6 @@ async function main() {
     )
   }
 
-  for (const binding of seed.roleBindings) {
-    const primary = modelById.get(binding.primary)
-    const backup = modelById.get(binding.backup)
-    if (!primary || !backup) {
-      throw new Error(`角色绑定 ${binding.id} 引用的模型不存在`)
-    }
-    await client.query(
-      `insert into role_binding
-         (id, novel_id, role, primary_provider_id, primary_model_id,
-          backup_provider_id, backup_model_id, output, permission)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [
-        binding.id,
-        novelIdByExternalId.get(binding.projectId),
-        binding.role,
-        primary.providerId,
-        primary.id,
-        backup.providerId,
-        backup.id,
-        binding.output,
-        binding.permission
-      ]
-    )
-  }
-
   await client.query('COMMIT')
   console.log(JSON.stringify({
     novels: seed.projects.length,
@@ -214,8 +188,7 @@ async function main() {
     nodes: seed.nodes.length,
     validationRules: seed.validationRules.length,
     providers: seed.providers.length,
-    models: seed.models.length,
-    roleBindings: seed.roleBindings.length
+    models: seed.models.length
   }))
 }
 

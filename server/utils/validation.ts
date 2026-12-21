@@ -3,17 +3,19 @@ import type { H3Event } from 'h3'
 import { createError, getRouterParam, getValidatedRouterParams } from 'h3'
 import { z } from 'zod'
 import {
+  AGENT_IDENTITIES,
   APPROVAL_DECISIONS,
   ORDER_POSITIONS,
   COVER_KEYS,
   NODE_FIELD_TYPES,
   NODE_TYPE_ICONS,
+  PROJECT_GENRES,
   PROJECT_STATUSES,
   PROVIDER_PROTOCOLS,
+  SEMANTIC_COLORS,
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
 } from '../../app/types/enums'
-import { SCHEDULING_INTERVENTION_ACTIONS } from '../../app/types/scheduling'
 
 /**
  * API 请求校验 schema（外部字符串 ID）。
@@ -59,25 +61,6 @@ export function readRouteParam(event: H3Event, name: string, label: string) {
   return value
 }
 
-/** 调度 模型 校验结构。 */
-export const schedulingModelSchema = z.object({
-  model: requiredText('模型不能为空').max(200, '模型标识过长')
-})
-
-/** 调度 Intervention 校验结构。 */
-export const schedulingInterventionSchema = z.object({
-  action: z.enum(SCHEDULING_INTERVENTION_ACTIONS, '干预动作无效'),
-  note: z.string().trim().max(1000, '干预指令过长').optional()
-}).superRefine((value, ctx) => {
-  if (value.action === 'message' && !value.note) {
-    ctx.addIssue({
-      code: 'custom',
-      message: '人工指令不能为空',
-      path: ['note']
-    })
-  }
-})
-
 /** 工单 Create 校验结构。 */
 export const goalCreateSchema = z.object({
   title: requiredText('请填写目标标题').max(200, '目标标题过长'),
@@ -92,11 +75,30 @@ export const goalUpdateSchema = z.object({
   chapterId: z.number().int('请选择有效章节').positive('请选择有效章节').nullable().optional()
 })
 
-/** leader 工单 校验结构。 */
-export const leaderGoalSchema = z.object({
-  memberId: z.string().trim().min(1, '请选择 Leader 成员').default('lead_editor'),
-  goalId: z.number().int('请选择目标').positive('请选择目标')
+/** 模型池 Create 校验结构。 */
+export const modelPoolCreateSchema = z.object({
+  role: z.enum(AGENT_IDENTITIES, '角色无效'),
+  providerModel: requiredText('请选择模型').max(300, '模型标识过长'),
+  scale: z.number().int('副本数必须是整数').min(1, '副本数至少为 1').max(16, '副本数最多为 16').default(1)
 })
+
+/** 模型池 Update 校验结构。 */
+export const modelPoolUpdateSchema = z.object({
+  scale: z.number().int('副本数必须是整数').min(1, '副本数至少为 1').max(16, '副本数最多为 16')
+})
+
+/** 模型池 List 查询校验结构。 */
+export const modelPoolListQuerySchema = z.object({
+  role: z.enum(AGENT_IDENTITIES, '角色无效').optional()
+})
+
+/** 工作台全局设置 Update 校验结构。 */
+export const workspaceSettingsUpdateSchema = z.strictObject({
+  defaultGenre: z.enum(PROJECT_GENRES, '作品类型无效').optional(),
+  defaultTargetWords: z.number().int('目标字数必须是整数').positive('目标字数必须大于 0').max(10000000, '目标字数过大').optional(),
+  taskRefreshSeconds: z.number().int('刷新间隔必须是整数').min(1, '刷新间隔至少 1 秒').max(60, '刷新间隔最多 60 秒').optional(),
+  embeddingProviderModel: z.string().trim().min(1, '请选择向量化模型').max(300, '模型标识过长').nullable().optional()
+}).refine(input => Object.keys(input).length > 0, '至少修改一项设置')
 
 /** 审批 Decision 校验结构。 */
 export const approvalDecisionSchema = z.object({
@@ -295,12 +297,6 @@ export const providerUpdateSchema = z.object({
   baseUrl: providerBaseUrl.optional(),
   apiKey: z.string().optional(),
   clearApiKey: z.boolean().optional()
-})
-
-/** 角色 绑定 Update 校验结构。 */
-export const roleBindingUpdateSchema = z.object({
-  primary: z.string().optional(),
-  backup: z.string().optional()
 })
 
 /** 分卷 Migrate 校验结构。 */

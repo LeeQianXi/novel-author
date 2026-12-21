@@ -1,7 +1,9 @@
 /** 定义小说工作台的数据类型或展示映射。 */
 import type {
+  AgentIdentity,
   ApprovalKind,
   ApprovalRisk,
+  ApprovalStatus,
   ChapterAssertionState,
   ChapterContextLevel,
   ChapterIssueSeverity,
@@ -13,12 +15,21 @@ import type {
   ProjectStatus,
   ProviderProtocol,
   ProviderStatus,
-  RoleName,
   SemanticColor,
   TaskStatus,
-  VolumeStatus
+  VolumeStatus,
+  WorkspaceSettings
 } from '~/types/studio'
-import { NODE_FIELD_TYPES, NODE_TYPE_ICONS, SEMANTIC_COLORS } from '../types/enums'
+import { NODE_FIELD_TYPES, NODE_TYPE_ICONS, PROJECT_GENRES, SEMANTIC_COLORS } from '../types/enums'
+
+/** 工作台全局设置默认值。 */
+export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
+  defaultGenre: PROJECT_GENRES[0],
+  defaultTargetWords: 200000,
+  taskRefreshSeconds: 5,
+  embeddingProviderModel: null,
+  updatedAt: ''
+}
 
 /** 章节 状态 元数据。 */
 export const CHAPTER_STATUS_META: Record<ChapterStatus, { label: string, color: SemanticColor }> = {
@@ -121,15 +132,22 @@ export const APPROVAL_RISK_META: Record<ApprovalRisk, { label: string, color: Se
   high: { label: '高', color: 'error' }
 }
 
-/** 角色 名称映射。 */
-export const ROLE_LABELS: Record<RoleName, string> = {
-  lead_editor: '规划 / 主编',
-  author: '作者',
-  continuity_reviewer: '连续性审校',
-  state_extractor: '状态抽取',
-  style_editor: '风格编辑',
-  worldbuilding_manager: '设定 / 节点管理',
-  embedding: '向量化'
+/** 审批 状态 元数据。 */
+export const APPROVAL_STATUS_META: Record<ApprovalStatus, { label: string, color: SemanticColor }> = {
+  queued: { label: '待检查', color: 'neutral' },
+  running: { label: '检查中', color: 'info' },
+  blocked: { label: '检查待人工', color: 'warning' },
+  changes_requested: { label: '退回修改', color: 'warning' },
+  pending: { label: '待审批', color: 'warning' },
+  approved: { label: '已批准', color: 'success' },
+  rejected: { label: '已驳回', color: 'error' }
+}
+
+/** Agent 身份名称映射。 */
+export const IDENTITY_LABELS: Record<AgentIdentity, string> = {
+  planner: '规划者',
+  worker: '执行者',
+  checker: '检查者'
 }
 
 /** 章节 上下文 层级 元数据。 */

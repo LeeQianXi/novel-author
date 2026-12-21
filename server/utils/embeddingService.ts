@@ -10,7 +10,7 @@ import type {
   SemanticSearchResponse,
   SemanticSearchResult
 } from '../../app/types/studio'
-import { EMBEDDING_DIMENSIONS, EMBEDDING_ROLE } from '../../app/types/enums'
+import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
 import {
   getEmbeddingIndexStats,
   getStoredEmbeddings,
@@ -21,7 +21,7 @@ import {
 import type { StoredEmbeddingRecord, StoredEmbeddingSearchResult } from './repository/embeddingRepository.ts'
 import { getModel, getProvider, getProviderCredential, resolveModelRef } from './modelCatalog'
 import { providerNeedsApiKey } from './providerClient'
-import { getRoleBindingByProjectRole } from './repository/roleBindingRepository.ts'
+import { getWorkspaceSettings } from './repository/settingRepository.ts'
 import {
   getChapterDetail,
   getNode,
@@ -244,12 +244,10 @@ async function buildSourcePlan(ref: SourceRef): Promise<SourcePlan | null> {
   )
 }
 
-/** 处理try Resolve 向量 配置。
- * @param projectId - 项目 ID
- */
-async function tryResolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfigResult> {
+/** 处理try Resolve 向量 配置。 */
+async function tryResolveEmbeddingConfig(): Promise<EmbeddingConfigResult> {
   try {
-    return { config: await resolveEmbeddingConfig(projectId), reason: null }
+    return { config: await resolveEmbeddingConfig(), reason: null }
   } catch (error) {
     return {
       config: null,
@@ -258,20 +256,19 @@ async function tryResolveEmbeddingConfig(projectId: string): Promise<EmbeddingCo
   }
 }
 
-/** 解析向量 配置。
- * @param projectId - 项目 ID
- */
-async function resolveEmbeddingConfig(projectId: string): Promise<EmbeddingConfig> {
-  const binding = await getRoleBindingByProjectRole(projectId, EMBEDDING_ROLE)
-  if (!binding) {
-    throw new Error('未配置向量化角色，请先在「模型与角色」中设置 Embedding 模型')
+/** 解析工作台级向量 配置。 */
+async function resolveEmbeddingConfig(): Promise<EmbeddingConfig> {
+  const settings = await getWorkspaceSettings()
+  const providerModel = settings.embeddingProviderModel
+  if (!providerModel) {
+    throw new Error('未配置向量化模型，请先在「设置 · 向量化」中选择 Embedding 模型')
   }
-  const model = await getModel(`${binding.primaryProviderId}:${binding.primaryModelId}`)
+  const model = await getModel(providerModel)
   if (!model) {
-    throw new Error('向量化角色绑定的模型不存在，请重新选择模型')
+    throw new Error('向量化配置的模型不存在，请重新选择模型')
   }
   if (!model.caps.includes('Embedding')) {
-    throw new Error('向量化角色绑定的模型不支持 Embedding')
+    throw new Error('向量化配置的模型不支持 Embedding')
   }
   const provider = await getProvider(model.providerId)
   if (!provider) {
@@ -483,9 +480,7 @@ async function refreshSources(
 ) {
   const plans = (await Promise.all(refs.map(ref => buildSourcePlan(ref))))
     .filter((plan): plan is SourcePlan => Boolean(plan))
-  const providerId = config.provider.id
-  const { modelId } = resolveModelRef(config.model.id)
-  const existing = await getStoredEmbeddings(projectId, providerId, modelId)
+  const existing = await getStoredEmbeddings(projectId)
   const vectorByHash = new Map<string, number[]>()
   for (const record of existing) {
     if (record.vector.length === EMBEDDING_DIMENSIONS) {
@@ -530,7 +525,7 @@ async function refreshSources(
     }
   }
 
-  await replaceStoredEmbeddings(projectId, providerId, modelId, records, {
+  await replaceStoredEmbeddings(projectId, records, {
     replaceProject,
     sourceRefs: plans.map(plan => ({
       sourceType: plan.sourceType,
@@ -555,14 +550,14 @@ function snippet(text: string) {
  */
 async function resultHref(projectId: string, sourceType: EmbeddingSourceType, sourceId: string) {
   if (sourceType === 'chapter') {
-    return `/projects/${projectId}/chapters/${sourceId}`
+    return `/novels/${projectId}/chapters/${sourceId}`
   }
   const node = await getNode(sourceId)
   const nodeTypes = await listNodeTypes(projectId)
   const nodeType = nodeTypes.find(item => item.id === node?.nodeTypeId)
   return nodeType
-    ? `/projects/${projectId}/${nodeType.type}`
-    : `/projects/${projectId}/nodes`
+    ? `/novels/${projectId}/nodes/${nodeType.type}`
+    : `/novels/${projectId}/nodes`
 }
 
 /** 检索vector Records。
@@ -579,11 +574,8 @@ async function searchVectorRecords(
   limit: number,
   options: { chapterIds?: string[] } = {}
 ): Promise<SemanticSearchResult[]> {
-  const { modelId } = resolveModelRef(config.model.id)
   const records = await searchStoredEmbeddings(
     projectId,
-    config.provider.id,
-    modelId,
     queryVector,
     { limit, chapterIds: options.chapterIds }
   )
@@ -637,7 +629,7 @@ export async function getEmbeddingIndexStatus(projectId: string): Promise<Embedd
   if (!(await projectExists(projectId))) {
     return null
   }
-  const { config, reason } = await tryResolveEmbeddingConfig(projectId)
+  const { config, reason } = await tryResolveEmbeddingConfig()
   const base: EmbeddingIndexStatus = {
     configured: Boolean(config),
     reason,
@@ -653,8 +645,7 @@ export async function getEmbeddingIndexStatus(projectId: string): Promise<Embedd
   if (!config) {
     return base
   }
-  const { modelId } = resolveModelRef(config.model.id)
-  const stats = await getEmbeddingIndexStats(projectId, config.provider.id, modelId)
+  const stats = await getEmbeddingIndexStats(projectId)
   return {
     ...base,
     chunks: stats.chunks,
@@ -677,7 +668,7 @@ export async function refreshEmbeddingSource(
   if (!plan) {
     return null
   }
-  const config = await resolveEmbeddingConfig(plan.projectId)
+  const config = await resolveEmbeddingConfig()
   const records = await refreshSources(plan.projectId, [ref], config, false)
   return { chunks: records.length }
 }
@@ -689,7 +680,7 @@ export async function rebuildProjectEmbeddings(projectId: string) {
   if (!(await projectExists(projectId))) {
     return null
   }
-  const config = await resolveEmbeddingConfig(projectId)
+  const config = await resolveEmbeddingConfig()
   const chapters = await getProjectChapters(projectId)
   const nodes = await listNodes(projectId)
   const refs: SourceRef[] = [
@@ -710,7 +701,7 @@ export async function searchProjectEmbeddings(
   query: string,
   limit = 8
 ): Promise<SemanticSearchResponse> {
-  const { config, reason } = await tryResolveEmbeddingConfig(projectId)
+  const { config, reason } = await tryResolveEmbeddingConfig()
   if (!config) {
     return { available: false, reason, modelId: null, results: [] }
   }
@@ -718,8 +709,7 @@ export async function searchProjectEmbeddings(
   if (!text) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
-  const { modelId } = resolveModelRef(config.model.id)
-  if (!(await hasStoredEmbeddings(projectId, config.provider.id, modelId))) {
+  if (!(await hasStoredEmbeddings(projectId))) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])
@@ -751,7 +741,7 @@ export async function recallChapterContext(
   if (!chapter) {
     return null
   }
-  const { config, reason } = await tryResolveEmbeddingConfig(chapter.projectId)
+  const { config, reason } = await tryResolveEmbeddingConfig()
   if (!config) {
     return { available: false, reason, modelId: null, results: [] }
   }
@@ -764,8 +754,7 @@ export async function recallChapterContext(
   const previousChapterIds = new Set(
     orderedChapters.slice(0, Math.max(0, currentIndex)).map(item => item.id)
   )
-  const { modelId } = resolveModelRef(config.model.id)
-  if (!(await hasStoredEmbeddings(chapter.projectId, config.provider.id, modelId))) {
+  if (!(await hasStoredEmbeddings(chapter.projectId))) {
     return { available: true, reason: null, modelId: config.model.id, results: [] }
   }
   const [queryVector] = await createEmbeddings(config, [text])

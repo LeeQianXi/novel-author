@@ -10,7 +10,11 @@ import type {
   PROJECT_STATUSES,
   PROVIDER_PROTOCOLS,
   PROVIDER_STATUSES,
-  ROLE_NAMES,
+  AGENT_IDENTITIES,
+  APPROVAL_DECISIONS,
+  APPROVAL_STATUSES,
+  PROJECT_GENRES,
+  SEMANTIC_COLORS,
   TASK_STATUSES,
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
@@ -29,16 +33,36 @@ export type ValidationRuleSeverity = typeof VALIDATION_RULE_SEVERITIES[number]
 export type NodeFieldType = typeof NODE_FIELD_TYPES[number]
 /** 常见图标 */
 export type NodeTypeIcon = typeof NODE_TYPE_ICONS[number]
-/** 任务状态 */
+/** 任务状态；目标队列复用同一组状态 */
 export type TaskStatus = typeof TASK_STATUSES[number]
+/** 工单队列状态 */
+export type GoalStatus = TaskStatus
 /** 供应方状态 */
 export type ProviderStatus = typeof PROVIDER_STATUSES[number]
 /** 供应方协议 */
 export type ProviderProtocol = typeof PROVIDER_PROTOCOLS[number]
 /** Embedding源类型 */
 export type EmbeddingSourceType = typeof EMBEDDING_SOURCE_TYPES[number]
-/** 模型身份 */
-export type RoleName = typeof ROLE_NAMES[number]
+/** Agent 身份 */
+export type AgentIdentity = typeof AGENT_IDENTITIES[number]
+/** 语义颜色 */
+export type SemanticColor = typeof SEMANTIC_COLORS[number]
+/** 作品题材 */
+export type ProjectGenre = typeof PROJECT_GENRES[number]
+/** 审批决定 */
+export type ApprovalDecision = typeof APPROVAL_DECISIONS[number]
+/** 审批种类 */
+export type ApprovalKind = 'setting_change' | 'chapter_submit' | 'new_node' | 'state_extraction'
+/** 审批风险 */
+export type ApprovalRisk = 'low' | 'medium' | 'high'
+/** 审批状态 */
+export type ApprovalStatus = typeof APPROVAL_STATUSES[number]
+/** 章节上下文层级 */
+export type ChapterContextLevel = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'summary'
+/** 章节断言状态 */
+export type ChapterAssertionState = 'asserted' | 'optional' | 'proposed'
+/** 章节问题严重度 */
+export type ChapterIssueSeverity = 'warning' | 'suggestion' | 'pass'
 /** 顺序调整方位 */
 export type OrderPosition = typeof ORDER_POSITIONS[number]
 /** 保存状态 */
@@ -83,6 +107,8 @@ export interface Volume {
 export interface Chapter {
   /** 章节id */
   id: string
+  /** 项目ID */
+  projectId: string
   /** 标题 */
   title: string
   /** 章节状态 */
@@ -98,6 +124,18 @@ export interface Chapter {
   /** 运行态卷内排序，对应数据库 chapter_volume.sort_order。 */
   sortOrder: number
 }
+/** 章节分页 */
+export interface ChapterPage {
+  /** 章节列表 */
+  items: ChapterSummary[]
+  /** 总数 */
+  total: number
+  /** 页码 */
+  page: number
+  /** 每页数量 */
+  pageSize: number
+}
+
 /** 章节预览 */
 export type ChapterSummary = Omit<Chapter, 'content'>
 /** 分页 */
@@ -280,6 +318,8 @@ export interface Approval {
   id: string
   /** 项目ID。 */
   projectId: string
+  /** 来源任务ID。 */
+  taskId: string
   /** 种类。 */
   kind: ApprovalKind
   /** 标题。 */
@@ -294,8 +334,12 @@ export interface Approval {
   evidence: string
   /** 变更内容。 */
   diff: NodeField[]
+  /** 模型；排队时为空，由模型池领取时写入。 */
+  model: string | null
   /** 状态。 */
   status: ApprovalStatus
+  /** 检查结论。 */
+  review: string
   /** 创建时间时间。 */
   createdAt: string
 }
@@ -310,10 +354,8 @@ export interface Task {
   goalId?: number
   /** 标题。 */
   title: string
-  /** 角色。 */
-  role: RoleName
-  /** 模型。 */
-  model: string
+  /** 模型；排队时为空，由模型池领取时写入。 */
+  model: string | null
   /** 状态。 */
   status: TaskStatus
   /** 进度。 */
@@ -334,6 +376,12 @@ export interface Goal {
   description: string
   /** 章节ID。 */
   chapterId: number | null
+  /** 模型；排队时为空，由模型池领取时写入。 */
+  model: string | null
+  /** 规划队列状态。 */
+  status: TaskStatus
+  /** 规划摘要。 */
+  summary: string
 }
 
 /** 工单列表 数据的数据结构。 */
@@ -394,24 +442,6 @@ export interface ModelInfo {
   price: string
 }
 
-/** 角色 绑定的数据结构。 */
-export interface RoleBinding {
-  /** ID。 */
-  id: string
-  /** 项目ID。 */
-  projectId: string
-  /** 角色。 */
-  role: RoleName
-  /** 主用。 */
-  primary: string
-  /** 备用。 */
-  backup: string
-  /** 输出。 */
-  output: string
-  /** 权限范围。 */
-  permission: string
-}
-
 /** Call Log的数据结构。 */
 export interface CallLog {
   /** ID。 */
@@ -422,8 +452,8 @@ export interface CallLog {
   time: string
   /** 任务。 */
   task: string
-  /** 角色。 */
-  role: RoleName
+  /** 身份。 */
+  identity: AgentIdentity
   /** 模型。 */
   model: string
   /** 词元数量。 */
@@ -432,6 +462,36 @@ export interface CallLog {
   latency: string
   /** 是否成功。 */
   success: boolean
+}
+
+/** 全局模型池条目。 */
+export interface ModelPoolEntry {
+  /** ID。 */
+  id: string
+  /** Agent 角色。 */
+  role: AgentIdentity
+  /** 模型全局 ID（providerId:modelId）。 */
+  providerModel: string
+  /** 模型名称。 */
+  modelName: string
+  /** 供应方名称。 */
+  providerName: string
+  /** 副本数。 */
+  scale: number
+}
+
+/** 工作台全局设置。 */
+export interface WorkspaceSettings {
+  /** 新建作品默认题材。 */
+  defaultGenre: ProjectGenre
+  /** 新建作品默认目标字数。 */
+  defaultTargetWords: number
+  /** 任务与审批页刷新间隔（秒）。 */
+  taskRefreshSeconds: number
+  /** 工作台级向量化模型全局 ID（providerId:modelId）。 */
+  embeddingProviderModel: string | null
+  /** 更新时间。 */
+  updatedAt: string
 }
 
 /** 章节 上下文 Item的数据结构。 */
@@ -596,8 +656,6 @@ export interface StudioState {
   providerCredentials: ProviderCredential[]
   /** 模型列表。 */
   models: ModelInfo[]
-  /** 角色绑定列表。 */
-  roleBindings: RoleBinding[]
   /** 向量列表。 */
   embeddings: EmbeddingRecord[]
 }

@@ -1,8 +1,16 @@
 <!-- 应用品牌标识。 -->
+<script setup lang="ts">
+defineProps<{
+  /** 侧栏折叠态。 */
+  collapsed?: boolean
+}>()
+</script>
+
 <template>
   <NuxtLink
     to="/"
     class="app-brand"
+    :aria-label="collapsed ? '返回工作台' : undefined"
   >
     <span class="app-brand__mark">
       <UIcon
@@ -10,7 +18,10 @@
         class="app-brand__glyph"
       />
     </span>
-    <span class="app-brand__text">
+    <span
+      v-if="!collapsed"
+      class="app-brand__text"
+    >
       <span class="app-brand__name">墨案</span>
       <span class="app-brand__tagline">NOVEL AUTHOR</span>
     </span>

@@ -23,7 +23,6 @@ import { COVER_KEYS } from '~/types/enums.ts'
 import { nextSortOrder, SORT_ORDER_STEP } from '~/utils/sortOrder.ts'
 import { countWords } from '~/utils/studio.ts'
 import { pool } from '../../database/client.ts'
-import { createDefaultRoleBindings } from './roleBindingRepository.ts'
 
 /** 小说 Row的数据结构。 */
 interface NovelRow {
@@ -787,7 +786,6 @@ export async function createProject(input: {
       )
     }
 
-    await createDefaultRoleBindings(client, novelId, externalId)
     await client.query('commit')
 
     const project = await getProject(externalId)
@@ -2473,7 +2471,7 @@ export async function saveTaskChapterDraft(
        join goal g on g.novel_id = c.novel_id and g.chapter_id = c.id
        join task t on t.novel_id = g.novel_id and t.goal_id = g.id
        where c.novel_id = $1 and t.id = $2
-         and t.role in ('author', 'style_editor') and t.status in ('queued', 'running')
+         and t.status in ('queued', 'running')
          and c.status = 'draft' and c.updated_at::text = $3
        for update of c, t`,
       [novel.rows[0].id, taskId, revision]

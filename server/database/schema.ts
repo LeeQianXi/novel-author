@@ -1,6 +1,5 @@
 /** 定义数据库表、索引及约束。 */
 import { sql } from 'drizzle-orm'
-import type { UIMessage } from 'ai'
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar, vector } from 'drizzle-orm/pg-core'
 import type { NodeField } from '../../app/types/studio'
 import { EMBEDDING_DIMENSIONS } from '../../app/types/enums'
@@ -102,42 +101,47 @@ export type ProviderModel = typeof providerModel.$inferSelect
 /** New 供应方 模型的类型定义。 */
 export type NewProviderModel = typeof providerModel.$inferInsert
 
-/** 角色绑定。 */
-export const roleBinding = pgTable('role_binding', {
+/** 工作台全局设置：单行记录，持久化新建作品默认值等全局配置。 */
+export const workspaceSetting = pgTable('workspace_setting', {
+  id: varchar('id', { length: 32 }).primaryKey().default('default'),
+  defaultGenre: varchar('default_genre', { length: 50 }).notNull().default('eastern_mystery'),
+  defaultTargetWords: integer('default_target_words').notNull().default(200000),
+  taskRefreshSeconds: integer('task_refresh_seconds').notNull().default(5),
+  embeddingProviderModel: varchar('embedding_provider_model', { length: 300 }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  check('workspace_setting_singleton', sql`${table.id} = 'default'`),
+  check('workspace_setting_default_genre_valid', sql`${table.defaultGenre} in ('eastern_mystery', 'eastern_fantasy', 'mystery', 'road_fantasy', 'urban', 'science_fiction', 'historical')`),
+  check('workspace_setting_default_target_words_positive', sql`${table.defaultTargetWords} > 0`),
+  check('workspace_setting_task_refresh_seconds_valid', sql`${table.taskRefreshSeconds} >= 1 and ${table.taskRefreshSeconds} <= 60`),
+  check('workspace_setting_embedding_provider_model_not_blank', sql`${table.embeddingProviderModel} is null or btrim(${table.embeddingProviderModel}) <> ''`)
+])
+
+/** 工作台全局设置的类型定义。 */
+export type WorkspaceSetting = typeof workspaceSetting.$inferSelect
+/** New 工作台全局设置的类型定义。 */
+export type NewWorkspaceSetting = typeof workspaceSetting.$inferInsert
+
+/** 全局模型池：按角色为模型配置副本数；同一角色可混合多个模型。 */
+export const modelPool = pgTable('model_pool', {
   id: varchar('id', { length: 64 }).primaryKey(),
-  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  role: varchar('role', { length: 40 }).notNull(),
-  primaryProviderId: varchar('primary_provider_id', { length: 64 }).notNull(),
-  primaryModelId: varchar('primary_model_id', { length: 200 }).notNull(),
-  backupProviderId: varchar('backup_provider_id', { length: 64 }),
-  backupModelId: varchar('backup_model_id', { length: 200 }),
-  output: text('output').notNull().default(''),
-  permission: text('permission').notNull().default(''),
+  role: varchar('role', { length: 20 }).notNull(),
+  providerModel: varchar('provider_model', { length: 300 }).notNull(),
+  scale: integer('scale').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
-  uniqueIndex('role_binding_novel_id_role_unique').on(table.novelId, table.role),
-  index('role_binding_novel_id_idx').on(table.novelId),
-  foreignKey({
-    name: 'role_binding_primary_model_fk',
-    columns: [table.primaryProviderId, table.primaryModelId],
-    foreignColumns: [providerModel.providerId, providerModel.modelId]
-  }).onDelete('restrict'),
-  foreignKey({
-    name: 'role_binding_backup_model_fk',
-    columns: [table.backupProviderId, table.backupModelId],
-    foreignColumns: [providerModel.providerId, providerModel.modelId]
-  }).onDelete('restrict'),
-  check(
-    'role_binding_role_valid',
-    sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`
-  )
+  uniqueIndex('model_pool_role_provider_model_unique').on(table.role, table.providerModel),
+  index('model_pool_role_idx').on(table.role),
+  check('model_pool_role_valid', sql`${table.role} in ('planner', 'worker', 'checker')`),
+  check('model_pool_provider_model_not_blank', sql`btrim(${table.providerModel}) <> ''`),
+  check('model_pool_scale_valid', sql`${table.scale} >= 1 and ${table.scale} <= 16`)
 ])
 
-/** 角色 绑定的类型定义。 */
-export type RoleBinding = typeof roleBinding.$inferSelect
-/** New 角色 绑定的类型定义。 */
-export type NewRoleBinding = typeof roleBinding.$inferInsert
+/** 全局模型池条目的类型定义。 */
+export type ModelPool = typeof modelPool.$inferSelect
+/** New 全局模型池条目的类型定义。 */
+export type NewModelPool = typeof modelPool.$inferInsert
 
 /** 分卷。 */
 export const volume = pgTable('volume', {
@@ -316,25 +320,17 @@ export const chapterEmbedding = pgTable('chapter_embedding', {
   chunkText: text('chunk_text').notNull(),
   chunkHash: varchar('chunk_hash', { length: 64 }).notNull(),
   sourceHash: varchar('source_hash', { length: 64 }).notNull(),
-  providerId: varchar('provider_id', { length: 64 }).notNull(),
-  modelId: varchar('model_id', { length: 200 }).notNull(),
   embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
-  uniqueIndex('chapter_embedding_chunk_unique').on(table.chapterId, table.chunkIndex, table.providerId, table.modelId),
+  uniqueIndex('chapter_embedding_chunk_unique').on(table.chapterId, table.chunkIndex),
   index('chapter_embedding_novel_id_idx').on(table.novelId),
-  index('chapter_embedding_provider_model_idx').on(table.providerId, table.modelId),
   index('chapter_embedding_vector_hnsw_idx').using('hnsw', table.embedding.op('vector_cosine_ops')),
   foreignKey({
     name: 'chapter_embedding_novel_chapter_fk',
     columns: [table.novelId, table.chapterId],
     foreignColumns: [chapter.novelId, chapter.id]
-  }).onDelete('cascade'),
-  foreignKey({
-    name: 'chapter_embedding_provider_model_fk',
-    columns: [table.providerId, table.modelId],
-    foreignColumns: [providerModel.providerId, providerModel.modelId]
   }).onDelete('cascade'),
   check('chapter_embedding_chunk_index_nonnegative', sql`${table.chunkIndex} >= 0`)
 ])
@@ -354,25 +350,17 @@ export const nodeEmbedding = pgTable('node_embedding', {
   chunkText: text('chunk_text').notNull(),
   chunkHash: varchar('chunk_hash', { length: 64 }).notNull(),
   sourceHash: varchar('source_hash', { length: 64 }).notNull(),
-  providerId: varchar('provider_id', { length: 64 }).notNull(),
-  modelId: varchar('model_id', { length: 200 }).notNull(),
   embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
-  uniqueIndex('node_embedding_chunk_unique').on(table.nodeId, table.chunkIndex, table.providerId, table.modelId),
+  uniqueIndex('node_embedding_chunk_unique').on(table.nodeId, table.chunkIndex),
   index('node_embedding_novel_id_idx').on(table.novelId),
-  index('node_embedding_provider_model_idx').on(table.providerId, table.modelId),
   index('node_embedding_vector_hnsw_idx').using('hnsw', table.embedding.op('vector_cosine_ops')),
   foreignKey({
     name: 'node_embedding_novel_node_fk',
     columns: [table.novelId, table.nodeId],
     foreignColumns: [node.novelId, node.id]
-  }).onDelete('cascade'),
-  foreignKey({
-    name: 'node_embedding_provider_model_fk',
-    columns: [table.providerId, table.modelId],
-    foreignColumns: [providerModel.providerId, providerModel.modelId]
   }).onDelete('cascade'),
   check('node_embedding_chunk_index_nonnegative', sql`${table.chunkIndex} >= 0`)
 ])
@@ -488,21 +476,37 @@ export type ChapterRuleRelation = typeof chapterRuleRelation.$inferSelect
 /** New 章节 规则 关系的类型定义。 */
 export type NewChapterRuleRelation = typeof chapterRuleRelation.$inferInsert
 
-/** 目标由用户写入；成员通过 read_current_goal action 读取 Leader 当前选择的目标。 */
+/** 目标由用户写入；自身作为规划者队列，由全局模型池按状态领取。 */
 export const goal = pgTable('goal', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   title: varchar('title', { length: 200 }).notNull(),
   description: text('description').notNull(),
   chapterId: integer('chapter_id').references(() => chapter.id, { onDelete: 'set null' }),
+  // 模型快照在模型池领取目标时写入；排队阶段为空。
+  model: varchar('model', { length: 200 }),
+  providerId: varchar('provider_id', { length: 64 }),
+  modelId: varchar('model_id', { length: 200 }),
+  status: varchar('status', { length: 20 }).notNull().default('queued'),
+  summary: text('summary').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
   uniqueIndex('goal_novel_id_id_unique').on(table.novelId, table.id),
   index('goal_novel_id_idx').on(table.novelId),
   index('goal_chapter_id_idx').on(table.chapterId),
+  index('goal_status_idx').on(table.status),
+  index('goal_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'goal_provider_model_fk',
+    columns: [table.providerId, table.modelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('set null'),
   check('goal_title_not_blank', sql`btrim(${table.title}) <> ''`),
-  check('goal_description_not_blank', sql`btrim(${table.description}) <> ''`)
+  check('goal_description_not_blank', sql`btrim(${table.description}) <> ''`),
+  check('goal_model_not_blank', sql`${table.model} is null or btrim(${table.model}) <> ''`),
+  check('goal_status_valid', sql`${table.status} in ('queued', 'running', 'blocked', 'paused', 'cancelled', 'done', 'failed')`),
+  check('goal_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`)
 ])
 
 /** 工单的类型定义。 */
@@ -510,39 +514,14 @@ export type Goal = typeof goal.$inferSelect
 /** New 工单的类型定义。 */
 export type NewGoal = typeof goal.$inferInsert
 
-/** Leader 私有当前目标：同一部小说的每个 Leader 成员保留一条当前 goal 绑定。 */
-export const leaderGoal = pgTable('leader_goal', {
-  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  memberId: varchar('member_id', { length: 64 }).notNull(),
-  goalId: integer('goal_id').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-}, table => [
-  primaryKey({ columns: [table.novelId, table.memberId] }),
-  index('leader_goal_novel_goal_idx').on(table.novelId, table.goalId),
-  foreignKey({
-    name: 'leader_goal_novel_goal_fk',
-    columns: [table.novelId, table.goalId],
-    foreignColumns: [goal.novelId, goal.id]
-  }).onDelete('cascade'),
-  check('leader_goal_member_id_not_blank', sql`btrim(${table.memberId}) <> ''`)
-])
-
-/** Leader 工单的类型定义。 */
-export type LeaderGoal = typeof leaderGoal.$inferSelect
-/** New Leader 工单的类型定义。 */
-export type NewLeaderGoal = typeof leaderGoal.$inferInsert
-
 /** 工作流、审批与调用日志表；运行时任务写入数据库。 */
 export const task = pgTable('task', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   goalId: integer('goal_id').notNull(),
   title: varchar('title', { length: 200 }).notNull(),
-  // 调度成员按角色标识，role 即成员 ID。
-  role: varchar('role', { length: 40 }).notNull(),
-  // 模型展示快照；provider/model 外键为后续真实任务执行预留。
-  model: varchar('model', { length: 200 }).notNull(),
+  // 模型快照在模型池领取任务时写入；排队阶段为空。
+  model: varchar('model', { length: 200 }),
   providerId: varchar('provider_id', { length: 64 }),
   modelId: varchar('model_id', { length: 200 }),
   status: varchar('status', { length: 20 }).notNull().default('queued'),
@@ -554,7 +533,7 @@ export const task = pgTable('task', {
 }, table => [
   index('task_novel_id_idx').on(table.novelId),
   index('task_novel_goal_idx').on(table.novelId, table.goalId),
-  index('task_role_status_idx').on(table.role, table.status),
+  index('task_status_idx').on(table.status, table.createdAt),
   index('task_provider_model_idx').on(table.providerId, table.modelId),
   foreignKey({
     name: 'task_novel_goal_fk',
@@ -567,8 +546,7 @@ export const task = pgTable('task', {
     foreignColumns: [providerModel.providerId, providerModel.modelId]
   }).onDelete('set null'),
   check('task_title_not_blank', sql`btrim(${table.title}) <> ''`),
-  check('task_model_not_blank', sql`btrim(${table.model}) <> ''`),
-  check('task_role_valid', sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`),
+  check('task_model_not_blank', sql`${table.model} is null or btrim(${table.model}) <> ''`),
   check('task_status_valid', sql`${table.status} in ('queued', 'running', 'blocked', 'paused', 'cancelled', 'done', 'failed')`),
   check('task_progress_valid', sql`${table.progress} is null or (${table.progress} >= 0 and ${table.progress} <= 100)`),
   check('task_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`)
@@ -579,59 +557,11 @@ export type Task = typeof task.$inferSelect
 /** New 任务的类型定义。 */
 export type NewTask = typeof task.$inferInsert
 
-/** 每个任务对应一条成员对话线程；taskId 是线程唯一键，task 自身绑定 novel、goal 与成员。 */
-export const schedulingEvent = pgTable('scheduling_event', {
-  id: varchar('id', { length: 64 }).primaryKey(),
-  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  memberId: varchar('member_id', { length: 40 }).notNull(),
-  taskId: varchar('task_id', { length: 64 }).references(() => task.id, { onDelete: 'cascade' }),
-  kind: varchar('kind', { length: 30 }).notNull(),
-  note: text('note').notNull(),
-  fromName: varchar('from_name', { length: 200 }),
-  consumedAt: timestamp('consumed_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
-}, table => [
-  index('scheduling_event_member_idx').on(table.novelId, table.memberId, table.createdAt),
-  check('scheduling_event_kind_valid', sql`${table.kind} in ('interrupt', 'pause', 'resume', 'retry', 'message', 'soft-interrupt', 'leader-report')`)
-])
-
-/** conversation。 */
-export const conversation = pgTable('conversation', {
-  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-  taskId: varchar('task_id', { length: 64 }),
-  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  goalId: integer('goal_id'),
-  memberId: varchar('member_id', { length: 40 }).notNull(),
-  messages: jsonb('messages').$type<UIMessage[]>().notNull().default(sql`'[]'::jsonb`),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-}, table => [
-  uniqueIndex('conversation_task_id_unique').on(table.taskId),
-  uniqueIndex('conversation_member_inbox_unique').on(table.novelId, table.memberId).where(sql`${table.taskId} is null`),
-  index('conversation_novel_id_idx').on(table.novelId),
-  index('conversation_novel_goal_idx').on(table.novelId, table.goalId),
-  foreignKey({
-    name: 'conversation_task_fk',
-    columns: [table.taskId],
-    foreignColumns: [task.id]
-  }).onDelete('cascade'),
-  foreignKey({
-    name: 'conversation_novel_goal_fk',
-    columns: [table.novelId, table.goalId],
-    foreignColumns: [goal.novelId, goal.id]
-  }).onDelete('cascade'),
-  check('conversation_member_id_not_blank', sql`btrim(${table.memberId}) <> ''`)
-])
-
-/** Conversation的类型定义。 */
-export type Conversation = typeof conversation.$inferSelect
-/** New Conversation的类型定义。 */
-export type NewConversation = typeof conversation.$inferInsert
-
-/** 审批。 */
+/** 审批；自身作为检查者队列，检查通过后进入用户审批队列。 */
 export const approval = pgTable('approval', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  taskId: varchar('task_id', { length: 64 }).notNull().references(() => task.id, { onDelete: 'cascade' }),
   kind: varchar('kind', { length: 30 }).notNull(),
   title: varchar('title', { length: 200 }).notNull(),
   description: text('description').notNull().default(''),
@@ -639,17 +569,32 @@ export const approval = pgTable('approval', {
   risk: varchar('risk', { length: 20 }).notNull().default('low'),
   evidence: text('evidence').notNull().default(''),
   diff: jsonb('diff').$type<NodeField[]>().notNull().default(sql`'[]'::jsonb`),
-  status: varchar('status', { length: 20 }).notNull().default('pending'),
+  // 模型快照在模型池领取审批时写入；排队阶段为空。
+  model: varchar('model', { length: 200 }),
+  providerId: varchar('provider_id', { length: 64 }),
+  modelId: varchar('model_id', { length: 200 }),
+  status: varchar('status', { length: 20 }).notNull().default('queued'),
+  review: text('review').notNull().default(''),
+  checkedAt: timestamp('checked_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
   index('approval_novel_id_idx').on(table.novelId),
+  index('approval_task_id_idx').on(table.taskId),
   index('approval_status_idx').on(table.status),
+  index('approval_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'approval_provider_model_fk',
+    columns: [table.providerId, table.modelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('set null'),
   check('approval_title_not_blank', sql`btrim(${table.title}) <> ''`),
   check('approval_kind_valid', sql`${table.kind} in ('setting_change', 'chapter_submit', 'new_node', 'state_extraction')`),
   check('approval_risk_valid', sql`${table.risk} in ('low', 'medium', 'high')`),
-  check('approval_status_valid', sql`${table.status} in ('pending', 'approved', 'rejected')`)
+  check('approval_model_not_blank', sql`${table.model} is null or btrim(${table.model}) <> ''`),
+  check('approval_status_valid', sql`${table.status} in ('queued', 'running', 'blocked', 'changes_requested', 'pending', 'approved', 'rejected')`),
+  check('approval_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`)
 ])
 
 /** 审批的类型定义。 */
@@ -657,13 +602,11 @@ export type Approval = typeof approval.$inferSelect
 /** New 审批的类型定义。 */
 export type NewApproval = typeof approval.$inferInsert
 
-/** call Log。 */
-export const callLog = pgTable('call_log', {
+/** 规划者调用日志；以 goal_id 绑定处理对象。 */
+export const plannerCallLog = pgTable('planner_call_log', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  taskId: varchar('task_id', { length: 64 }).references(() => task.id, { onDelete: 'set null' }),
-  role: varchar('role', { length: 40 }).notNull(),
-  // 模型展示快照；provider/model 外键为后续真实调用日志预留。
+  goalId: integer('goal_id').notNull(),
   model: varchar('model', { length: 200 }).notNull(),
   providerId: varchar('provider_id', { length: 64 }),
   modelId: varchar('model_id', { length: 200 }),
@@ -673,24 +616,98 @@ export const callLog = pgTable('call_log', {
   success: boolean('success').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
-  index('call_log_novel_id_idx').on(table.novelId),
-  index('call_log_task_id_idx').on(table.taskId),
-  index('call_log_created_at_idx').on(table.createdAt),
-  index('call_log_provider_model_idx').on(table.providerId, table.modelId),
+  index('planner_call_log_novel_id_idx').on(table.novelId),
+  index('planner_call_log_goal_id_idx').on(table.goalId),
+  index('planner_call_log_created_at_idx').on(table.createdAt),
+  index('planner_call_log_provider_model_idx').on(table.providerId, table.modelId),
   foreignKey({
-    name: 'call_log_provider_model_fk',
+    name: 'planner_call_log_novel_goal_fk',
+    columns: [table.novelId, table.goalId],
+    foreignColumns: [goal.novelId, goal.id]
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'planner_call_log_provider_model_fk',
     columns: [table.providerId, table.modelId],
     foreignColumns: [providerModel.providerId, providerModel.modelId]
   }).onDelete('set null'),
-  check('call_log_role_valid', sql`${table.role} in ('lead_editor', 'author', 'continuity_reviewer', 'state_extractor', 'style_editor', 'worldbuilding_manager', 'embedding')`),
-  check('call_log_model_not_blank', sql`btrim(${table.model}) <> ''`),
-  check('call_log_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`),
-  check('call_log_input_tokens_nonnegative', sql`${table.inputTokens} >= 0`),
-  check('call_log_output_tokens_nonnegative', sql`${table.outputTokens} >= 0`),
-  check('call_log_latency_nonnegative', sql`${table.latencyMs} >= 0`)
+  check('planner_call_log_model_not_blank', sql`btrim(${table.model}) <> ''`),
+  check('planner_call_log_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`),
+  check('planner_call_log_input_tokens_nonnegative', sql`${table.inputTokens} >= 0`),
+  check('planner_call_log_output_tokens_nonnegative', sql`${table.outputTokens} >= 0`),
+  check('planner_call_log_latency_nonnegative', sql`${table.latencyMs} >= 0`)
 ])
 
-/** Call Log的类型定义。 */
-export type CallLog = typeof callLog.$inferSelect
-/** New Call Log的类型定义。 */
-export type NewCallLog = typeof callLog.$inferInsert
+/** 规划者调用日志的类型定义。 */
+export type PlannerCallLog = typeof plannerCallLog.$inferSelect
+/** New 规划者调用日志的类型定义。 */
+export type NewPlannerCallLog = typeof plannerCallLog.$inferInsert
+
+/** 执行者调用日志；以 task_id 绑定处理对象。 */
+export const workerCallLog = pgTable('worker_call_log', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  taskId: varchar('task_id', { length: 64 }).notNull().references(() => task.id, { onDelete: 'cascade' }),
+  model: varchar('model', { length: 200 }).notNull(),
+  providerId: varchar('provider_id', { length: 64 }),
+  modelId: varchar('model_id', { length: 200 }),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  success: boolean('success').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('worker_call_log_novel_id_idx').on(table.novelId),
+  index('worker_call_log_task_id_idx').on(table.taskId),
+  index('worker_call_log_created_at_idx').on(table.createdAt),
+  index('worker_call_log_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'worker_call_log_provider_model_fk',
+    columns: [table.providerId, table.modelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('set null'),
+  check('worker_call_log_model_not_blank', sql`btrim(${table.model}) <> ''`),
+  check('worker_call_log_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`),
+  check('worker_call_log_input_tokens_nonnegative', sql`${table.inputTokens} >= 0`),
+  check('worker_call_log_output_tokens_nonnegative', sql`${table.outputTokens} >= 0`),
+  check('worker_call_log_latency_nonnegative', sql`${table.latencyMs} >= 0`)
+])
+
+/** 执行者调用日志的类型定义。 */
+export type WorkerCallLog = typeof workerCallLog.$inferSelect
+/** New 执行者调用日志的类型定义。 */
+export type NewWorkerCallLog = typeof workerCallLog.$inferInsert
+
+/** 检查者调用日志；以 approval_id 绑定处理对象。 */
+export const checkerCallLog = pgTable('checker_call_log', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
+  approvalId: varchar('approval_id', { length: 64 }).notNull().references(() => approval.id, { onDelete: 'cascade' }),
+  model: varchar('model', { length: 200 }).notNull(),
+  providerId: varchar('provider_id', { length: 64 }),
+  modelId: varchar('model_id', { length: 200 }),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  success: boolean('success').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+}, table => [
+  index('checker_call_log_novel_id_idx').on(table.novelId),
+  index('checker_call_log_approval_id_idx').on(table.approvalId),
+  index('checker_call_log_created_at_idx').on(table.createdAt),
+  index('checker_call_log_provider_model_idx').on(table.providerId, table.modelId),
+  foreignKey({
+    name: 'checker_call_log_provider_model_fk',
+    columns: [table.providerId, table.modelId],
+    foreignColumns: [providerModel.providerId, providerModel.modelId]
+  }).onDelete('set null'),
+  check('checker_call_log_model_not_blank', sql`btrim(${table.model}) <> ''`),
+  check('checker_call_log_model_ref_complete', sql`(${table.providerId} is null) = (${table.modelId} is null)`),
+  check('checker_call_log_input_tokens_nonnegative', sql`${table.inputTokens} >= 0`),
+  check('checker_call_log_output_tokens_nonnegative', sql`${table.outputTokens} >= 0`),
+  check('checker_call_log_latency_nonnegative', sql`${table.latencyMs} >= 0`)
+])
+
+/** 检查者调用日志的类型定义。 */
+export type CheckerCallLog = typeof checkerCallLog.$inferSelect
+/** New 检查者调用日志的类型定义。 */
+export type NewCheckerCallLog = typeof checkerCallLog.$inferInsert

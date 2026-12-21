@@ -1,5 +1,6 @@
 /** 更新模型供应方。 */
-import { clearProviderEmbeddings } from '../../utils/repository/embeddingRepository.ts'
+import { clearAllEmbeddings } from '../../utils/repository/embeddingRepository.ts'
+import { getWorkspaceSettings } from '../../utils/repository/settingRepository.ts'
 import { getProvider, updateProvider } from '../../utils/modelCatalog'
 import { providerUpdateSchema, readIdParam } from '../../utils/validation'
 
@@ -15,7 +16,10 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Provider 不存在' })
   }
   if (previous.protocol !== provider.protocol || previous.baseUrl !== provider.baseUrl) {
-    await clearProviderEmbeddings(providerId)
+    const settings = await getWorkspaceSettings()
+    if (settings.embeddingProviderModel?.startsWith(`${providerId}:`)) {
+      await clearAllEmbeddings()
+    }
   }
   return provider
 })

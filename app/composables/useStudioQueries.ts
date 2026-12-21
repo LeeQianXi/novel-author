@@ -2,6 +2,7 @@
 import type { MaybeRefOrGetter } from 'vue'
 import { computed, toValue } from 'vue'
 import type {
+  AgentIdentity,
   Approval,
   CallLog,
   CanonNode,
@@ -16,21 +17,17 @@ import type {
   GoalsData,
   Level,
   ModelInfo,
+  ModelPoolEntry,
   NodeType,
   Project,
   Provider,
-  RoleBinding,
   Task,
-  ValidationRule
+  ValidationRule,
+  WorkspaceSettings
 } from '~/types/studio'
-import type {
-  SchedulingConversation,
-  SchedulingGraph,
-  SchedulingMemberDetail,
-  SchedulingSharedData
-} from '~/types/scheduling'
 import { useNovelMetadataStore } from '~/stores/novels'
 import { queryKeys } from '~/utils/queryKeys'
+import { DEFAULT_WORKSPACE_SETTINGS } from '~/utils/studio'
 
 const NOVEL_STALE_TIME = 5 * 60 * 1000
 
@@ -260,104 +257,27 @@ export function useNovelGoalsQuery(projectId: MaybeRefOrGetter<string>) {
   })
 }
 
-const EMPTY_SCHEDULING_GRAPH: SchedulingGraph = {
-  projectId: '',
-  leaderId: '',
-  members: [],
-  edges: [],
-  updatedAt: '',
-  mode: 'database'
-}
-
-/** 订阅调度 查询。
- * @param projectId - 项目 ID
+/** 订阅模型池列表 查询，可按角色过滤。
+ * @param role - 可选角色
  */
-export function useSchedulingQuery(projectId: MaybeRefOrGetter<string>) {
-  const id = useProjectId(projectId)
+export function useModelPoolQuery(role?: MaybeRefOrGetter<AgentIdentity | undefined>) {
+  const roleRef = computed(() => toValue(role))
   return useQuery({
-    key: () => queryKeys.scheduling(id.value),
-    query: () => $fetch<SchedulingGraph>(`/api/novels/${id.value}/scheduling`),
-    enabled: () => Boolean(id.value),
-    initialData: () => ({ ...EMPTY_SCHEDULING_GRAPH }),
+    key: () => [...queryKeys.modelPool(roleRef.value)],
+    query: () => $fetch<ModelPoolEntry[]>('/api/model-pool', {
+      query: roleRef.value ? { role: roleRef.value } : undefined
+    }),
+    initialData: () => [],
     initialDataUpdatedAt: 0
   })
 }
 
-/** 订阅调度 成员 查询。
- * @param projectId - 项目 ID
- * @param memberId - 成员 ID
- */
-export function useSchedulingMemberQuery(
-  projectId: MaybeRefOrGetter<string>,
-  memberId: MaybeRefOrGetter<string>
-) {
-  const id = useProjectId(projectId)
-  const member = computed(() => toValue(memberId))
+/** 订阅工作台全局设置 查询。 */
+export function useWorkspaceSettingsQuery() {
   return useQuery({
-    key: () => queryKeys.schedulingMember(id.value, member.value),
-    query: () => $fetch<SchedulingMemberDetail>(
-      `/api/novels/${id.value}/scheduling/${member.value}`
-    ),
-    enabled: () => Boolean(id.value && member.value),
-    initialData: () => undefined,
-    initialDataUpdatedAt: 0
-  })
-}
-
-const EMPTY_SCHEDULING_CONVERSATION: SchedulingConversation = {
-  taskId: null,
-  taskTitle: null,
-  goalId: null,
-  messages: []
-}
-
-/** 订阅调度 Conversation 查询。
- * @param projectId - 项目 ID
- * @param memberId - 成员 ID
- */
-export function useSchedulingConversationQuery(
-  projectId: MaybeRefOrGetter<string>,
-  memberId: MaybeRefOrGetter<string>
-) {
-  const id = useProjectId(projectId)
-  const member = computed(() => toValue(memberId))
-  return useQuery({
-    key: () => queryKeys.schedulingConversation(id.value, member.value),
-    query: () => $fetch<SchedulingConversation>(
-      `/api/novels/${id.value}/scheduling/${member.value}/conversation`
-    ),
-    enabled: () => Boolean(id.value && member.value),
-    initialData: () => ({ ...EMPTY_SCHEDULING_CONVERSATION }),
-    initialDataUpdatedAt: 0
-  })
-}
-
-const EMPTY_SCHEDULING_SHARED: SchedulingSharedData = {
-  projectId: '',
-  title: '',
-  genre: null,
-  status: 'draft',
-  premise: null,
-  targetWords: 0,
-  wordCount: 0,
-  chapterCount: 0,
-  volumeCount: 0,
-  nodeCount: 0,
-  nodeTypeCount: 0,
-  levelCount: 0,
-  validationRuleCount: 0
-}
-
-/** 订阅调度 Shared 查询。
- * @param projectId - 项目 ID
- */
-export function useSchedulingSharedQuery(projectId: MaybeRefOrGetter<string>) {
-  const id = useProjectId(projectId)
-  return useQuery({
-    key: () => queryKeys.schedulingShared(id.value),
-    query: () => $fetch<SchedulingSharedData>(`/api/novels/${id.value}/scheduling-shared`),
-    enabled: () => Boolean(id.value),
-    initialData: () => ({ ...EMPTY_SCHEDULING_SHARED }),
+    key: queryKeys.settings,
+    query: () => $fetch<WorkspaceSettings>('/api/settings'),
+    initialData: () => ({ ...DEFAULT_WORKSPACE_SETTINGS }),
     initialDataUpdatedAt: 0
   })
 }
@@ -377,16 +297,6 @@ export function useModelsQuery() {
   return useQuery({
     key: queryKeys.models,
     query: () => $fetch<ModelInfo[]>('/api/models'),
-    initialData: () => [],
-    initialDataUpdatedAt: 0
-  })
-}
-
-/** 订阅角色 绑定列表 查询。 */
-export function useRoleBindingsQuery() {
-  return useQuery({
-    key: queryKeys.roleBindings,
-    query: () => $fetch<RoleBinding[]>('/api/role-bindings'),
     initialData: () => [],
     initialDataUpdatedAt: 0
   })
