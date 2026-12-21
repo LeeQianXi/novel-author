@@ -1,8 +1,8 @@
 /** 定义工作台全局设置与模型池相关表。 */
 import { sql } from 'drizzle-orm'
 import { check, index, integer, pgTable, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core'
-import { DEFAULT_NOVEL_GENRE } from '#shared/constants.ts'
-import { AGENT_IDENTITIES } from '#shared/types/enums.ts'
+import { DEFAULT_NOVEL_GENRE } from '../../../shared/constants.ts'
+import { AGENT_IDENTITIES } from '../../../shared/types/enums.ts'
 import { enumSqlValues } from './checks.ts'
 
 /** 工作台全局设置：单行记录，持久化新建作品默认值等全局配置。 */

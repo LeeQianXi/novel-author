@@ -29,7 +29,7 @@ function parseRealtimeEvent(payload?: string): RealtimeEvent | null {
     if (typeof value.id !== 'string' || typeof value.occurredAt !== 'string') {
       return null
     }
-    if (value.type === 'queues.changed') {
+    if (value.type === 'queues.changed' || value.type === 'toolsets.changed') {
       return typeof value.novelId === 'string' ? value as RealtimeEvent : null
     }
     if (value.type === 'model-pool.changed') {

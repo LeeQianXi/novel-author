@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { InferColumnsDataTypes } from 'drizzle-orm'
 import { summarizeStatusCounts } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
-import { approval, goal, novel, task } from '../../database/schema.ts'
+import { approval, chapter, goal, novel, task } from '../../database/schema.ts'
 import { publishRealtimeEvent } from '../realtime.ts'
 
 /** 将任务加入身份队列所需的信息。 */
@@ -12,7 +12,9 @@ interface CreateTaskInput {
   /** 项目ID。 */
   novelId: string
   /** 工单ID。 */
-  goalId: number
+  goalId?: number | null
+  /** 章节ID。 */
+  chapterId?: number | null
   /** 标题。 */
   title: string
   /** 任务交接说明。 */
@@ -23,6 +25,7 @@ const TASK_SELECT = {
   id: task.id,
   novelId: novel.externalId,
   goalId: task.goalId,
+  chapterId: task.chapterId,
   title: task.title,
   status: task.status,
   progress: task.progress,
@@ -42,6 +45,7 @@ function toTask(row: TaskRecord): TaskDto {
     id: row.id,
     novelId: row.novelId,
     goalId: row.goalId,
+    chapterId: row.chapterId,
     title: row.title,
     status: row.status as TaskStatus,
     progress: row.progress ?? undefined,
@@ -75,11 +79,13 @@ export async function listQueueTasks(
   const itemBase = db.select({
     ...TASK_SELECT,
     novelTitle: novel.title,
-    goalTitle: goal.title
+    goalTitle: goal.title,
+    chapterTitle: chapter.title
   })
     .from(task)
     .innerJoin(novel, eq(novel.id, task.novelId))
-    .innerJoin(goal, and(eq(goal.id, task.goalId), eq(goal.novelId, task.novelId)))
+    .leftJoin(goal, and(eq(goal.id, task.goalId), eq(goal.novelId, task.novelId)))
+    .leftJoin(chapter, and(eq(chapter.id, task.chapterId), eq(chapter.novelId, task.novelId)))
   const countBase = db.select({
     status: task.status,
     count: sql<number>`count(*)::int`
@@ -104,7 +110,8 @@ export async function listQueueTasks(
     items: rows.map(row => ({
       ...toTask(row),
       novelTitle: row.novelTitle,
-      goalTitle: row.goalTitle
+      goalTitle: row.goalTitle,
+      chapterTitle: row.chapterTitle
     })),
     total,
     statusCounts
@@ -136,24 +143,50 @@ export async function pushNovelTask(input: CreateTaskInput): Promise<TaskDto> {
     .where(eq(novel.externalId, input.novelId))
     .limit(1)
   if (!target[0]) {
-    throw new Error('未找到小说')
+    throw createError({ statusCode: 404, message: '未找到小说' })
+  }
+  const novelRowId = target[0].id
+  let goalId: number | null = null
+  let chapterId: number | null = input.chapterId ?? null
+  if (input.goalId != null) {
+    const [targetGoal] = await db.select({ id: goal.id, chapterId: goal.chapterId })
+      .from(goal)
+      .where(and(eq(goal.novelId, novelRowId), eq(goal.id, input.goalId)))
+      .limit(1)
+    if (!targetGoal) {
+      throw createError({ statusCode: 404, message: '未找到工单' })
+    }
+    goalId = targetGoal.id
+    if (chapterId === null) {
+      chapterId = targetGoal.chapterId
+    }
+  }
+  if (chapterId !== null) {
+    const [targetChapter] = await db.select({ id: chapter.id })
+      .from(chapter)
+      .where(and(eq(chapter.novelId, novelRowId), eq(chapter.id, chapterId)))
+      .limit(1)
+    if (!targetChapter) {
+      throw createError({ statusCode: 404, message: '未找到章节' })
+    }
   }
   const taskId = `task-${randomUUID()}`
   const inserted = await db.insert(task)
     .values({
       id: taskId,
-      novelId: target[0].id,
-      goalId: input.goalId,
+      novelId: novelRowId,
+      goalId,
+      chapterId,
       title: input.title,
       brief: input.brief
     })
     .returning({ id: task.id })
   if (!inserted[0]) {
-    throw new Error('未找到小说')
+    throw createError({ statusCode: 500, message: '任务写入失败' })
   }
   const created = await findNovelTask(input.novelId, taskId)
   if (!created) {
-    throw new Error('任务写入失败')
+    throw createError({ statusCode: 500, message: '任务写入失败' })
   }
   await publishRealtimeEvent({
     type: 'queues.changed',
@@ -183,7 +216,7 @@ export async function retryTask(novelId: string, taskId: string): Promise<void> 
     })
       .from(task)
       .innerJoin(novel, eq(novel.id, task.novelId))
-      .innerJoin(goal, and(eq(goal.id, task.goalId), eq(goal.novelId, task.novelId)))
+      .leftJoin(goal, and(eq(goal.id, task.goalId), eq(goal.novelId, task.novelId)))
       .where(and(eq(novel.externalId, novelId), eq(task.id, taskId)))
       .for('update', { of: task })
     if (!current) {

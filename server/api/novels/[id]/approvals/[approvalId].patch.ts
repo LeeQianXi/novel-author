@@ -10,5 +10,8 @@ export default defineEventHandler(async (event) => {
   if (!(await decideApproval(id, decision))) {
     throw createError({ statusCode: 409, message: '审批不存在或已处理' })
   }
+  if (decision === 'rejected') {
+    wakeModelPool()
+  }
   return { id, status: decision }
 })

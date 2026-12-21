@@ -1,15 +1,16 @@
-/** 注册读取当前工单的动作。 */
+/** 注册读取当前目标的动作。 */
 import { z } from 'zod'
 
-/** 注册工单 Actions。 */
+/** 注册目标 Actions。 */
 export function registerGoalActions() {
   actionService.register({
     name: 'read_current_goal',
     title: '当前目标',
-    description: '读取当前处理对象关联的作品目标，用于对齐写作方向。',
+    description: '读取当前目标的信息，返回目标 ID、标题、描述与关联章节 ID。',
     inputSchema: z.strictObject({}),
     allowedIdentities: AGENT_IDENTITIES,
-    /** 读取当前工单的作品目标，用于对齐写作方向。
+    toolset: 'goal_planning',
+    /** 读取当前目标的信息，返回目标 ID、标题、描述与关联章节 ID。
      * @param _input - 输入
      * @param context - 上下文
      */

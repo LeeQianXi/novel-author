@@ -12,6 +12,7 @@ export const queryKeys = {
   chapterOptions: (id: string, query = '') => ['novel', id, 'chapter-options', query],
   continueChapter: (id: string) => ['novel', id, 'chapter-continue'],
   validationRules: (id: string) => ['novel', id, 'validation-rules'],
+  toolsets: (id: string) => ['novel', id, 'toolsets'],
   chapter: (id: string) => ['chapter', id],
   chapterRelations: (id: string) => ['chapter', id, 'relations'],
   chapterPreviousCandidates: (id: string) => ['chapter', id, 'previous-candidates'],

@@ -283,11 +283,12 @@ erDiagram
         timestamp updated_at "更新时间"
     }
 
-    %% 任务由 planner 产出、worker 池领取；通过 (novel_id, goal_id) 复合外键归属工单，删除工单受限制。
+    %% 任务可由 planner 产出或从章节页直接创建、worker 池领取；可选归属工单或直接绑定章节。
     TASK {
         varchar id PK "任务业务 ID"
         int novel_id FK "所属小说，删除小说时级联删除"
-        int goal_id FK "所属工单；与 novel_id 组成复合外键，删除工单时限制"
+        int goal_id FK "所属工单，可空；与 novel_id 组成复合外键，删除工单时限制"
+        int chapter_id FK "关联章节，可空；与 novel_id 组成复合外键，删除章节由服务层清空"
         varchar title "任务标题，非空"
         varchar status "queued / running / blocked / paused / cancelled / done / failed"
         int progress "进度 0..100，可空"
@@ -302,13 +303,13 @@ erDiagram
         varchar id PK "审批业务 ID"
         int novel_id FK "所属小说，删除小说时级联删除"
         varchar task_id FK "所属任务；任务删除时级联"
-        varchar kind "setting_change / chapter_submit / new_node / state_extraction"
+        varchar kind "chapter_submit（仅章节文本提交需要审批）"
         varchar title "审批标题，非空"
         text description "审批说明，默认空字符串"
         varchar source "审批来源，默认空字符串"
         varchar risk "low / medium / high，默认 low"
         text evidence "证据摘录，默认空字符串"
-        jsonb diff "字段变更展示数组，默认 []"
+        jsonb diff "章节审查版本依据数组，默认 []"
         varchar status "queued / running / blocked / changes_requested / pending / approved / rejected"
         text review "检查意见，默认空字符串"
         timestamp checked_at "检查完成时间，可空"
@@ -402,6 +403,7 @@ erDiagram
     CHAPTER ||--o{ GOAL : "关联章节"
     NOVEL ||--o{ TASK : "拥有任务"
     GOAL ||--o{ TASK : "规划出任务"
+    CHAPTER ||--o{ TASK : "关联章节"
     NOVEL ||--o{ APPROVAL : "拥有审批"
     TASK ||--o{ APPROVAL : "产出审批"
     NOVEL ||--o{ PLANNER_CALL_LOG : "拥有规划日志"
@@ -435,11 +437,12 @@ erDiagram
 | `chapter` → `chapter_embedding` | `(novel_id, chapter_id)` 复合外键 | 1:N | 章节删除级联 | 章节分块；保证向量来源与小说一致 |
 | `node` → `node_embedding` | `(novel_id, node_id)` 复合外键 | 1:N | 节点删除级联 | 节点分块；保证向量来源与小说一致 |
 | `novel` → `goal` | `goal.novel_id` | 1:N | 级联 | 工单归属作品；`(novel_id, id)` 唯一用于下游复合外键 |
-| `chapter` → `goal` | `goal.chapter_id` | 1:N | 置空 | 工单可选关联章节；章节删除后工单保留 |
+| `chapter` → `goal` | `(novel_id, chapter_id)` 复合外键 | 1:N | 服务层置空 | 工单可选关联同作品章节；复合外键保证同作品，删除章节前服务层显式清空 `chapter_id`，工单保留 |
 | `novel` → `task` | `task.novel_id` | 1:N | 级联 | 任务归属作品 |
-| `goal` → `task` | `(novel_id, goal_id)` 复合外键 | 1:N | 限制 | 任务必须属于同作品的工单；删除作品时由服务层先删任务再删作品 |
+| `goal` → `task` | `(novel_id, goal_id)` 复合外键 | 1:N | 限制 | 任务可选归属同作品工单；删除工单受 `RESTRICT` 限制，删除作品时由服务层先删任务再删作品 |
+| `chapter` → `task` | `(novel_id, chapter_id)` 复合外键 | 1:N | 服务层置空 | 任务可选直接关联同作品章节；删除章节前服务层显式清空 `chapter_id`，任务保留 |
 | `novel` → `approval` | `approval.novel_id` | 1:N | 级联 | 审批归属作品；`diff` 保存字段变更快照 |
-| `task` → `approval` | `approval.task_id` | 1:N | 级联 | 检查对象来自任务；任务删除时级联清理审批 |
+| `task` → `approval` | `(novel_id, task_id)` 复合外键 | 1:N | 级联 | 检查对象来自同作品任务；任务删除时级联清理审批 |
 | `novel` → `planner_call_log` | `planner_call_log.novel_id` | 1:N | 级联 | 规划调用日志归属作品 |
 | `goal` → `planner_call_log` | `(novel_id, goal_id)` 复合外键 | 1:N | 级联 | 规划调用日志绑定工单 |
 | `novel` → `worker_call_log` | `worker_call_log.novel_id` | 1:N | 级联 | 执行调用日志归属作品 |
@@ -452,7 +455,7 @@ erDiagram
 
 - **小说聚合**：`novel` 是写作项目的根实体；`volume`、`chapter`、`level`、`node_type`、`node`、`validation_rule` 的 `novel_id` 都使用级联删除。
 - **章节与卷**：`chapter` 只有 `novel_id`，没有 `volume_id`；章节通过 `chapter_volume` 间接归卷。连接表主键是 `(chapter_id, volume_id)`，并增加了 `UNIQUE(chapter_id)`，因此**一章只能属于一卷**。
-- **跨小说一致性**：`node` 通过 `(novel_id, node_type_id)`、`(novel_id, level_id)` 复合外键绑定类型与层级；`chapter_volume`、`chapter_node_relation`、`chapter_rule_relation`、`chapter_previous`、`chapter_embedding`、`node_embedding` 均带 `novel_id`，通过复合外键约束关联实体属于同一部小说。
+- **跨小说一致性**：`node` 通过 `(novel_id, node_type_id)`、`(novel_id, level_id)` 复合外键绑定类型与层级；`chapter_volume`、`chapter_node_relation`、`chapter_rule_relation`、`chapter_previous`、`chapter_embedding`、`node_embedding`、`goal`（`chapter_id`）、`task`（`chapter_id`）、`approval`（`task_id`）均带 `novel_id`，通过复合外键约束关联实体属于同一部小说。`goal` 与 `task` 的章节引用因 `novel_id` 非空不能使用整行 `SET NULL`，采用 `NO ACTION` 并在删除章节事务中先清空对应 `chapter_id`。
 - **前文关系**：`chapter_previous` 仅保存手动选择的其他前文章节；紧邻上一章按章节顺序由应用派生，不写入表中，并有 `chapter_id <> previous_chapter_id` 防止自引用。
 - **前文顺序**：前文列表按章节阅读顺序展示，不保存自定义排序字段；如果以后允许调整前文顺序，再增加 `sort_order`。
 - **层级删除**：`node` 到层级的复合外键使用 `RESTRICT`；删除层级时由服务层在事务中先删除该层级节点，再删除层级，保留当前界面的“删除层级同时删除节点”语义，同时防止直接误删。
@@ -464,7 +467,7 @@ erDiagram
 - **向量索引**：`chapter_embedding.embedding` 和 `node_embedding.embedding` 使用 pgvector `vector(1024)`；需要 PostgreSQL `vector` 扩展，`0003` 迁移已在开头创建该扩展。两张表分别通过 `(novel_id, chapter_id)` 和 `(novel_id, node_id)` 复合外键级联到章节/节点，不再保存 `provider_id` / `model_id`；唯一约束为 `(chapter_id, chunk_index)` / `(node_id, chunk_index)`，并各自建立基于 `vector_cosine_ops` 的 HNSW 索引。
 - **入参检查**：`provider.protocol` 限定为 `openai`、`anthropic`、`ollama`、`openrouter`；`provider.status` 限定为 `connected`、`configured`、`unconfigured`。
 - **枚举与非负约束**：`novel.status`、`novel.cover`、`node_type.color` 已加枚举 check；`novel.genre` 与 `workspace_setting.default_genre` 为自由文本（最长 50），直接以填写内容存储与展示，不再有题材枚举 check。`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order`、`goal`/`task`/`approval` 状态与进度、三张调用日志的 token/耗时已加对应 check。
-- **工作流队列**：`goal` 为规划队列（`status` 默认 `queued`），`task` 为任务队列（默认 `queued`，通过 `task_novel_goal_fk` 归属工单且删除工单受 `RESTRICT`），`approval` 为检查队列与用户审批队列（检查状态 `queued/running/blocked/changes_requested`，检查通过进入 `pending`，用户决定为 `approved/rejected`）。人工编辑章节与切换状态直接写入 `chapter`，不创建审批；仅 AI 流程写入这三张表。
+- **工作流队列**：`goal` 为规划队列（`status` 默认 `queued`），`task` 为任务队列（默认 `queued`，可通过 `task_novel_goal_fk` 归属工单且删除工单受 `RESTRICT`，也可由章节页「生成草稿」直接创建并通过 `task_novel_chapter_fk` 绑定章节），`approval` 为检查队列与用户审批队列（检查状态 `queued/running/blocked/changes_requested`，检查通过进入 `pending`，用户决定为 `approved/rejected`）。人工编辑章节与切换状态直接写入 `chapter`，不创建审批；仅 AI 流程写入这三张表。
 - **删除作品**：`deleteNovel` 在事务中先删除该作品的任务、`chapter_volume` 与 `node`（规避 `RESTRICT` 外键），再删除 `novel`，其余关联数据通过级联清理。
 
 ## sort_order 策略
@@ -490,16 +493,16 @@ erDiagram
 
 | 表 | 用途 | 主要关系 | 说明 |
 | --- | --- | --- | --- |
-| `goal` | 规划队列（工单） | `novel_id` → `novel.id`；`chapter_id` → `chapter.id`（可空，置空） | 用户新建/编辑工单直接进入 `queued` 队列，由 planner 池领取；保存状态与规划摘要 |
-| `task` | 任务队列 | `novel_id` → `novel.id`；`(novel_id, goal_id)` → `goal`（RESTRICT） | 标题、状态、进度、交接简报 `brief`、执行摘要 `summary`、创建/更新时间；保存交接摘要 |
-| `approval` | 检查队列 / 用户审批队列 | `novel_id` → `novel.id`；`task_id` → `task.id`（级联） | 类型、标题、来源、风险、证据、`diff` JSONB、检查状态与 `review`、`checked_at`、用户决定状态与 `decided_at` |
+| `goal` | 规划队列（工单） | `novel_id` → `novel.id`；`(novel_id, chapter_id)` → `chapter`（可空，NO ACTION + 服务层置空） | 用户新建/编辑工单直接进入 `queued` 队列，由 planner 池领取；保存状态与规划摘要 |
+| `task` | 任务队列 | `novel_id` → `novel.id`；`(novel_id, goal_id)` → `goal`（可空，RESTRICT）；`(novel_id, chapter_id)` → `chapter`（可空，NO ACTION + 服务层置空） | 标题、状态、进度、交接简报 `brief`、执行摘要 `summary`、创建/更新时间；可由工单拆解或章节页直接创建；保存交接摘要 |
+| `approval` | 检查队列 / 用户审批队列 | `novel_id` → `novel.id`；`(novel_id, task_id)` → `task`（级联） | 类型（仅 `chapter_submit`）、标题、来源、风险、证据、章节版本依据 `diff` JSONB、检查状态与 `review`、`checked_at`、用户决定状态与 `decided_at` |
 | `planner_call_log` | 规划者调用日志 | `novel_id` → `novel.id`；`(novel_id, goal_id)` → `goal`（级联）；可空 `(provider_id, model_id)` → `provider_model`（置空） | 模型展示快照、输入/输出 token、耗时、成功标记、调用时间 |
 | `worker_call_log` | 执行者调用日志 | `novel_id` → `novel.id`；`task_id` → `task.id`（级联）；可空 `(provider_id, model_id)` → `provider_model`（置空） | 同上 |
 | `checker_call_log` | 检查者调用日志 | `novel_id` → `novel.id`；`approval_id` → `approval.id`（级联）；可空 `(provider_id, model_id)` → `provider_model`（置空） | 同上 |
 
 ## 已定义表的主要逻辑缺口
 
-已定义表的结构与人工流程已闭环；AI 执行侧的生成草稿、依据校验规则判定、`state_extraction` / `setting_change` 审批应用以及任务租约/重试/幂等等健壮性能力仍需后续实现。
+已定义表的结构与人工流程已闭环；章节页「生成草稿」已接入独立任务队列，AI 执行侧的依据校验规则判定以及任务租约/重试/幂等等健壮性能力仍需后续实现。
 
 ## 3NF 策略
 
@@ -517,9 +520,13 @@ erDiagram
 
 统计缓存仍需要在写入章节内容或增删章节时由服务层事务维护，避免缓存漂移。
 
+服务端另对高频读取的准静态配置数据做进程内缓存：按作品缓存 `node_type`、`level`、`validation_rule` 列表及其字段定义，供 API 与 Action Service 共享读取；缓存默认 TTL 60 秒，并在对应仓储写入事务提交后显式失效（含节点类型排序与作品删除）。缓存仅存于单进程内存，多进程部署时以 TTL 作为跨进程一致性上限。
+
 ## 索引与唯一键速览
 
 - `volume`：`UNIQUE(novel_id, title)`；`UNIQUE(novel_id, sort_order)`；`UNIQUE(novel_id, id)`（复合外键支持）
+- `task`：`UNIQUE(novel_id, id)`（供 `approval` 复合外键引用）
+- `goal`：`UNIQUE(novel_id, id)`（供 `task` / `planner_call_log` 复合外键引用）；`(novel_id, chapter_id)` 外键引用 `chapter(novel_id, id)`
 - `level`：`UNIQUE(novel_id, level)`
 - `node_type`：`UNIQUE(novel_id, type)`；`UNIQUE(novel_id, sort_order)`；`type` 由 `^[a-z0-9]+$` 约束
 - `chapter`：`INDEX(novel_id)`
@@ -532,7 +539,7 @@ erDiagram
 - `workspace_setting`：`PRIMARY KEY(id)` 且固定 `default`
 - `model_pool`：`UNIQUE(role, provider_model)`；`INDEX(role)`
 - `goal`：`UNIQUE(novel_id, id)`；`INDEX(novel_id)`；`INDEX(chapter_id)`；`INDEX(status)`
-- `task`：`INDEX(novel_id)`；`INDEX(novel_id, goal_id)`；`INDEX(status, created_at)`
+- `task`：`INDEX(novel_id)`；`INDEX(novel_id, goal_id)`；`INDEX(novel_id, chapter_id)`；`INDEX(status, created_at)`
 - `approval`：`INDEX(novel_id)`；`INDEX(task_id)`；`INDEX(status)`
 - `planner_call_log`：`INDEX(novel_id)`；`INDEX(goal_id)`；`INDEX(created_at)`；`INDEX(provider_id, model_id)`
 - `worker_call_log`：`INDEX(novel_id)`；`INDEX(task_id)`；`INDEX(created_at)`；`INDEX(provider_id, model_id)`

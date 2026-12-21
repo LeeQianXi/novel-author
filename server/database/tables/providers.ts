@@ -1,7 +1,7 @@
 /** 定义模型供应方、凭据与模型目录相关表。 */
 import { sql } from 'drizzle-orm'
 import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, varchar } from 'drizzle-orm/pg-core'
-import { PROVIDER_PROTOCOLS, PROVIDER_STATUSES } from '#shared/types/enums.ts'
+import { PROVIDER_PROTOCOLS, PROVIDER_STATUSES } from '../../../shared/types/enums.ts'
 import { enumSqlValues } from './checks.ts'
 
 /** 供应方。 */

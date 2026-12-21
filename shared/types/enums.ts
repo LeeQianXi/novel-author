@@ -62,8 +62,8 @@ export type AgentIdentity = typeof AGENT_IDENTITIES[number]
 export const SEMANTIC_COLORS = ['primary', 'secondary', 'info', 'success', 'warning', 'error', 'neutral'] as const
 export type SemanticColor = typeof SEMANTIC_COLORS[number]
 
-/** 审批类型 */
-export const APPROVAL_KINDS = ['setting_change', 'chapter_submit', 'new_node', 'state_extraction'] as const
+/** 审批类型；仅章节文本提交需要审批 */
+export const APPROVAL_KINDS = ['chapter_submit'] as const
 export type ApprovalKind = typeof APPROVAL_KINDS[number]
 
 /** 审批风险 */
@@ -89,3 +89,15 @@ export type OrderPosition = typeof ORDER_POSITIONS[number]
 /** 保存状态 */
 export const SAVE_STATUSES = ['saved', 'pending', 'saving', 'error'] as const
 export type SaveStatus = typeof SAVE_STATUSES[number]
+
+/** 工具集分组 */
+export const TOOLSET_KEYS = [
+  'goal_planning',
+  'task_workflow',
+  'approval_review',
+  'novel_read',
+  'node_write',
+  'node_type_write',
+  'novel_search'
+] as const
+export type ToolsetKey = typeof TOOLSET_KEYS[number]

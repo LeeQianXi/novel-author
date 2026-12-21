@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm'
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { db } from '../../database/client.ts'
 import {
+  approval,
   chapter,
   chapterNodeRelation,
   chapterPrevious,
@@ -18,11 +19,25 @@ import {
   validationRule,
   volume
 } from '../../database/schema.ts'
+import { getCachedQuasiStatic, invalidateQuasiStatic } from '../quasiStaticCache.ts'
+import { invalidateNovelToolsetCache } from './toolsetRepository.ts'
 
 /** 事务执行器类型。 */
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 /** 数据库查询执行器。 */
 type DbExecutor = Pick<typeof db, 'select'>
+
+const NODE_TYPES_CACHE = 'node-types'
+const LEVELS_CACHE = 'levels'
+const VALIDATION_RULES_CACHE = 'validation-rules'
+
+/** 失效作品维度的准静态数据缓存。 */
+function invalidateNovelQuasiStatic(novelId: string): void {
+  invalidateQuasiStatic(NODE_TYPES_CACHE, novelId)
+  invalidateQuasiStatic(LEVELS_CACHE, novelId)
+  invalidateQuasiStatic(VALIDATION_RULES_CACHE, novelId)
+  invalidateNovelToolsetCache(novelId)
+}
 
 /** 小说 Row的数据结构。 */
 interface NovelRecord {
@@ -969,7 +984,7 @@ export async function updateNovel(
  * @param novelId - 作品 ID
  */
 export async function deleteNovel(novelId: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
     const [found] = await tx.select({ id: novel.id }).from(novel)
       .where(eq(novel.externalId, novelId))
       .for('update')
@@ -981,10 +996,14 @@ export async function deleteNovel(novelId: string): Promise<boolean> {
     // chapter_volume→volume 与 node→node_type/level 为 RESTRICT；先删子表。
     await tx.delete(chapterVolume).where(eq(chapterVolume.novelId, found.id))
     await tx.delete(node).where(eq(node.novelId, found.id))
-    const deleted = await tx.delete(novel).where(eq(novel.id, found.id))
+    const rows = await tx.delete(novel).where(eq(novel.id, found.id))
       .returning({ id: novel.id })
-    return deleted.length > 0
+    return rows.length > 0
   })
+  if (deleted) {
+    invalidateNovelQuasiStatic(novelId)
+  }
+  return deleted
 }
 
 /** 处理reorder 分卷 Group。
@@ -1126,11 +1145,13 @@ export async function migrateVolumeChapters(fromVolumeId: string, toVolumeId: st
  * @param novelId - 项目 ID
  */
 export async function listLevels(novelId: string): Promise<LevelDto[]> {
-  const rows = await db.select(levelSelection).from(level)
-    .innerJoin(novel, eq(novel.id, level.novelId))
-    .where(eq(novel.externalId, novelId))
-    .orderBy(asc(level.level), asc(level.id))
-  return rows.map(toLevel)
+  return getCachedQuasiStatic(LEVELS_CACHE, novelId, async () => {
+    const rows = await db.select(levelSelection).from(level)
+      .innerJoin(novel, eq(novel.id, level.novelId))
+      .where(eq(novel.externalId, novelId))
+      .orderBy(asc(level.level), asc(level.id))
+    return rows.map(toLevel)
+  })
 }
 
 /** 获取层级。
@@ -1153,7 +1174,7 @@ export async function getLevel(levelId: string): Promise<LevelDto | null> {
  */
 export async function createLevel(input: CreateLevelInput): Promise<LevelDto> {
   try {
-    return await db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       const [novelRow] = await tx.select({ id: novel.id }).from(novel)
         .where(eq(novel.externalId, input.novelId))
       if (!novelRow) {
@@ -1185,6 +1206,8 @@ export async function createLevel(input: CreateLevelInput): Promise<LevelDto> {
         level: row!.level
       }
     })
+    invalidateQuasiStatic(LEVELS_CACHE, input.novelId)
+    return created
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw createError({ statusCode: 409, message: '同一部小说下层级已存在' })
@@ -1206,7 +1229,7 @@ export async function updateLevel(
     return null
   }
   try {
-    return await db.transaction(async (tx) => {
+    const updated = await db.transaction(async (tx) => {
       const [found] = await tx.select({ id: level.id, novelId: level.novelId }).from(level)
         .where(eq(level.id, id))
       if (!found) {
@@ -1263,6 +1286,10 @@ export async function updateLevel(
         level: row!.level
       }
     })
+    if (updated) {
+      invalidateQuasiStatic(LEVELS_CACHE, updated.novelId)
+    }
+    return updated
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw createError({ statusCode: 409, message: '同一部小说下层级已存在' })
@@ -1281,7 +1308,7 @@ export async function deleteLevel(
   if (id === null) {
     return null
   }
-  return db.transaction(async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
     const [found] = await tx.select({ novelId: level.novelId }).from(level)
       .where(eq(level.id, id))
     if (!found) {
@@ -1306,6 +1333,10 @@ export async function deleteLevel(
       removedNodes: removed.length
     }
   })
+  if (deleted) {
+    invalidateQuasiStatic(LEVELS_CACHE, deleted.level.novelId)
+  }
+  return deleted
 }
 
 /** 迁移层级 节点列表。
@@ -1346,11 +1377,13 @@ export async function migrateLevelNodes(fromLevelId: string, toLevelId: string):
  * @param novelId - 项目 ID
  */
 export async function listNodeTypes(novelId: string): Promise<NodeTypeDto[]> {
-  const rows = await db.select(nodeTypeSelection).from(nodeType)
-    .innerJoin(novel, eq(novel.id, nodeType.novelId))
-    .where(eq(novel.externalId, novelId))
-    .orderBy(asc(nodeType.sortOrder), asc(nodeType.id))
-  return rows.map(toNodeType)
+  return getCachedQuasiStatic(NODE_TYPES_CACHE, novelId, async () => {
+    const rows = await db.select(nodeTypeSelection).from(nodeType)
+      .innerJoin(novel, eq(novel.id, nodeType.novelId))
+      .where(eq(novel.externalId, novelId))
+      .orderBy(asc(nodeType.sortOrder), asc(nodeType.id))
+    return rows.map(toNodeType)
+  })
 }
 
 /** 处理reorder 节点 类型 Group。
@@ -1396,7 +1429,7 @@ async function reorderNodeTypeGroup(
  */
 export async function createNodeType(input: CreateNodeTypeInput): Promise<NodeTypeDto> {
   try {
-    return await db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       const [novelRow] = await tx.select({ id: novel.id }).from(novel)
         .where(eq(novel.externalId, input.novelId))
       if (!novelRow) {
@@ -1474,6 +1507,8 @@ export async function createNodeType(input: CreateNodeTypeInput): Promise<NodeTy
         .limit(1)
       return toNodeType(finalRow ?? { ...row!, novelId: input.novelId })
     })
+    invalidateQuasiStatic(NODE_TYPES_CACHE, input.novelId)
+    return created
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw createError({ statusCode: 409, message: '同一部小说下 type 已存在' })
@@ -1495,11 +1530,15 @@ export async function updateNodeType(
     return false
   }
   try {
-    return await db.transaction(async (tx) => {
-      const [found] = await tx.select({ novelId: nodeType.novelId }).from(nodeType)
+    const updatedNovelId = await db.transaction(async (tx) => {
+      const [found] = await tx.select({
+        novelId: nodeType.novelId,
+        novelExternalId: novel.externalId
+      }).from(nodeType)
+        .innerJoin(novel, eq(novel.id, nodeType.novelId))
         .where(eq(nodeType.id, id))
       if (!found) {
-        return false
+        return null
       }
       const novelId = found.novelId
       await lockGroups(tx, [`node_type:${novelId}`])
@@ -1511,7 +1550,7 @@ export async function updateNodeType(
         .where(and(eq(nodeType.id, id), eq(nodeType.novelId, novelId)))
         .for('update')
       if (!current) {
-        return false
+        return null
       }
 
       if (patch.type !== undefined && patch.type !== current.type) {
@@ -1594,8 +1633,12 @@ export async function updateNodeType(
       if (needsReorder) {
         await reorderNodeTypeGroup(tx, novelId, orderedIds)
       }
-      return true
+      return found.novelExternalId
     })
+    if (updatedNovelId) {
+      invalidateQuasiStatic(NODE_TYPES_CACHE, updatedNovelId)
+    }
+    return updatedNovelId !== null
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw createError({ statusCode: 409, message: '同一部小说下 type 已存在' })
@@ -1613,11 +1656,15 @@ export async function deleteNodeType(typeId: string): Promise<boolean> {
     return false
   }
   try {
-    return await db.transaction(async (tx) => {
-      const [found] = await tx.select({ novelId: nodeType.novelId }).from(nodeType)
+    const deletedNovelId = await db.transaction(async (tx) => {
+      const [found] = await tx.select({
+        novelId: nodeType.novelId,
+        novelExternalId: novel.externalId
+      }).from(nodeType)
+        .innerJoin(novel, eq(novel.id, nodeType.novelId))
         .where(eq(nodeType.id, id))
       if (!found) {
-        return false
+        return null
       }
       const novelId = found.novelId
       await lockGroups(tx, [`node_type:${novelId}`])
@@ -1625,17 +1672,21 @@ export async function deleteNodeType(typeId: string): Promise<boolean> {
         .where(and(eq(nodeType.id, id), eq(nodeType.novelId, novelId)))
         .for('update')
       if (!current) {
-        return false
+        return null
       }
       const [inUse] = await tx.select({ id: node.id }).from(node)
         .where(eq(node.nodeTypeId, id))
         .limit(1)
       if (inUse) {
-        return false
+        return null
       }
       await tx.delete(nodeType).where(eq(nodeType.id, id))
-      return true
+      return found.novelExternalId
     })
+    if (deletedNovelId) {
+      invalidateQuasiStatic(NODE_TYPES_CACHE, deletedNovelId)
+    }
+    return deletedNovelId !== null
   } catch (error) {
     if (pgErrorCode(error) === '23503') {
       return false
@@ -1659,13 +1710,18 @@ export async function moveNodeTypeOrder(
   if (sourceId === null || targetId === null || sourceId === targetId) {
     return false
   }
-  return db.transaction(async (tx) => {
-    const rows = await tx.select({ id: nodeType.id, novelId: nodeType.novelId }).from(nodeType)
+  const movedNovelId = await db.transaction(async (tx) => {
+    const rows = await tx.select({
+      id: nodeType.id,
+      novelId: nodeType.novelId,
+      novelExternalId: novel.externalId
+    }).from(nodeType)
+      .innerJoin(novel, eq(novel.id, nodeType.novelId))
       .where(inArray(nodeType.id, [sourceId, targetId]))
     const source = rows.find(row => row.id === sourceId)
     const target = rows.find(row => row.id === targetId)
     if (!source || !target || source.novelId !== target.novelId) {
-      return false
+      return null
     }
     const novelId = source.novelId
     await lockGroups(tx, [`node_type:${novelId}`])
@@ -1675,7 +1731,7 @@ export async function moveNodeTypeOrder(
     const siblings = allTypes.map(row => row.id).filter(id => id !== sourceId)
     const targetIndex = siblings.indexOf(targetId)
     if (targetIndex < 0) {
-      return false
+      return null
     }
     const insertIndex = position === 'before' ? targetIndex : targetIndex + 1
     const orderedIds = [
@@ -1684,8 +1740,12 @@ export async function moveNodeTypeOrder(
       ...siblings.slice(insertIndex)
     ]
     await reorderNodeTypeGroup(tx, novelId, orderedIds)
-    return true
+    return source.novelExternalId
   })
+  if (movedNovelId) {
+    invalidateQuasiStatic(NODE_TYPES_CACHE, movedNovelId)
+  }
+  return movedNovelId !== null
 }
 
 /** 列出节点列表。
@@ -1866,11 +1926,13 @@ export async function deleteNode(nodeId: string): Promise<boolean> {
  * @param novelId - 项目 ID
  */
 export async function listValidationRules(novelId: string): Promise<ValidationRuleDto[]> {
-  const rows = await db.select(ruleSelection).from(validationRule)
-    .innerJoin(novel, eq(novel.id, validationRule.novelId))
-    .where(eq(novel.externalId, novelId))
-    .orderBy(asc(validationRule.id))
-  return rows.map(toValidationRule)
+  return getCachedQuasiStatic(VALIDATION_RULES_CACHE, novelId, async () => {
+    const rows = await db.select(ruleSelection).from(validationRule)
+      .innerJoin(novel, eq(novel.id, validationRule.novelId))
+      .where(eq(novel.externalId, novelId))
+      .orderBy(asc(validationRule.id))
+    return rows.map(toValidationRule)
+  })
 }
 
 /** 创建校验 规则。
@@ -1881,7 +1943,7 @@ export async function createValidationRule(
   novelId: string,
   input: CreateValidationRuleInput
 ): Promise<ValidationRuleDto> {
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const [novelRow] = await tx.select({ id: novel.id }).from(novel)
       .where(eq(novel.externalId, novelId))
     if (!novelRow) {
@@ -1905,6 +1967,8 @@ export async function createValidationRule(
     })
     return toValidationRule({ ...row!, novelId })
   })
+  invalidateQuasiStatic(VALIDATION_RULES_CACHE, novelId)
+  return created
 }
 
 /** 更新校验 规则。
@@ -1919,7 +1983,7 @@ export async function updateValidationRule(
   if (id === null) {
     return null
   }
-  return db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     const [current] = await tx.select(ruleSelection).from(validationRule)
       .innerJoin(novel, eq(novel.id, validationRule.novelId))
       .where(eq(validationRule.id, id))
@@ -1958,6 +2022,10 @@ export async function updateValidationRule(
       })
     return toValidationRule({ ...row!, novelId: current.novelId })
   })
+  if (updated) {
+    invalidateQuasiStatic(VALIDATION_RULES_CACHE, updated.novelId)
+  }
+  return updated
 }
 
 /** 删除校验 规则。
@@ -1968,9 +2036,22 @@ export async function deleteValidationRule(ruleId: string): Promise<boolean> {
   if (id === null) {
     return false
   }
-  const deleted = await db.delete(validationRule).where(eq(validationRule.id, id))
-    .returning({ id: validationRule.id })
-  return deleted.length > 0
+  const deletedNovelId = await db.transaction(async (tx) => {
+    const [current] = await tx.select({ novelExternalId: novel.externalId }).from(validationRule)
+      .innerJoin(novel, eq(novel.id, validationRule.novelId))
+      .where(eq(validationRule.id, id))
+      .limit(1)
+    if (!current) {
+      return null
+    }
+    const deleted = await tx.delete(validationRule).where(eq(validationRule.id, id))
+      .returning({ id: validationRule.id })
+    return deleted.length > 0 ? current.novelExternalId : null
+  })
+  if (deletedNovelId) {
+    invalidateQuasiStatic(VALIDATION_RULES_CACHE, deletedNovelId)
+  }
+  return deletedNovelId !== null
 }
 
 /** 获取项目 章节列表。
@@ -2322,18 +2403,18 @@ export async function updateChapter(
   return updated ? getChapterDetail(chapterId) : null
 }
 
-/** 保存任务 章节 草稿。
+/** 保存任务 章节 草稿，并自动创建或更新该任务的审查申请。
  * @param novelId - 项目 ID
  * @param taskId - 任务 ID
  * @param revision - 版本标识
- * @param patch - 更新内容
+ * @param patch - 更新内容与审查依据
  */
 export async function saveTaskChapterDraft(
   novelId: string,
   taskId: string,
   revision: string,
-  patch: { title: string, summary: string, content: string }
-): Promise<{ id: string, revision: string }> {
+  patch: { title: string, summary: string, content: string, evidence?: string }
+): Promise<{ id: string, revision: string, approvalId: string, approvalCreated: boolean }> {
   return db.transaction(async (tx) => {
     const [novelRow] = await tx.select({ id: novel.id }).from(novel)
       .where(eq(novel.externalId, novelId))
@@ -2342,13 +2423,9 @@ export async function saveTaskChapterDraft(
       throw new Error('未找到作品')
     }
     const [target] = await tx.select({ id: chapter.id }).from(chapter)
-      .innerJoin(goal, and(
-        eq(goal.novelId, chapter.novelId),
-        eq(goal.chapterId, chapter.id)
-      ))
       .innerJoin(task, and(
-        eq(task.novelId, goal.novelId),
-        eq(task.goalId, goal.id)
+        eq(task.novelId, chapter.novelId),
+        eq(task.chapterId, chapter.id)
       ))
       .where(and(
         eq(chapter.novelId, novelRow.id),
@@ -2371,8 +2448,64 @@ export async function saveTaskChapterDraft(
       id: chapter.id,
       revision: sql<string>`${chapter.updatedAt}::text`
     })
+    const [activeApproval] = await tx.select({
+      id: approval.id,
+      status: approval.status,
+      evidence: approval.evidence
+    }).from(approval)
+      .where(and(
+        eq(approval.novelId, novelRow.id),
+        eq(approval.taskId, taskId),
+        eq(approval.kind, 'chapter_submit'),
+        inArray(approval.status, ['queued', 'running', 'pending'])
+      ))
+      .orderBy(desc(approval.createdAt), desc(approval.id))
+      .limit(1)
+      .for('update')
+    if (activeApproval && activeApproval.status !== 'queued') {
+      throw new Error('章节正在审查中，暂不能修改')
+    }
+    const evidence = patch.evidence
+      ?? activeApproval?.evidence
+      ?? (patch.summary.trim() ? `章节摘要：${patch.summary.trim()}` : '章节草稿已保存，等待审查')
+    const diff = [
+      { label: 'chapterId', value: String(saved!.id) },
+      { label: 'revision', value: saved!.revision }
+    ]
+    let approvalId: string
+    let approvalCreated = false
+    if (activeApproval) {
+      approvalId = activeApproval.id
+      await tx.update(approval).set({
+        title: patch.title,
+        evidence,
+        diff,
+        updatedAt: sql`now()`
+      }).where(eq(approval.id, approvalId))
+    } else {
+      approvalId = `approval-${randomUUID()}`
+      approvalCreated = true
+      await tx.insert(approval).values({
+        id: approvalId,
+        novelId: novelRow.id,
+        taskId,
+        kind: 'chapter_submit',
+        title: patch.title,
+        description: '章节草稿审查',
+        source: taskId,
+        risk: 'medium',
+        evidence,
+        diff,
+        status: 'queued'
+      })
+    }
     await refreshNovelStats(tx, novelRow.id)
-    return { id: String(saved!.id), revision: saved!.revision }
+    return {
+      id: String(saved!.id),
+      revision: saved!.revision,
+      approvalId,
+      approvalCreated
+    }
   })
 }
 
@@ -2394,6 +2527,13 @@ export async function deleteChapter(chapterId: string): Promise<boolean> {
     await tx.select({ id: novel.id }).from(novel)
       .where(eq(novel.id, novelId))
       .for('update')
+    // goal/task→chapter 为 NO ACTION 复合外键；先清空引用再删除章节，保留工单与任务。
+    await tx.update(goal)
+      .set({ chapterId: null })
+      .where(and(eq(goal.novelId, novelId), eq(goal.chapterId, id)))
+    await tx.update(task)
+      .set({ chapterId: null })
+      .where(and(eq(task.novelId, novelId), eq(task.chapterId, id)))
     const deleted = await tx.delete(chapter).where(eq(chapter.id, id))
       .returning({ id: chapter.id })
     if (!deleted.length) {

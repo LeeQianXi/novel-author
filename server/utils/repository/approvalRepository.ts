@@ -138,8 +138,10 @@ export async function decideApproval(id: string, decision: ApprovalDecision) {
     const locked = await tx.select({
       novelId: approval.novelId,
       novelExternalId: novel.externalId,
+      taskId: approval.taskId,
       kind: approval.kind,
-      diff: approval.diff
+      diff: approval.diff,
+      review: approval.review
     })
       .from(approval)
       .innerJoin(novel, eq(novel.id, approval.novelId))
@@ -169,6 +171,28 @@ export async function decideApproval(id: string, decision: ApprovalDecision) {
         .returning({ id: chapter.id })
       if (!applied.length) {
         throw createError({ statusCode: 409, message: '章节版本已变化，请重新提交审查' })
+      }
+    } else {
+      const feedback = current.review.trim()
+        ? `审批意见：审批已驳回，请修改后重新提交。\n检查结论：${current.review.trim()}`
+        : '审批意见：审批已驳回，请修改后重新提交'
+      const requeued = await tx.update(task)
+        .set({
+          status: 'queued',
+          progress: null,
+          summary: '',
+          brief: sql`case when btrim(brief) = '' then ${feedback}
+            else brief || E'\n\n' || ${feedback} end`,
+          updatedAt: sql`now()`
+        })
+        .where(and(
+          eq(task.novelId, current.novelId),
+          eq(task.id, current.taskId),
+          eq(task.status, 'done')
+        ))
+        .returning({ id: task.id })
+      if (!requeued.length) {
+        throw createError({ statusCode: 409, message: '来源任务状态已变化，无法打回修改' })
       }
     }
     await tx.update(approval)

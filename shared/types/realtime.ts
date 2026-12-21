@@ -62,6 +62,14 @@ export type RealtimeEventPayload
     /** 变化动作。 */
     action: 'updated'
   }
+  | {
+    /** 作品级工具集开关发生变化。 */
+    type: 'toolsets.changed'
+    /** 作品外部 ID。 */
+    novelId: string
+    /** 变化动作。 */
+    action: 'updated'
+  }
 
 /** 带唯一 ID 与发生时间的实时事件。 */
 export type RealtimeEvent = RealtimeEventPayload & {

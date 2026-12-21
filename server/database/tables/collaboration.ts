@@ -6,8 +6,8 @@ import {
   APPROVAL_RISKS,
   APPROVAL_STATUSES,
   TASK_STATUSES
-} from '#shared/types/enums.ts'
-import type { NodeField } from '#shared/types/domain.ts'
+} from '../../../shared/types/enums.ts'
+import type { NodeField } from '../../../shared/types/domain.ts'
 import { enumSqlValues } from './checks.ts'
 import { providerModel } from './providers.ts'
 import { chapter, novel } from './works.ts'
@@ -18,7 +18,7 @@ export const goal = pgTable('goal', {
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
   title: varchar('title', { length: 200 }).notNull(),
   description: text('description').notNull(),
-  chapterId: integer('chapter_id').references(() => chapter.id, { onDelete: 'set null' }),
+  chapterId: integer('chapter_id'),
   status: varchar('status', { length: 20 }).notNull().default('queued'),
   summary: text('summary').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -28,6 +28,11 @@ export const goal = pgTable('goal', {
   index('goal_novel_id_idx').on(table.novelId),
   index('goal_chapter_id_idx').on(table.chapterId),
   index('goal_status_idx').on(table.status),
+  foreignKey({
+    name: 'goal_novel_chapter_fk',
+    columns: [table.novelId, table.chapterId],
+    foreignColumns: [chapter.novelId, chapter.id]
+  }).onDelete('no action'),
   check('goal_title_not_blank', sql`btrim(${table.title}) <> ''`),
   check('goal_description_not_blank', sql`btrim(${table.description}) <> ''`),
   check('goal_status_valid', sql`${table.status} in (${enumSqlValues(TASK_STATUSES)})`)
@@ -42,7 +47,8 @@ export type GoalInsertRow = typeof goal.$inferInsert
 export const task = pgTable('task', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  goalId: integer('goal_id').notNull(),
+  goalId: integer('goal_id'),
+  chapterId: integer('chapter_id'),
   title: varchar('title', { length: 200 }).notNull(),
   status: varchar('status', { length: 20 }).notNull().default('queued'),
   progress: integer('progress'),
@@ -51,14 +57,21 @@ export const task = pgTable('task', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 }, table => [
+  uniqueIndex('task_novel_id_id_unique').on(table.novelId, table.id),
   index('task_novel_id_idx').on(table.novelId),
   index('task_novel_goal_idx').on(table.novelId, table.goalId),
+  index('task_novel_chapter_idx').on(table.novelId, table.chapterId),
   index('task_status_idx').on(table.status, table.createdAt),
   foreignKey({
     name: 'task_novel_goal_fk',
     columns: [table.novelId, table.goalId],
     foreignColumns: [goal.novelId, goal.id]
   }).onDelete('restrict'),
+  foreignKey({
+    name: 'task_novel_chapter_fk',
+    columns: [table.novelId, table.chapterId],
+    foreignColumns: [chapter.novelId, chapter.id]
+  }).onDelete('no action'),
   check('task_title_not_blank', sql`btrim(${table.title}) <> ''`),
   check('task_status_valid', sql`${table.status} in (${enumSqlValues(TASK_STATUSES)})`),
   check('task_progress_valid', sql`${table.progress} is null or (${table.progress} >= 0 and ${table.progress} <= 100)`)
@@ -73,7 +86,7 @@ export type TaskInsertRow = typeof task.$inferInsert
 export const approval = pgTable('approval', {
   id: varchar('id', { length: 64 }).primaryKey(),
   novelId: integer('novel_id').notNull().references(() => novel.id, { onDelete: 'cascade' }),
-  taskId: varchar('task_id', { length: 64 }).notNull().references(() => task.id, { onDelete: 'cascade' }),
+  taskId: varchar('task_id', { length: 64 }).notNull(),
   kind: varchar('kind', { length: 30 }).notNull(),
   title: varchar('title', { length: 200 }).notNull(),
   description: text('description').notNull().default(''),
@@ -91,6 +104,11 @@ export const approval = pgTable('approval', {
   index('approval_novel_id_idx').on(table.novelId),
   index('approval_task_id_idx').on(table.taskId),
   index('approval_status_idx').on(table.status),
+  foreignKey({
+    name: 'approval_novel_task_fk',
+    columns: [table.novelId, table.taskId],
+    foreignColumns: [task.novelId, task.id]
+  }).onDelete('cascade'),
   check('approval_title_not_blank', sql`btrim(${table.title}) <> ''`),
   check('approval_kind_valid', sql`${table.kind} in (${enumSqlValues(APPROVAL_KINDS)})`),
   check('approval_risk_valid', sql`${table.risk} in (${enumSqlValues(APPROVAL_RISKS)})`),

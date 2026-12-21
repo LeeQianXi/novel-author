@@ -23,17 +23,6 @@ const statsError = computed(() => (
 ))
 const project = computed(() => novelStore.getNovel(novelId.value) ?? novel.value)
 
-const createOpen = ref(false)
-const createSchema = z.object({
-  volumeId: z.string().min(1, '请选择所属卷'),
-  title: z.string().trim().min(1, '请填写章节标题')
-})
-type CreateSchema = z.output<typeof createSchema>
-const createForm = reactive<Partial<CreateSchema>>({
-  volumeId: '',
-  title: ''
-})
-
 const moveOpen = ref(false)
 const movingChapter = ref<ChapterSummaryVo | null>(null)
 const moveSchema = z.object({
@@ -51,9 +40,8 @@ const layoutVersion = ref(0)
 const volumesOpen = ref(false)
 
 const { mutateAsync: createChapterMutation, isLoading: creating } = useMutation({
-  mutation: async (input: CreateSchema) => toChapterVo(await $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters`, {
-    method: 'POST',
-    body: input
+  mutation: async () => toChapterVo(await $fetch<ChapterDto>(`/api/novels/${novelId.value}/chapters`, {
+    method: 'POST'
   })),
   /** on是否成功。 */
   async onSuccess() {
@@ -97,12 +85,6 @@ const chapterCounts = computed<Record<string, number>>(() => {
   )
 })
 
-const createVolumeItems = computed(() => (project.value?.volumes ?? [])
-  .map((volume, index) => ({
-    label: formatVolumeTitle(index, volume.title),
-    value: volume.id
-  })))
-
 const moveTargetItems = computed(() => {
   const currentVolumeId = (project.value?.volumes ?? [])
     .find(volume => volume.title === movingChapter.value?.volumeTitle)?.id
@@ -140,17 +122,6 @@ async function refreshChapterData() {
   ])
 }
 
-/** 打开create。 */
-function openCreate() {
-  if (isBusy.value) {
-    return
-  }
-  const volumes = project.value?.volumes ?? []
-  createForm.volumeId = volumes[volumes.length - 1]?.id ?? ''
-  createForm.title = '未命名章节'
-  createOpen.value = true
-}
-
 /** 打开move。
  * @param chapter - 章节
  */
@@ -174,11 +145,22 @@ function openDelete(chapter: ChapterSummaryVo) {
   deleteOpen.value = true
 }
 
-/** 创建章节。 */
-async function createChapter(event: FormSubmitEvent<CreateSchema>) {
+/** 直接在最后一卷新建章节并进入编辑页。 */
+async function createChapter() {
+  if (isBusy.value) {
+    return
+  }
+  if (!project.value?.volumes.length) {
+    toast.add({
+      title: '请先创建分卷',
+      description: '可通过页头「管理卷」创建分卷后再新建章节。',
+      color: 'warning'
+    })
+    return
+  }
+
   try {
-    const chapter = await createChapterMutation(event.data)
-    createOpen.value = false
+    const chapter = await createChapterMutation()
     await navigateTo(`/novels/${novelId.value}/chapters/${chapter.id}`)
   } catch (error) {
     toast.add({
@@ -264,8 +246,9 @@ useHead({
           <UButton
             icon="i-lucide-plus"
             label="新建章节"
+            :loading="creating"
             :disabled="isBusy"
-            @click="openCreate"
+            @click="createChapter"
           />
         </template>
       </UDashboardNavbar>
@@ -334,8 +317,9 @@ useHead({
                 <UButton
                   icon="i-lucide-plus"
                   label="新建章节"
+                  :loading="creating"
                   :disabled="isBusy"
-                  @click="openCreate"
+                  @click="createChapter"
                 />
               </template>
             </UEmpty>
@@ -382,64 +366,6 @@ useHead({
           </section>
         </div>
       </div>
-
-      <UModal
-        v-model:open="createOpen"
-        title="新建章节"
-      >
-        <template #body>
-          <UForm
-            id="chapter-create-form"
-            :schema="createSchema"
-            :state="createForm"
-            class="modal-body"
-            @submit="createChapter"
-          >
-            <UFormField
-              label="所属卷"
-              name="volumeId"
-              required
-            >
-              <USelect
-                v-model="createForm.volumeId"
-                :items="createVolumeItems"
-                placeholder="选择所属卷"
-                class="w-full"
-              />
-            </UFormField>
-            <UFormField
-              label="章节标题"
-              name="title"
-              required
-            >
-              <UInput
-                v-model="createForm.title"
-                placeholder="例如：第一章 潮声里的名字"
-                class="w-full"
-              />
-            </UFormField>
-          </UForm>
-        </template>
-        <template #footer>
-          <div class="modal-actions">
-            <UButton
-              color="neutral"
-              variant="ghost"
-              label="取消"
-              :disabled="creating"
-              @click="createOpen = false"
-            />
-            <UButton
-              type="submit"
-              form="chapter-create-form"
-              icon="i-lucide-plus"
-              label="创建章节"
-              :loading="creating"
-              :disabled="creating"
-            />
-          </div>
-        </template>
-      </UModal>
 
       <UModal
         v-model:open="moveOpen"

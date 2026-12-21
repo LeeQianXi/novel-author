@@ -14,7 +14,7 @@ function isRealtimeQueryKey(key: readonly unknown[]) {
     const topic = key[2]
     return topic === 'queues' || topic === 'tasks' || topic === 'goals' || topic === 'approvals'
       || topic === 'chapters' || topic === 'chapter-stats' || topic === 'chapter-continue'
-      || topic === 'chapter-options'
+      || topic === 'chapter-options' || topic === 'toolsets'
   }
   return false
 }
@@ -24,6 +24,7 @@ interface PendingInvalidations {
   queuesAll: boolean
   queueNovelIds: Set<string>
   approvalDecisionNovelIds: Set<string>
+  toolsetNovelIds: Set<string>
   dashboard: boolean
   modelPool: boolean
   providers: boolean
@@ -37,6 +38,7 @@ function createPending(): PendingInvalidations {
     queuesAll: false,
     queueNovelIds: new Set(),
     approvalDecisionNovelIds: new Set(),
+    toolsetNovelIds: new Set(),
     dashboard: false,
     modelPool: false,
     providers: false,
@@ -79,6 +81,9 @@ export function useRealtimeUpdates() {
       invalidate({ key: queryKeys.continueChapter(novelId) })
       invalidate({ key: queryKeys.chapterOptions(novelId) })
     }
+    for (const novelId of snapshot.toolsetNovelIds) {
+      invalidate({ key: queryKeys.toolsets(novelId) })
+    }
     if (snapshot.dashboard) invalidate({ key: queryKeys.dashboard() })
     if (snapshot.modelPool) invalidate({ key: queryKeys.modelPool() })
     if (snapshot.providers) invalidate({ key: queryKeys.providers() })
@@ -120,6 +125,10 @@ export function useRealtimeUpdates() {
         break
       case 'model-pool.changed':
         pending.modelPool = true
+        break
+      case 'toolsets.changed':
+        if (typeof message.novelId !== 'string') return
+        pending.toolsetNovelIds.add(message.novelId)
         break
       case 'providers.changed':
         pending.providers = true

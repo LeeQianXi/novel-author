@@ -14,6 +14,7 @@ import type {
   GoalVo,
   LevelVo,
   NodeTypeVo,
+  NovelToolsetsVo,
   QueueOverviewVo,
   TaskVo,
   ValidationRuleVo
@@ -205,6 +206,20 @@ export function useNovelValidationRulesQuery(novelId: MaybeRefOrGetter<string>) 
     id => `/api/novels/${id}/rules`,
     toValidationRuleVo
   )
+}
+
+/** 订阅小说 工具集配置 查询。
+ * @param novelId - 项目 ID
+ */
+export function useNovelToolsetsQuery(novelId: MaybeRefOrGetter<string>) {
+  const id = useNovelId(novelId)
+  return useQuery({
+    key: () => queryKeys.toolsets(id.value),
+    query: async () => toNovelToolsetsVo(await queryFetch<NovelToolsetsDto>(`/api/novels/${id.value}/toolsets`)),
+    enabled: () => Boolean(id.value),
+    initialData: (): NovelToolsetsVo => ({ novelId: id.value, groups: [] }),
+    initialDataUpdatedAt: 0
+  })
 }
 
 /** 订阅章节 查询。

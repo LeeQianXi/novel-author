@@ -41,7 +41,11 @@ export default defineEventHandler(async (event) => {
   try {
     unsubscribe = await subscribeRealtimeEvents((realtimeEvent) => {
       if (closed) return
-      if (novelId && realtimeEvent.type === 'queues.changed' && realtimeEvent.novelId !== novelId) {
+      if (
+        novelId
+        && (realtimeEvent.type === 'queues.changed' || realtimeEvent.type === 'toolsets.changed')
+        && realtimeEvent.novelId !== novelId
+      ) {
         return
       }
       enqueue({ id: realtimeEvent.id, data: JSON.stringify(realtimeEvent) })

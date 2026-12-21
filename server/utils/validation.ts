@@ -65,6 +65,13 @@ export const goalUpdateSchema = z.object({
   chapterId: z.number().int('请选择有效章节').positive('请选择有效章节').nullable().optional()
 })
 
+/** 任务 Create 校验结构。 */
+export const taskCreateSchema = z.object({
+  title: requiredText('请填写任务标题').max(200, '任务标题过长'),
+  brief: z.string().trim().max(10000, '任务说明过长').default(''),
+  chapterId: z.number().int('请选择有效章节').positive('请选择有效章节').nullable().optional()
+})
+
 /** 模型池 Create 校验结构。 */
 export const modelPoolCreateSchema = z.object({
   role: z.enum(AGENT_IDENTITIES, '角色无效'),
@@ -137,7 +144,23 @@ export const nodeTypeOrderSchema = z.object({
   position: z.enum(ORDER_POSITIONS, '节点类型排序参数无效')
 })
 
-/** semantic 检索 校验结构。 */
+/** 工具集变更校验结构。 */
+export const toolsetUpdateSchema = z.object({
+  changes: z.array(z.object({
+    name: requiredText('工具名称不能为空'),
+    enabled: z.boolean()
+  })).min(1, '至少提交一项工具开关变更').max(100, '变更项过多')
+}).superRefine((value, ctx) => {
+  const names = new Set<string>()
+  value.changes.forEach((change, index) => {
+    if (names.has(change.name)) {
+      ctx.addIssue({ code: 'custom', message: `工具重复：${change.name}`, path: ['changes', index, 'name'] })
+    }
+    names.add(change.name)
+  })
+})
+
+/** 语义 检索 校验结构。 */
 export const semanticSearchSchema = z.object({
   query: z.string().trim().min(1, '检索内容不能为空').max(2000, '检索内容过长'),
   limit: z.number().int().min(1, '检索数量无效').max(20, '检索数量无效').default(8)

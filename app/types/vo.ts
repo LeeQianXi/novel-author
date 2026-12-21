@@ -110,6 +110,30 @@ export interface ValidationRuleVo {
   updatedAtLabel: string
 }
 
+/* ============================== 工具集 ============================== */
+
+export interface ToolsetToolVo {
+  name: string
+  title: string
+  description: string
+  allowedIdentities: AgentIdentity[]
+  required: boolean
+  enabled: boolean
+}
+
+export interface ToolsetGroupVo {
+  key: ToolsetKey
+  title: string
+  description: string
+  icon: string
+  tools: ToolsetToolVo[]
+}
+
+export interface NovelToolsetsVo {
+  novelId: string
+  groups: ToolsetGroupVo[]
+}
+
 /* ============================== 设定：节点类型 / 层级 / 节点 ============================== */
 
 export interface NodeTypeVo {
@@ -184,9 +208,12 @@ export interface TaskVo {
   novelId: string
   /** 作品标题（队列接口附带）。 */
   novelTitle?: string
-  goalId: number
+  goalId: number | null
   /** 工单标题（队列接口附带）。 */
-  goalTitle?: string
+  goalTitle?: string | null
+  chapterId: number | null
+  /** 关联章节标题（队列接口附带）。 */
+  chapterTitle?: string | null
   title: string
   status: TaskStatus
   progress?: number

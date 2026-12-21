@@ -15,6 +15,7 @@ import type {
   ProviderStatus,
   SemanticColor,
   TaskStatus,
+  ToolsetKey,
   ValidationRuleSeverity,
   VolumeStatus
 } from './enums'
@@ -350,9 +351,12 @@ export interface TaskDto {
   novelId: string
   /** 作品标题（队列接口附带）。 */
   novelTitle?: string
-  goalId: number
+  goalId: number | null
   /** 工单标题（队列接口附带）。 */
-  goalTitle?: string
+  goalTitle?: string | null
+  chapterId: number | null
+  /** 关联章节标题（队列接口附带）。 */
+  chapterTitle?: string | null
   title: string
   status: TaskStatus
   progress?: number
@@ -416,6 +420,12 @@ export interface CreateGoalDto {
 export interface UpdateGoalDto {
   title?: string
   description?: string
+  chapterId?: number | null
+}
+
+export interface CreateTaskDto {
+  title: string
+  brief?: string
   chapterId?: number | null
 }
 
@@ -501,6 +511,38 @@ export interface CreateModelPoolEntryDto {
 
 export interface UpdateModelPoolEntryDto {
   scale: number
+}
+
+/* ============================== 工具集 ============================== */
+
+export interface ToolsetToolDto {
+  name: string
+  title: string
+  description: string
+  allowedIdentities: AgentIdentity[]
+  /** 必需工具始终启用，不可停用。 */
+  required: boolean
+  enabled: boolean
+}
+
+export interface ToolsetGroupDto {
+  key: ToolsetKey
+  title: string
+  description: string
+  icon: string
+  tools: ToolsetToolDto[]
+}
+
+export interface NovelToolsetsDto {
+  novelId: string
+  groups: ToolsetGroupDto[]
+}
+
+export interface UpdateNovelToolsetsDto {
+  changes: Array<{
+    name: string
+    enabled: boolean
+  }>
 }
 
 /* ============================== 工作台设置 / 向量化 ============================== */

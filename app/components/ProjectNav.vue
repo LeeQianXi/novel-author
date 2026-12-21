@@ -61,6 +61,7 @@ const items = computed<NavigationMenuItem[]>(() => {
           to: `${base}/tasks`,
           ...(pendingCount.value > 0 ? { badge: pendingCount.value } : {})
         },
+        { label: '工具集', icon: 'i-lucide-wrench', to: `${base}/toolsets` },
         { label: '语义检索', icon: 'i-lucide-search', to: `${base}/search` }
       ]
     }

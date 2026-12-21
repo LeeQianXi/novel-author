@@ -7,7 +7,7 @@ import {
   userApprovalPhase
 } from '#shared/utils/queue'
 import type { TaskStatus } from '#shared/types/enums'
-import type { ApprovalVo, GoalVo } from '~/types/vo'
+import type { ApprovalVo, GoalVo, TaskVo } from '~/types/vo'
 import { buildQueueList, QUEUE_PHASE_META } from '~/utils/taskQueue'
 
 const props = defineProps<{
@@ -86,6 +86,18 @@ function goalChapterTitle(goal: GoalVo) {
     return '—'
   }
   return goal.chapterTitle ?? `章节 #${goal.chapterId}`
+}
+
+/** 获取任务来源的展示文案。 */
+function taskSourceLabel(task: TaskVo) {
+  const parts: string[] = []
+  if (task.goalId !== null) {
+    parts.push(task.goalTitle ? `工单「${task.goalTitle}」` : `工单 #${task.goalId}`)
+  }
+  if (task.chapterId !== null) {
+    parts.push(task.chapterTitle ? `章节「${task.chapterTitle}」` : `章节 #${task.chapterId}`)
+  }
+  return parts.length ? parts.join(' · ') : '直接创建'
 }
 
 /** 获取队列条目的作品展示名称。 */
@@ -560,7 +572,7 @@ async function removeGoal() {
                   :expanded="tasksExpanded"
                   :has-error="Boolean(queuesQueryError)"
                   empty-title="尚无任务"
-                  empty-text="工单被规划者拆解后，任务会出现在这里进入执行队列。"
+                  empty-text="工单被规划者拆解后的任务，或章节页“生成草稿”创建的任务，会出现在这里进入执行队列。"
                   @toggle="tasksExpanded = !tasksExpanded"
                 >
                   <article
@@ -590,7 +602,7 @@ async function removeGoal() {
                         </NuxtLink>
                       </div>
                       <p class="queue-row__meta-line">
-                        所属工单 · {{ task.goalTitle ?? `工单 #${task.goalId}` }}
+                        来源 · {{ taskSourceLabel(task) }}
                       </p>
                       <p
                         v-if="task.summary"

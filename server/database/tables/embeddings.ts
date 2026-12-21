@@ -1,7 +1,7 @@
 /** 定义章节与节点向量索引相关表。 */
 import { sql } from 'drizzle-orm'
 import { check, foreignKey, index, integer, pgTable, text, timestamp, uniqueIndex, varchar, vector } from 'drizzle-orm/pg-core'
-import { EMBEDDING_DIMENSIONS } from '#shared/constants.ts'
+import { EMBEDDING_DIMENSIONS } from '../../../shared/constants.ts'
 import { chapter, node, novel } from './works.ts'
 
 // 使用 PostgreSQL 的 vector 扩展（pgvector）；迁移 0003 已创建表与索引。

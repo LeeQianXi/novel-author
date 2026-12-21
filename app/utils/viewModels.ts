@@ -17,6 +17,7 @@ import type {
   ModelInfoVo,
   ModelPoolEntryVo,
   NodeTypeVo,
+  NovelToolsetsVo,
   NovelVo,
   ProviderVo,
   QueueOverviewVo,
@@ -180,6 +181,28 @@ export function toValidationRuleVo(dto: ValidationRuleDto): ValidationRuleVo {
   }
 }
 
+/* ============================== 工具集 ============================== */
+
+export function toNovelToolsetsVo(dto: NovelToolsetsDto): NovelToolsetsVo {
+  return {
+    novelId: dto.novelId,
+    groups: dto.groups.map(group => ({
+      key: group.key,
+      title: group.title,
+      description: group.description,
+      icon: group.icon,
+      tools: group.tools.map(tool => ({
+        name: tool.name,
+        title: tool.title,
+        description: tool.description,
+        allowedIdentities: [...tool.allowedIdentities],
+        required: tool.required,
+        enabled: tool.enabled
+      }))
+    }))
+  }
+}
+
 /* ============================== 设定 ============================== */
 
 export function toNodeTypeVo(dto: NodeTypeDto): NodeTypeVo {
@@ -251,6 +274,8 @@ export function toTaskVo(dto: TaskDto): TaskVo {
     ...(dto.novelTitle === undefined ? {} : { novelTitle: dto.novelTitle }),
     goalId: dto.goalId,
     ...(dto.goalTitle === undefined ? {} : { goalTitle: dto.goalTitle }),
+    chapterId: dto.chapterId,
+    ...(dto.chapterTitle === undefined ? {} : { chapterTitle: dto.chapterTitle }),
     title: dto.title,
     status: dto.status,
     progress: dto.progress,

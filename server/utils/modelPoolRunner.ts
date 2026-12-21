@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { generateText, hasToolCall, stepCountIs } from 'ai'
 import { db } from '../database/client'
 import * as schema from '../database/schema'
-import { approval, goal, modelPool, novel, task } from '../database/schema'
+import { approval, chapter, goal, modelPool, novel, task } from '../database/schema'
 import {
   abortAllModelPoolRuns,
   registerActiveModelPoolRun,
@@ -44,6 +44,8 @@ interface ClaimedGoal {
   id: number
   /** 小说 ID。 */
   novelId: string
+  /** 绑定章节 ID。 */
+  chapterId: number | null
   /** 标题。 */
   title: string
   /** 目标描述。 */
@@ -58,7 +60,9 @@ interface ClaimedTask {
   /** 小说 ID。 */
   novelId: string
   /** 工单 ID。 */
-  goalId: number
+  goalId: number | null
+  /** 绑定章节 ID。 */
+  chapterId: number | null
   /** 标题。 */
   title: string
   /** 任务交接说明。 */
@@ -73,7 +77,9 @@ interface ClaimedApproval {
   /** 小说 ID。 */
   novelId: string
   /** 工单 ID。 */
-  goalId: number
+  goalId: number | null
+  /** 绑定章节 ID。 */
+  chapterId: number | null
   /** 来源任务 ID。 */
   taskId: string
   /** 标题。 */
@@ -82,8 +88,6 @@ interface ClaimedApproval {
   description: string
   /** 证据。 */
   evidence: string
-  /** 变更内容。 */
-  diff: NodeField[]
 }
 
 /** 从三类队列领取到的处理对象。 */
@@ -181,6 +185,7 @@ async function claimGoal(tx: DbTransaction): Promise<ClaimedGoal | null> {
     .returning({
       id: goal.id,
       novelId: novel.externalId,
+      chapterId: goal.chapterId,
       title: goal.title,
       description: goal.description
     })
@@ -207,6 +212,7 @@ async function claimTask(tx: DbTransaction): Promise<ClaimedTask | null> {
       id: task.id,
       novelId: novel.externalId,
       goalId: task.goalId,
+      chapterId: task.chapterId,
       title: task.title,
       brief: task.brief
     })
@@ -220,12 +226,17 @@ async function claimApproval(tx: DbTransaction): Promise<ClaimedApproval | null>
   const [candidate] = await tx.select({
     id: approval.id,
     novelExternalId: novel.externalId,
-    goalId: task.goalId
+    goalId: task.goalId,
+    chapterId: task.chapterId
   })
     .from(approval)
     .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
     .innerJoin(novel, eq(novel.id, approval.novelId))
-    .where(and(eq(approval.status, 'queued'), eq(task.status, 'done')))
+    .where(and(
+      eq(approval.status, 'queued'),
+      eq(approval.kind, 'chapter_submit'),
+      eq(task.status, 'done')
+    ))
     .orderBy(asc(approval.createdAt), asc(approval.id))
     .limit(1)
     .for('update', { of: approval, skipLocked: true })
@@ -239,8 +250,7 @@ async function claimApproval(tx: DbTransaction): Promise<ClaimedApproval | null>
       taskId: approval.taskId,
       title: approval.title,
       description: approval.description,
-      evidence: approval.evidence,
-      diff: approval.diff
+      evidence: approval.evidence
     })
   if (!updated) return null
   return {
@@ -248,11 +258,11 @@ async function claimApproval(tx: DbTransaction): Promise<ClaimedApproval | null>
     id: updated.id,
     novelId: candidate.novelExternalId,
     goalId: candidate.goalId,
+    chapterId: candidate.chapterId,
     taskId: updated.taskId,
     title: updated.title,
     description: updated.description,
-    evidence: updated.evidence,
-    diff: updated.diff
+    evidence: updated.evidence
   }
 }
 
@@ -332,10 +342,30 @@ function buildAssignment(item: ClaimedItem) {
   }
   const lines = [item.title, item.description]
   if (item.evidence) lines.push(`证据：${item.evidence}`)
-  if (item.diff.length) {
-    lines.push(`变更内容：\n${item.diff.map(field => `${field.label}: ${field.value}`).join('\n')}`)
-  }
   return lines.filter(Boolean).join('\n\n')
+}
+
+/** 读取处理对象绑定章节的标识与版本，供动作上下文注入。
+ * @param item - 处理对象
+ */
+async function loadBoundChapterContext(item: ClaimedItem) {
+  if (item.chapterId === null) {
+    return {
+      currentChapterId: null,
+      currentChapterRevision: null
+    }
+  }
+  const [row] = await db.select({
+    currentChapterId: sql<string | null>`${chapter.id}::text`,
+    currentChapterRevision: sql<string | null>`${chapter.updatedAt}::text`
+  }).from(chapter)
+    .innerJoin(novel, eq(novel.id, chapter.novelId))
+    .where(and(eq(novel.externalId, item.novelId), eq(chapter.id, item.chapterId)))
+    .limit(1)
+  return {
+    currentChapterId: row?.currentChapterId ?? null,
+    currentChapterRevision: row?.currentChapterRevision ?? null
+  }
 }
 
 /** 校验处理对象已完成结束动作。
@@ -370,14 +400,6 @@ async function assertCompleted(item: ClaimedItem) {
  */
 async function runItem(entry: ResolvedPoolEntry, item: ClaimedItem, signal: AbortSignal) {
   const identity = identityOf(item)
-  // 每次领取都创建独立动作范围，只注入本对象所属小说、队列上下文与身份。
-  const scope = actionService.forContext(
-    item.kind === 'goal'
-      ? { novelId: item.novelId, identity, goalId: item.id, taskId: null, approvalId: null }
-      : item.kind === 'task'
-        ? { novelId: item.novelId, identity, goalId: item.goalId, taskId: item.id, approvalId: null }
-        : { novelId: item.novelId, identity, goalId: item.goalId, taskId: item.taskId, approvalId: item.id }
-  )
   const finishTool = completionTool(item.kind)
   const startedAt = Date.now()
   let inputTokens = 0
@@ -386,11 +408,20 @@ async function runItem(entry: ResolvedPoolEntry, item: ClaimedItem, signal: Abor
     if (signal.aborted) {
       throw new Error('执行已中止')
     }
+    const chapterContext = await loadBoundChapterContext(item)
+    // 每次领取都创建独立动作范围，只注入本对象所属作品、队列与章节上下文。
+    const scope = await actionService.forContext(
+      item.kind === 'goal'
+        ? { novelId: item.novelId, identity, goalId: item.id, taskId: null, approvalId: null, ...chapterContext }
+        : item.kind === 'task'
+          ? { novelId: item.novelId, identity, goalId: item.goalId, taskId: item.id, approvalId: null, ...chapterContext }
+          : { novelId: item.novelId, identity, goalId: item.goalId, taskId: item.taskId, approvalId: item.id, ...chapterContext }
+    )
     // 模型、消息与工具集均为本次领取新建，避免跨对象复用上下文。
     const model = await resolveLanguageModel(modelGlobalId(entry.providerId, entry.modelId))
     const result = await generateText({
       model,
-      instructions: `${getIdentityPrompt(identity)}\n\n处理当前池中的对象，完成后调用 ${finishTool} 结束。`,
+      instructions: getIdentityPrompt(identity),
       messages: [{ role: 'user', content: buildAssignment(item) }],
       tools: buildActionTools(scope),
       stopWhen: [hasToolCall(finishTool), stepCountIs(30)],
@@ -548,7 +579,11 @@ async function loadRoleDemands() {
       })
         .from(approval)
         .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
-        .where(and(eq(approval.status, 'queued'), eq(task.status, 'done')))
+        .where(and(
+          eq(approval.status, 'queued'),
+          eq(approval.kind, 'chapter_submit'),
+          eq(task.status, 'done')
+        ))
     )
   const demands = new Map<AgentIdentity, number>()
   for (const row of rows) {

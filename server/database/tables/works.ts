@@ -8,8 +8,8 @@ import {
   SEMANTIC_COLORS,
   VALIDATION_RULE_SEVERITIES,
   VOLUME_STATUSES
-} from '#shared/types/enums.ts'
-import type { NodeTypeField } from '#shared/types/domain.ts'
+} from '../../../shared/types/enums.ts'
+import type { NodeTypeField } from '../../../shared/types/domain.ts'
 import { enumSqlValues } from './checks.ts'
 
 /** 小说。 */

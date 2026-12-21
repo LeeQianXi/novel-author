@@ -88,10 +88,7 @@ export function formatVolumeTitle(index: number, title: string) {
 
 /** 审批 种类 元数据。 */
 export const APPROVAL_KIND_META: Record<ApprovalKind, string> = {
-  setting_change: '设定变更',
-  chapter_submit: '章节提交',
-  new_node: '新节点',
-  state_extraction: '状态抽取'
+  chapter_submit: '章节提交'
 }
 
 /** 审批 RISK 元数据。 */

@@ -201,6 +201,7 @@ function updateChapterInCache(id: string, patch: Partial<ChapterVo>) {
 
 const contextOpen = ref(false)
 const updatingStatus = ref<ChapterStatus | null>(null)
+const generating = ref(false)
 
 /** 人工编辑直接切换章节状态的动作列表。 */
 const statusActions = computed(() => {
@@ -285,12 +286,52 @@ async function changeStatus(nextStatus: ChapterStatus) {
   }
 }
 
-/** generate。 */
-function generate() {
-  toast.add({
-    title: '生成草稿尚未接入',
-    color: 'info'
-  })
+/** 创建章节草稿生成任务，直接进入执行队列。 */
+async function generate() {
+  const target = chapter.value
+  if (!target || generating.value) {
+    return
+  }
+  if (target.status !== 'draft') {
+    toast.add({
+      title: '只有草稿状态的章节可以生成草稿',
+      color: 'warning'
+    })
+    return
+  }
+  generating.value = true
+  try {
+    if (!(await flushChapterSaves())) {
+      return
+    }
+    await $fetch(`/api/novels/${novelId.value}/tasks`, {
+      method: 'POST',
+      body: {
+        title: `生成草稿：${target.title}`.slice(0, 200),
+        brief: `结合作品设定、关联资料与前文章节，为《${target.title}》撰写章节正文草稿，保持人物、时间线与设定一致。`,
+        chapterId: Number(target.id)
+      }
+    })
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.tasks(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.queues(novelId.value) }),
+      queryCache.invalidateQueries({ key: queryKeys.queues() }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+    toast.add({
+      title: '已创建草稿生成任务',
+      description: '任务进入执行队列，完成后进入检查与审批。',
+      color: 'success'
+    })
+  } catch (error) {
+    toast.add({
+      title: '创建生成任务失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
+    })
+  } finally {
+    generating.value = false
+  }
 }
 </script>
 
@@ -480,7 +521,8 @@ function generate() {
               variant="ghost"
               icon="i-lucide-sparkles"
               label="生成草稿"
-              :disabled="!chapter"
+              :loading="generating"
+              :disabled="!chapter || generating"
               @click="generate"
             />
           </div>

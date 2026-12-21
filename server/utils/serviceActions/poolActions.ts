@@ -6,13 +6,14 @@ export function registerPoolActions() {
   actionService.register({
     name: 'enqueue_task',
     title: '放入任务池',
-    description: '将当前目标拆出的任务放入任务池，等待全局模型池领取。',
+    description: '为当前目标创建待执行任务，返回新任务 ID。',
     inputSchema: z.strictObject({
-      task: z.string().trim().min(1).max(200).describe('任务标题'),
-      brief: z.string().trim().min(1).max(10000).describe('任务范围、所需输入与验收条件')
+      task: z.string().trim().min(1).max(200).describe('任务标题，简洁概括要完成的工作'),
+      brief: z.string().trim().min(1).max(10000).describe('任务说明：写作范围、需要参考的资料、完成标准与验收条件')
     }),
     allowedIdentities: ['planner'],
-    /** 将当前工单拆分出的任务放入任务池，返回任务 ID。
+    toolset: 'goal_planning',
+    /** 为当前目标创建待执行任务，返回新任务 ID。
      * @param input - 输入
      * @param context - 上下文
      */
@@ -38,10 +39,11 @@ export function registerPoolActions() {
   actionService.register({
     name: 'list_novel_tasks',
     title: '查看任务池',
-    description: '读取当前目标下已放入任务池的任务状态、进度和交接摘要。',
+    description: '读取当前目标下已创建的任务列表，返回任务 ID、标题、状态与总结。',
     inputSchema: z.strictObject({}),
     allowedIdentities: ['planner'],
-    /** 读取当前目标下已放入任务池的任务状态、进度和交接摘要。
+    toolset: 'goal_planning',
+    /** 读取当前目标下已创建的任务列表，返回任务 ID、标题、状态与总结。
      * @param _input - 输入
      * @param context - 上下文
      */
@@ -49,8 +51,8 @@ export function registerPoolActions() {
       if (context.goalId === null) throw new Error('当前没有目标')
       const tasks = (await listNovelTasks(context.novelId)).filter(task => task.goalId === context.goalId)
       return {
-        tasks: tasks.map(({ id, title, status, progress, summary }) => ({
-          id, title, status, progress, summary
+        tasks: tasks.map(({ id, title, status, summary }) => ({
+          id, title, status, summary
         }))
       }
     }
@@ -59,13 +61,15 @@ export function registerPoolActions() {
   actionService.register({
     name: 'complete_goal',
     title: '完成目标',
-    description: '结束当前目标的规划处理并保存规划摘要。',
+    description: '完成当前目标并保存规划摘要，返回目标 ID 与状态。',
     inputSchema: z.strictObject({
       summary: z.string().trim().min(1).max(10000).describe('规划摘要与待处理事项')
     }),
     allowedIdentities: ['planner'],
+    toolset: 'goal_planning',
+    required: true,
     endsTask: true,
-    /** 结束当前目标的规划处理并保存规划摘要。
+    /** 完成当前目标并保存规划摘要，返回目标 ID 与状态。
      * @param input - 输入
      * @param context - 上下文
      */
