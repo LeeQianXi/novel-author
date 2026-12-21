@@ -11,6 +11,7 @@ import {
   providerModel,
   workspaceSetting
 } from '../database/schema.ts'
+import { publishRealtimeEvent } from './realtime.ts'
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -263,6 +264,7 @@ export async function createProvider(input: CreateProviderDto): Promise<Provider
   if (!providerRow) {
     throw new Error('Provider 创建失败')
   }
+  await publishRealtimeEvent({ type: 'providers.changed', providerId: id, action: 'created' })
   return providerRow
 }
 
@@ -346,6 +348,7 @@ export async function updateProvider(
   if (!found) {
     return null
   }
+  await publishRealtimeEvent({ type: 'providers.changed', providerId, action: 'updated' })
   return getProvider(providerId)
 }
 
@@ -378,6 +381,7 @@ export async function removeProvider(providerId: string): Promise<{ removed: boo
     return { removed: false, inUse: true }
   }
   await db.delete(provider).where(eq(provider.id, providerId))
+  await publishRealtimeEvent({ type: 'providers.changed', providerId, action: 'deleted' })
   return { removed: true, inUse: false }
 }
 
@@ -397,6 +401,7 @@ export async function setProviderConnectionStatus(providerId: string, connected:
     status,
     updatedAt: sql`now()`
   }).where(eq(provider.id, providerId))
+  await publishRealtimeEvent({ type: 'providers.changed', providerId, action: 'connection_changed' })
   return getProvider(providerId)
 }
 
@@ -504,6 +509,7 @@ export async function replaceProviderModels(
   if (!found) {
     return null
   }
+  await publishRealtimeEvent({ type: 'providers.changed', providerId, action: 'synced' })
   return listProviderModels(providerId)
 }
 

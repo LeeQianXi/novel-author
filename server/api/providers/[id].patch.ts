@@ -16,5 +16,6 @@ export default defineEventHandler(async (event) => {
       await clearAllEmbeddings()
     }
   }
+  wakeModelPool()
   return provider
 })

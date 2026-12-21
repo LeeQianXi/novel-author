@@ -16,6 +16,7 @@ export default defineEventHandler(async (event) => {
     if (!models) {
       throw createError({ statusCode: 404, message: 'Provider 不存在' })
     }
+    wakeModelPool()
     return {
       latencyMs: result.latencyMs,
       modelCount: models.length

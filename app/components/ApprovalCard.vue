@@ -13,14 +13,28 @@ const props = defineProps<{
   novelTo?: string
   /** 展示用的队列阶段。 */
   phase?: QueuePhase
+  /** 正在进行的检查队列操作。 */
+  busyAction?: 'retry' | 'cancel' | null
+  /** 正在提交的审批决定。 */
+  deciding?: ApprovalDecision | null
 }>()
 
 const emit = defineEmits<{
   /** 提交用户审批决定。 */
   decide: [decision: ApprovalDecision]
+  /** 重试受阻的检查。 */
+  retry: []
+  /** 取消检查队列中的审批。 */
+  cancel: []
 }>()
 
 const phaseMeta = computed(() => props.phase ? QUEUE_PHASE_META[props.phase] : null)
+const canRetry = computed(() => props.item.status === 'blocked')
+const canCancel = computed(() => (
+  props.item.status === 'queued'
+  || props.item.status === 'running'
+  || props.item.status === 'blocked'
+))
 </script>
 
 <template>
@@ -121,24 +135,52 @@ const phaseMeta = computed(() => props.phase ? QUEUE_PHASE_META[props.phase] : n
 
     <div class="approval-row__actions">
       <span class="approval-row__source">{{ item.source }}</span>
-
-      <template v-if="item.status === 'pending'">
-        <UButton
-          class="approval-row__reject"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          icon="i-lucide-x"
-          label="驳回"
-          @click="emit('decide', 'rejected')"
-        />
-        <UButton
-          size="sm"
-          icon="i-lucide-check"
-          label="批准入正典"
-          @click="emit('decide', 'approved')"
-        />
-      </template>
+      <div class="approval-row__controls">
+        <template v-if="item.status === 'pending'">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-x"
+            label="驳回"
+            :loading="deciding === 'rejected'"
+            :disabled="Boolean(deciding)"
+            @click="emit('decide', 'rejected')"
+          />
+          <UButton
+            size="sm"
+            icon="i-lucide-check"
+            label="批准入正典"
+            :loading="deciding === 'approved'"
+            :disabled="Boolean(deciding)"
+            @click="emit('decide', 'approved')"
+          />
+        </template>
+        <template v-else>
+          <UButton
+            v-if="canRetry"
+            color="primary"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-rotate-ccw"
+            label="重试检查"
+            :loading="busyAction === 'retry'"
+            :disabled="busyAction === 'cancel'"
+            @click="emit('retry')"
+          />
+          <UButton
+            v-if="canCancel"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-square"
+            label="取消检查"
+            :loading="busyAction === 'cancel'"
+            :disabled="busyAction === 'retry'"
+            @click="emit('cancel')"
+          />
+        </template>
+      </div>
     </div>
   </article>
 </template>
@@ -272,7 +314,11 @@ const phaseMeta = computed(() => props.phase ? QUEUE_PHASE_META[props.phase] : n
   color: var(--ui-text-dimmed);
 }
 
-.approval-row__reject {
+.approval-row__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   margin-left: auto;
 }
 </style>

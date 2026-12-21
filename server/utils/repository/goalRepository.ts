@@ -3,7 +3,8 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { InferColumnsDataTypes } from 'drizzle-orm'
 import { summarizeStatusCounts } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
-import { chapter, goal, novel, task } from '../../database/schema.ts'
+import { approval, chapter, goal, novel, task } from '../../database/schema.ts'
+import { publishRealtimeEvent } from '../realtime.ts'
 
 /** 工单创建输入。 */
 interface CreateGoalInput {
@@ -169,7 +170,7 @@ export async function createGoal(novelId: string, input: CreateGoalInput): Promi
   if (input.chapterId !== null && !(await chapterBelongsToNovel(novelId, input.chapterId))) {
     throw createError({ statusCode: 400, message: '请选择当前作品内的章节' })
   }
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const target = await tx.select({ novelId: novel.id })
       .from(novel)
       .where(eq(novel.externalId, novelId))
@@ -185,6 +186,14 @@ export async function createGoal(novelId: string, input: CreateGoalInput): Promi
       .returning(GOAL_SELECT)
     return toGoal(result[0]!, novelId)
   })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'goal',
+    entityId: created.id,
+    action: 'created'
+  })
+  return created
 }
 
 /** 更新工单。
@@ -226,7 +235,17 @@ export async function updateGoal(
         .where(eq(novel.externalId, novelId)))
     ))
     .returning(GOAL_SELECT)
-  return result[0] ? toGoal(result[0], novelId) : null
+  if (!result[0]) {
+    return null
+  }
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'goal',
+    entityId: goalId,
+    action: 'updated'
+  })
+  return toGoal(result[0], novelId)
 }
 
 /** 完成目标规划。
@@ -249,7 +268,117 @@ export async function completeGoal(
         .where(eq(novel.externalId, novelId)))
     ))
     .returning({ id: goal.id })
-  return result.length > 0
+  if (!result.length) {
+    return false
+  }
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'goal',
+    entityId: goalId,
+    action: 'completed'
+  })
+  return true
+}
+
+/** 取消目标时级联处理的标识。 */
+export interface CancelGoalResult {
+  /** 被取消的任务 ID。 */
+  taskIds: string[]
+  /** 被取消的检查审批 ID。 */
+  approvalIds: string[]
+}
+
+/** 重试目标，将其重新放回规划队列。
+ * @param novelId - 作品 ID
+ * @param goalId - 目标 ID
+ */
+export async function retryGoal(novelId: string, goalId: number): Promise<void> {
+  const result = await db.update(goal)
+    .set({ status: 'queued', summary: '', updatedAt: sql`now()` })
+    .where(and(
+      eq(goal.id, goalId),
+      inArray(goal.status, ['blocked', 'failed', 'cancelled']),
+      inArray(goal.novelId, db.select({ id: novel.id })
+        .from(novel)
+        .where(eq(novel.externalId, novelId)))
+    ))
+    .returning({ id: goal.id })
+  if (result.length > 0) {
+    await publishRealtimeEvent({
+      type: 'queues.changed',
+      novelId,
+      entity: 'goal',
+      entityId: goalId,
+      action: 'retried'
+    })
+    return
+  }
+  if (!(await getGoal(novelId, goalId))) {
+    throw createError({ statusCode: 404, message: '未找到目标' })
+  }
+  throw createError({ statusCode: 409, message: '只有失败、中断或已取消的目标可以重试' })
+}
+
+/** 取消目标，并停止其未完成的任务与检查审批。
+ * @param novelId - 作品 ID
+ * @param goalId - 目标 ID
+ */
+export async function cancelGoal(novelId: string, goalId: number): Promise<CancelGoalResult> {
+  const result = await db.transaction(async (tx) => {
+    const [current] = await tx.select({ status: goal.status })
+      .from(goal)
+      .innerJoin(novel, eq(novel.id, goal.novelId))
+      .where(and(eq(novel.externalId, novelId), eq(goal.id, goalId)))
+      .for('update', { of: goal })
+    if (!current) {
+      throw createError({ statusCode: 404, message: '未找到目标' })
+    }
+    if (!['queued', 'running', 'blocked', 'paused'].includes(current.status)) {
+      throw createError({ statusCode: 409, message: '只有未完成的目标可以取消' })
+    }
+    await tx.update(goal)
+      .set({ status: 'cancelled', summary: '已人工取消', updatedAt: sql`now()` })
+      .where(eq(goal.id, goalId))
+    const cancelledTasks = await tx.update(task)
+      .set({
+        status: 'cancelled',
+        progress: null,
+        summary: '所属目标已取消',
+        updatedAt: sql`now()`
+      })
+      .where(and(
+        eq(task.goalId, goalId),
+        inArray(task.status, ['queued', 'running', 'blocked', 'paused'])
+      ))
+      .returning({ id: task.id })
+    const cancelledApprovals = await tx.update(approval)
+      .set({
+        status: 'rejected',
+        review: '所属目标已取消',
+        checkedAt: sql`now()`,
+        updatedAt: sql`now()`
+      })
+      .where(and(
+        inArray(approval.taskId, tx.select({ id: task.id })
+          .from(task)
+          .where(eq(task.goalId, goalId))),
+        inArray(approval.status, ['queued', 'running', 'blocked'])
+      ))
+      .returning({ id: approval.id })
+    return {
+      taskIds: cancelledTasks.map(row => row.id),
+      approvalIds: cancelledApprovals.map(row => row.id)
+    }
+  })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'goal',
+    entityId: goalId,
+    action: 'cancelled'
+  })
+  return result
 }
 
 /** 删除工单。
@@ -266,7 +395,17 @@ export async function deleteGoal(novelId: string, goalId: number): Promise<boole
           .where(eq(novel.externalId, novelId)))
       ))
       .returning({ id: goal.id })
-    return result.length > 0
+    if (!result.length) {
+      return false
+    }
+    await publishRealtimeEvent({
+      type: 'queues.changed',
+      novelId,
+      entity: 'goal',
+      entityId: goalId,
+      action: 'deleted'
+    })
+    return true
   } catch (error) {
     const code = postgresErrorCode(error)
     if (code === '23001' || code === '23503') {

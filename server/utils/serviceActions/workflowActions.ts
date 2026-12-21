@@ -15,6 +15,7 @@ import {
   task,
   validationRule
 } from '../../database/schema.ts'
+import { publishRealtimeEvent } from '../realtime.ts'
 
 /** 注册workflow Actions。 */
 export function registerWorkflowActions() {
@@ -74,6 +75,13 @@ export function registerWorkflowActions() {
         ],
         status: 'queued'
       })
+      await publishRealtimeEvent({
+        type: 'queues.changed',
+        novelId: context.novelId,
+        entity: 'approval',
+        entityId: id,
+        action: 'created'
+      })
       return { id, status: 'queued' }
     }
   })
@@ -95,6 +103,7 @@ export function registerWorkflowActions() {
       if (!context.taskId || !(await completeTask(context.novelId, context.taskId, input.summary))) {
         throw new Error('当前任务不可完成')
       }
+      wakeModelPool()
       return { id: context.taskId, status: 'done' }
     }
   })
@@ -289,6 +298,13 @@ export function registerWorkflowActions() {
         diff: input.changes,
         status: 'queued'
       })
+      await publishRealtimeEvent({
+        type: 'queues.changed',
+        novelId: context.novelId,
+        entity: 'approval',
+        entityId: id,
+        action: 'created'
+      })
       return { id, status: 'queued' }
     }
   })
@@ -309,12 +325,16 @@ export function registerWorkflowActions() {
      */
     async execute(input, context) {
       if (!context.approvalId) throw new Error('当前没有审批')
-      return completeApprovalReview({
+      const result = await completeApprovalReview({
         novelId: context.novelId,
         approvalId: context.approvalId,
         passed: input.passed,
         summary: input.summary
       })
+      if (!input.passed) {
+        wakeModelPool()
+      }
+      return result
     }
   })
 }

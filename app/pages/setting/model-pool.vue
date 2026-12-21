@@ -20,7 +20,13 @@ const {
   data: modelPool,
   error: poolQueryError,
   refresh: refreshPool
-} = useModelPoolQuery(activeRole)
+} = useModelPoolQuery()
+const {
+  data: queueData,
+  error: queuesQueryError,
+  refresh: refreshQueues
+} = useQueuesQuery()
+const { data: settings } = useWorkspaceSettingsQuery()
 const loadError = computed(() => {
   const error = modelsQueryError.value ?? poolQueryError.value
   return error ? getErrorMessage(error, '加载模型池失败') : ''
@@ -30,9 +36,19 @@ const loadError = computed(() => {
 async function retryLoad() {
   await Promise.all([
     refreshModels(),
-    refreshPool()
+    refreshPool(),
+    refreshQueues()
   ])
 }
+
+const refreshSeconds = computed(() => {
+  const value = settings.value.taskRefreshSeconds
+  return Number.isInteger(value) && value >= 1 && value <= 60 ? value : 5
+})
+
+useIntervalFn(() => {
+  void refreshQueues()
+}, () => refreshSeconds.value * 1000)
 
 const ROLE_META: Record<AgentIdentity, { queue: string, description: string }> = {
   planner: {
@@ -55,15 +71,45 @@ const roleTabs = AGENT_IDENTITIES.map(role => ({
   queue: ROLE_META[role].queue
 }))
 
+const roleEntries = computed(() => modelPool.value.filter(entry => entry.role === activeRole.value))
 const chatModels = computed(() => models.value.filter(model => !model.caps.includes('Embedding')))
-const usedModels = computed(() => new Set(modelPool.value.map(entry => entry.providerModel)))
+const usedModels = computed(() => new Set(roleEntries.value.map(entry => entry.providerModel)))
 const availableModelItems = computed(() => chatModels.value
   .filter(model => !usedModels.value.has(model.id))
   .map(model => ({
     label: `${model.name} · ${model.provider}`,
     value: model.id
   })))
-const totalScale = computed(() => modelPool.value.reduce((total, entry) => total + entry.scale, 0))
+const totalScale = computed(() => roleEntries.value.reduce((total, entry) => total + entry.scale, 0))
+
+const runtime = computed(() => {
+  const statusCounts = activeRole.value === 'planner'
+    ? queueData.value.goals.statusCounts
+    : activeRole.value === 'worker'
+      ? queueData.value.tasks.statusCounts
+      : queueData.value.checkerApprovals.statusCounts
+  return {
+    capacity: totalScale.value,
+    running: statusCounts.running ?? 0,
+    queued: statusCounts.queued ?? 0,
+    blocked: statusCounts.blocked ?? 0
+  }
+})
+
+const runtimeStats = computed(() => [
+  {
+    label: '运行中 / 槽位',
+    value: queuesQueryError.value ? '—' : `${runtime.value.running} / ${runtime.value.capacity}`
+  },
+  {
+    label: '排队中',
+    value: queuesQueryError.value ? '—' : String(runtime.value.queued)
+  },
+  {
+    label: '待人工',
+    value: queuesQueryError.value ? '—' : String(runtime.value.blocked)
+  }
+])
 
 const scaleItems = Array.from({ length: 16 }, (_, index) => ({
   label: `${index + 1} 个副本`,
@@ -82,6 +128,8 @@ const poolForm = reactive<Partial<PoolSchema>>({
 const poolCreating = ref(false)
 const poolUpdatingId = ref<string | null>(null)
 const poolRemovingId = ref<string | null>(null)
+const removeOpen = ref(false)
+const removingTarget = ref<ModelPoolEntryVo | null>(null)
 
 watch(activeRole, () => {
   poolForm.providerModel = ''
@@ -98,7 +146,7 @@ async function createPoolEntry(event: FormSubmitEvent<PoolSchema>) {
         ...event.data
       }
     })
-    await queryCache.invalidateQueries({ key: queryKeys.modelPool() })
+    void queryCache.invalidateQueries({ key: queryKeys.modelPool() })
     poolForm.providerModel = ''
     toast.add({
       title: `已添加到${IDENTITY_LABELS[activeRole.value]}模型池`,
@@ -129,7 +177,7 @@ async function updatePoolScale(entry: ModelPoolEntryVo, scale: number) {
       method: 'PATCH',
       body: { scale }
     })
-    await queryCache.invalidateQueries({ key: queryKeys.modelPool() })
+    void queryCache.invalidateQueries({ key: queryKeys.modelPool() })
   } catch (error) {
     toast.add({
       title: '更新副本数失败',
@@ -141,18 +189,30 @@ async function updatePoolScale(entry: ModelPoolEntryVo, scale: number) {
   }
 }
 
-/** 移除模型池条目。
+/** 打开移除模型池条目确认。
  * @param entry - 模型池条目
  */
-async function removePoolEntry(entry: ModelPoolEntryVo) {
+function askRemovePoolEntry(entry: ModelPoolEntryVo) {
+  removingTarget.value = entry
+  removeOpen.value = true
+}
+
+/** 移除模型池条目。 */
+async function removePoolEntry() {
+  if (!removingTarget.value) {
+    return
+  }
+  const entry = removingTarget.value
   poolRemovingId.value = entry.id
   try {
     await $fetch(`/api/model-pool/${entry.id}`, { method: 'DELETE' })
-    await queryCache.invalidateQueries({ key: queryKeys.modelPool() })
+    void queryCache.invalidateQueries({ key: queryKeys.modelPool() })
     toast.add({
       title: `已移除「${entry.modelName}」`,
       color: 'success'
     })
+    removeOpen.value = false
+    removingTarget.value = null
   } catch (error) {
     toast.add({
       title: '移除模型池条目失败',
@@ -202,6 +262,28 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
 
       <p class="role-description">
         {{ ROLE_META[activeRole].description }}。
+      </p>
+
+      <div
+        v-if="!loadError"
+        class="pool-runtime"
+        aria-live="polite"
+      >
+        <div
+          v-for="stat in runtimeStats"
+          :key="stat.label"
+          class="pool-runtime__item"
+        >
+          <span class="pool-runtime__label">{{ stat.label }}</span>
+          <span class="pool-runtime__value">{{ stat.value }}</span>
+        </div>
+      </div>
+
+      <p
+        v-if="!loadError && !queuesQueryError && runtime.capacity === 0 && runtime.queued > 0"
+        class="pool-warning"
+      >
+        当前池尚未配置模型，排队中的对象不会被领取。
       </p>
 
       <InlineError
@@ -259,7 +341,7 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
         class="pool-summary"
       >
         <span>{{ IDENTITY_LABELS[activeRole] }}</span>
-        <span class="text-dimmed">{{ modelPool.length }} 个模型 · 共 {{ totalScale }} 个副本</span>
+        <span class="text-dimmed">{{ roleEntries.length }} 个模型 · 共 {{ totalScale }} 个副本</span>
       </div>
 
       <div
@@ -277,7 +359,7 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
           </thead>
           <tbody>
             <tr
-              v-for="entry in modelPool"
+              v-for="entry in roleEntries"
               :key="entry.id"
             >
               <td>
@@ -309,11 +391,11 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
                   label="移除"
                   :loading="poolRemovingId === entry.id"
                   :aria-label="`移除 ${entry.modelName}`"
-                  @click="removePoolEntry(entry)"
+                  @click="askRemovePoolEntry(entry)"
                 />
               </td>
             </tr>
-            <tr v-if="!modelPool.length">
+            <tr v-if="!roleEntries.length">
               <td
                 colspan="4"
                 class="pool-table__empty"
@@ -339,6 +421,38 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
         />
       </div>
     </section>
+
+    <UModal
+      v-model:open="removeOpen"
+      title="移除模型池条目"
+    >
+      <template #body>
+        <p
+          v-if="removingTarget"
+          class="text-sm leading-6 text-default"
+        >
+          从{{ IDENTITY_LABELS[removingTarget.role] }}池移除「{{ removingTarget.modelName }}」后，该条目不再领取新对象；正在处理的对象会继续完成。
+        </p>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            label="取消"
+            :disabled="Boolean(poolRemovingId)"
+            @click="removeOpen = false"
+          />
+          <UButton
+            color="error"
+            icon="i-lucide-trash-2"
+            label="移除"
+            :loading="Boolean(poolRemovingId)"
+            @click="removePoolEntry"
+          />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -405,6 +519,40 @@ async function removePoolEntry(entry: ModelPoolEntryVo) {
   font-size: 0.8rem;
   line-height: 1.7;
   color: var(--ui-text-muted);
+}
+
+.pool-runtime {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 0.75rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--ui-border-muted);
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+
+.pool-runtime__item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+}
+
+.pool-runtime__label {
+  color: var(--ui-text-dimmed);
+}
+
+.pool-runtime__value {
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pool-warning {
+  margin: 0.6rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--ui-warning);
 }
 
 .pool-error {

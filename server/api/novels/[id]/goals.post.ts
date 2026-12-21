@@ -5,9 +5,11 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, message: '未找到小说' })
   }
   const body = await readValidatedBody(event, data => goalCreateSchema.parse(data))
-  return createGoal(novelId, {
+  const created = await createGoal(novelId, {
     title: body.title,
     description: body.description,
     chapterId: body.chapterId ?? null
   })
+  wakeModelPool()
+  return created
 })

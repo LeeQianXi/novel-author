@@ -4,7 +4,8 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import type { InferColumnsDataTypes } from 'drizzle-orm'
 import { summarizeStatusCounts } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
-import { goal, novel, task } from '../../database/schema.ts'
+import { approval, goal, novel, task } from '../../database/schema.ts'
+import { publishRealtimeEvent } from '../realtime.ts'
 
 /** 将任务加入身份队列所需的信息。 */
 interface CreateTaskInput {
@@ -154,7 +155,115 @@ export async function pushNovelTask(input: CreateTaskInput): Promise<TaskDto> {
   if (!created) {
     throw new Error('任务写入失败')
   }
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId: input.novelId,
+    entity: 'task',
+    entityId: created.id,
+    action: 'created'
+  })
   return created
+}
+
+/** 取消任务时级联处理的标识。 */
+export interface CancelTaskResult {
+  /** 被取消的检查审批 ID。 */
+  approvalIds: string[]
+}
+
+/** 重试任务，将其重新放回执行队列。
+ * @param novelId - 作品 ID
+ * @param taskId - 任务 ID
+ */
+export async function retryTask(novelId: string, taskId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select({
+      status: task.status,
+      goalStatus: goal.status
+    })
+      .from(task)
+      .innerJoin(novel, eq(novel.id, task.novelId))
+      .innerJoin(goal, and(eq(goal.id, task.goalId), eq(goal.novelId, task.novelId)))
+      .where(and(eq(novel.externalId, novelId), eq(task.id, taskId)))
+      .for('update', { of: task })
+    if (!current) {
+      throw createError({ statusCode: 404, message: '未找到任务' })
+    }
+    if (!['blocked', 'failed', 'cancelled'].includes(current.status)) {
+      throw createError({ statusCode: 409, message: '只有失败、中断或已取消的任务可以重试' })
+    }
+    if (current.goalStatus === 'cancelled') {
+      throw createError({ statusCode: 409, message: '所属目标已取消，请先重试目标' })
+    }
+    await tx.update(task)
+      .set({ status: 'queued', progress: null, summary: '', updatedAt: sql`now()` })
+      .where(eq(task.id, taskId))
+    // 任务重试后旧检查申请对应的是上次执行，保留记录但不再允许重试复用。
+    await tx.update(approval)
+      .set({
+        status: 'rejected',
+        review: '所属任务已重试，原检查申请作废',
+        checkedAt: sql`now()`,
+        updatedAt: sql`now()`
+      })
+      .where(and(eq(approval.taskId, taskId), eq(approval.status, 'blocked')))
+  })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'task',
+    entityId: taskId,
+    action: 'retried'
+  })
+}
+
+/** 取消任务，并停止其进行中的检查审批。
+ * @param novelId - 作品 ID
+ * @param taskId - 任务 ID
+ */
+export async function cancelTask(novelId: string, taskId: string): Promise<CancelTaskResult> {
+  const result = await db.transaction(async (tx) => {
+    const [current] = await tx.select({ status: task.status })
+      .from(task)
+      .innerJoin(novel, eq(novel.id, task.novelId))
+      .where(and(eq(novel.externalId, novelId), eq(task.id, taskId)))
+      .for('update', { of: task })
+    if (!current) {
+      throw createError({ statusCode: 404, message: '未找到任务' })
+    }
+    if (!['queued', 'running', 'blocked', 'paused'].includes(current.status)) {
+      throw createError({ statusCode: 409, message: '只有未完成的任务可以取消' })
+    }
+    await tx.update(task)
+      .set({
+        status: 'cancelled',
+        progress: null,
+        summary: '已人工取消',
+        updatedAt: sql`now()`
+      })
+      .where(eq(task.id, taskId))
+    const cancelledApprovals = await tx.update(approval)
+      .set({
+        status: 'rejected',
+        review: '所属任务已取消',
+        checkedAt: sql`now()`,
+        updatedAt: sql`now()`
+      })
+      .where(and(
+        eq(approval.taskId, taskId),
+        inArray(approval.status, ['queued', 'running', 'blocked'])
+      ))
+      .returning({ id: approval.id })
+    return { approvalIds: cancelledApprovals.map(row => row.id) }
+  })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'task',
+    entityId: taskId,
+    action: 'cancelled'
+  })
+  return result
 }
 
 /** 完成任务。
@@ -182,5 +291,15 @@ export async function completeTask(
         .where(eq(novel.externalId, novelId)))
     ))
     .returning({ id: task.id })
-  return result.length > 0
+  if (!result.length) {
+    return false
+  }
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'task',
+    entityId: taskId,
+    action: 'completed'
+  })
+  return true
 }

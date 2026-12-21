@@ -4,6 +4,7 @@ import type { InferColumnsDataTypes } from 'drizzle-orm'
 import { CHECKER_APPROVAL_STATUSES, summarizeStatusCounts, USER_APPROVAL_STATUSES } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
 import { approval, chapter, novel, task } from '../../database/schema.ts'
+import { publishRealtimeEvent } from '../realtime.ts'
 
 const APPROVAL_SELECT = {
   id: approval.id,
@@ -84,6 +85,10 @@ export async function listQueueApprovals(
 ): Promise<QueueBucketDto<ApprovalDto, ApprovalStatus>> {
   const statuses = scope === 'checker' ? CHECKER_APPROVAL_STATUSES : USER_APPROVAL_STATUSES
   const conditions = [inArray(approval.status, [...statuses])]
+  if (scope === 'user') {
+    // 人工取消检查的审批复用 rejected 存储但不属于用户审批记录。
+    conditions.push(sql`(${approval.status} <> 'rejected' or ${approval.decidedAt} is not null)`)
+  }
   if (novelId) conditions.push(eq(novel.externalId, novelId))
   const where = and(...conditions)
 
@@ -129,18 +134,20 @@ export async function listQueueApprovals(
  * @param decision - decision
  */
 export async function decideApproval(id: string, decision: ApprovalDecision) {
-  return db.transaction(async (tx) => {
+  const novelExternalId = await db.transaction(async (tx) => {
     const locked = await tx.select({
       novelId: approval.novelId,
+      novelExternalId: novel.externalId,
       kind: approval.kind,
       diff: approval.diff
     })
       .from(approval)
+      .innerJoin(novel, eq(novel.id, approval.novelId))
       .where(and(eq(approval.id, id), eq(approval.status, 'pending')))
-      .for('update')
+      .for('update', { of: approval })
     const current = locked[0]
     if (!current) {
-      return false
+      return null
     }
     if (decision === 'approved') {
       if (current.kind !== 'chapter_submit') {
@@ -167,7 +174,90 @@ export async function decideApproval(id: string, decision: ApprovalDecision) {
     await tx.update(approval)
       .set({ status: decision, decidedAt: sql`now()`, updatedAt: sql`now()` })
       .where(eq(approval.id, id))
-    return true
+    return current.novelExternalId
+  })
+  if (!novelExternalId) {
+    return false
+  }
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId: novelExternalId,
+    entity: 'approval',
+    entityId: id,
+    action: 'decided'
+  })
+  return true
+}
+
+/** 重试受阻的检查审批，将其重新放回检查队列。
+ * @param novelId - 作品 ID
+ * @param approvalId - 审批 ID
+ */
+export async function retryApproval(novelId: string, approvalId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select({
+      status: approval.status,
+      taskStatus: task.status
+    })
+      .from(approval)
+      .innerJoin(novel, eq(novel.id, approval.novelId))
+      .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
+      .where(and(eq(novel.externalId, novelId), eq(approval.id, approvalId)))
+      .for('update', { of: approval })
+    if (!current) {
+      throw createError({ statusCode: 404, message: '未找到审批' })
+    }
+    if (current.status !== 'blocked') {
+      throw createError({ statusCode: 409, message: '只有检查受阻的审批可以重试' })
+    }
+    if (current.taskStatus !== 'done') {
+      throw createError({ statusCode: 409, message: '来源任务尚未完成，请先重试任务' })
+    }
+    await tx.update(approval)
+      .set({ status: 'queued', review: '', checkedAt: null, updatedAt: sql`now()` })
+      .where(eq(approval.id, approvalId))
+  })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'approval',
+    entityId: approvalId,
+    action: 'retried'
+  })
+}
+
+/** 取消检查中的审批，不再进入用户审批。
+ * @param novelId - 作品 ID
+ * @param approvalId - 审批 ID
+ */
+export async function cancelApproval(novelId: string, approvalId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select({ status: approval.status })
+      .from(approval)
+      .innerJoin(novel, eq(novel.id, approval.novelId))
+      .where(and(eq(novel.externalId, novelId), eq(approval.id, approvalId)))
+      .for('update', { of: approval })
+    if (!current) {
+      throw createError({ statusCode: 404, message: '未找到审批' })
+    }
+    if (!['queued', 'running', 'blocked'].includes(current.status)) {
+      throw createError({ statusCode: 409, message: '只有检查队列中的审批可以取消' })
+    }
+    await tx.update(approval)
+      .set({
+        status: 'rejected',
+        review: '已人工取消检查',
+        checkedAt: sql`now()`,
+        updatedAt: sql`now()`
+      })
+      .where(eq(approval.id, approvalId))
+  })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId,
+    entity: 'approval',
+    entityId: approvalId,
+    action: 'cancelled'
   })
 }
 
@@ -187,7 +277,7 @@ export interface CompleteApprovalReviewInput {
 }
 
 export async function completeApprovalReview(input: CompleteApprovalReviewInput): Promise<ApprovalReviewResultDto> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const locked = await tx.select({
       novelId: approval.novelId,
       taskId: approval.taskId
@@ -239,4 +329,12 @@ export async function completeApprovalReview(input: CompleteApprovalReviewInput)
     if (!requeued.length) throw new Error('原任务状态已变化，无法退回修改')
     return { id: input.approvalId, status: 'changes_requested' as const, taskId: current.taskId }
   })
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId: input.novelId,
+    entity: 'approval',
+    entityId: input.approvalId,
+    action: result.status === 'pending' ? 'pending_review' : 'changes_requested'
+  })
+  return result
 }

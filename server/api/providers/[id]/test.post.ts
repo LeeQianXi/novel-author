@@ -13,6 +13,7 @@ export default defineEventHandler(async (event) => {
     }
     const result = await fetchProviderModels(provider, apiKey)
     await setProviderConnectionStatus(providerId, true)
+    wakeModelPool()
     return {
       latencyMs: result.latencyMs,
       modelCount: result.models.length

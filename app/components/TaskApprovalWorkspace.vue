@@ -6,6 +6,7 @@ import {
   taskQueuePhase,
   userApprovalPhase
 } from '#shared/utils/queue'
+import type { TaskStatus } from '#shared/types/enums'
 import type { ApprovalVo, GoalVo } from '~/types/vo'
 import { buildQueueList, QUEUE_PHASE_META } from '~/utils/taskQueue'
 
@@ -166,8 +167,8 @@ const { mutateAsync: decideMutation } = useMutation({
     body: { decision: input.decision }
   }),
   /** 处理审批决定成功后的缓存刷新。 */
-  async onSuccess(_result, input) {
-    await Promise.all([
+  onSuccess(_result, input) {
+    void Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.approvals(input.novelId) }),
       queryCache.invalidateQueries({ key: queryKeys.queues(input.novelId) }),
       queryCache.invalidateQueries({ key: queryKeys.queues() }),
@@ -176,8 +177,19 @@ const { mutateAsync: decideMutation } = useMutation({
   }
 })
 
+const deciding = ref<{ id: string, decision: ApprovalDecision } | null>(null)
+
+/** 获取审批条目正在提交的决定。 */
+function decidingDecision(item: ApprovalVo): ApprovalDecision | null {
+  return deciding.value?.id === item.id ? deciding.value.decision : null
+}
+
 /** 提交用户审批决定。 */
 async function decide(item: ApprovalVo, decision: ApprovalDecision) {
+  if (deciding.value) {
+    return
+  }
+  deciding.value = { id: item.id, decision }
   try {
     await decideMutation({ novelId: item.novelId, id: item.id, decision })
     toast.add({
@@ -190,7 +202,118 @@ async function decide(item: ApprovalVo, decision: ApprovalDecision) {
       description: getErrorMessage(error, '请稍后重试'),
       color: 'error'
     })
+  } finally {
+    deciding.value = null
   }
+}
+
+const RETRYABLE_TASK_STATUSES: readonly TaskStatus[] = ['blocked', 'failed', 'cancelled']
+const CANCELLABLE_TASK_STATUSES: readonly TaskStatus[] = ['queued', 'running', 'blocked', 'paused']
+
+/** 判断任务类状态是否可重试。 */
+function canRetryTaskStatus(status: TaskStatus) {
+  return RETRYABLE_TASK_STATUSES.includes(status)
+}
+
+/** 判断任务类状态是否可取消。 */
+function canCancelTaskStatus(status: TaskStatus) {
+  return CANCELLABLE_TASK_STATUSES.includes(status)
+}
+
+type QueueEntryKind = 'goal' | 'task' | 'approval'
+type QueueAction = 'retry' | 'cancel'
+interface QueueControlInput {
+  novelId: string
+  kind: QueueEntryKind
+  id: string | number
+  action: QueueAction
+}
+
+const actingKey = ref<string | null>(null)
+
+/** 生成队列操作加载键。 */
+function actionKey(kind: QueueEntryKind, id: string | number, action: QueueAction) {
+  return `${kind}:${id}:${action}`
+}
+
+/** 判断某个队列操作是否正在执行。 */
+function actionLoading(kind: QueueEntryKind, id: string | number, action: QueueAction) {
+  return actingKey.value === actionKey(kind, id, action)
+}
+
+/** 判断某个队列操作是否应因其他操作执行中而禁用。 */
+function actionDisabled(kind: QueueEntryKind, id: string | number, action: QueueAction) {
+  return Boolean(actingKey.value) && !actionLoading(kind, id, action)
+}
+
+const { mutateAsync: controlMutation } = useMutation({
+  mutation: (input: QueueControlInput) => {
+    const base = input.kind === 'goal'
+      ? `/api/novels/${input.novelId}/goals/${input.id}`
+      : input.kind === 'task'
+        ? `/api/novels/${input.novelId}/tasks/${input.id}`
+        : `/api/novels/${input.novelId}/approvals/${input.id}`
+    return $fetch(`${base}/${input.action}`, { method: 'POST' })
+  },
+  /** 处理队列操作成功后的缓存刷新。 */
+  onSuccess(_result, input) {
+    void Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.goals(input.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.tasks(input.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.approvals(input.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.queues(input.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.queues() }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
+})
+
+/** 重试或取消队列对象。 */
+async function runQueueControl(
+  kind: QueueEntryKind,
+  item: { novelId: string, id: string | number, hasTasks?: boolean },
+  action: QueueAction
+) {
+  if (actingKey.value) {
+    return
+  }
+  actingKey.value = actionKey(kind, item.id, action)
+  try {
+    await controlMutation({
+      novelId: item.novelId,
+      kind,
+      id: item.id,
+      action
+    })
+    const label = kind === 'goal' ? '目标' : kind === 'task' ? '任务' : '审批'
+    toast.add({
+      title: action === 'retry'
+        ? `已重试${label}`
+        : kind === 'goal' && item.hasTasks
+          ? '已取消目标及其未完成任务'
+          : `已取消${label}`,
+      color: action === 'retry' ? 'success' : 'neutral'
+    })
+  } catch (error) {
+    toast.add({
+      title: action === 'retry' ? '重试失败' : '取消失败',
+      description: getErrorMessage(error, '请稍后重试'),
+      color: 'error'
+    })
+  } finally {
+    actingKey.value = null
+  }
+}
+
+/** 获取审批条目正在执行的操作。 */
+function approvalBusyAction(item: ApprovalVo): QueueAction | null {
+  if (actionLoading('approval', item.id, 'retry')) {
+    return 'retry'
+  }
+  if (actionLoading('approval', item.id, 'cancel')) {
+    return 'cancel'
+  }
+  return null
 }
 
 const goalFormOpen = ref(false)
@@ -219,8 +342,8 @@ const { mutateAsync: deleteGoalMutation, isLoading: deleteGoalLoading } = useMut
     method: 'DELETE'
   }),
   /** 处理删除工单成功后的缓存刷新。 */
-  async onSuccess() {
-    await Promise.all([
+  onSuccess() {
+    void Promise.all([
       queryCache.invalidateQueries({ key: queryKeys.goals(scopedNovelId.value) }),
       queryCache.invalidateQueries({ key: queryKeys.queues(scopedNovelId.value) }),
       queryCache.invalidateQueries({ key: queryKeys.queues() }),
@@ -375,24 +498,48 @@ async function removeGoal() {
                         完成 {{ goal.updatedAtLabel }}
                       </time>
                       <div
-                        v-if="scoped && goal.status === 'queued' && !goal.hasTasks"
+                        v-if="(scoped && goal.status === 'queued' && !goal.hasTasks) || canRetryTaskStatus(goal.status) || canCancelTaskStatus(goal.status)"
                         class="queue-row__actions"
                       >
+                        <template v-if="scoped && goal.status === 'queued' && !goal.hasTasks">
+                          <UButton
+                            icon="i-lucide-pencil"
+                            color="neutral"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="编辑目标"
+                            @click="openGoalForm(goal)"
+                          />
+                          <UButton
+                            icon="i-lucide-trash-2"
+                            color="error"
+                            variant="ghost"
+                            size="sm"
+                            aria-label="删除目标"
+                            @click="askDeleteGoal(goal)"
+                          />
+                        </template>
                         <UButton
-                          icon="i-lucide-pencil"
+                          v-if="canRetryTaskStatus(goal.status)"
+                          icon="i-lucide-rotate-ccw"
+                          color="primary"
+                          variant="ghost"
+                          size="sm"
+                          label="重试"
+                          :loading="actionLoading('goal', goal.id, 'retry')"
+                          :disabled="actionDisabled('goal', goal.id, 'retry')"
+                          @click="runQueueControl('goal', goal, 'retry')"
+                        />
+                        <UButton
+                          v-if="canCancelTaskStatus(goal.status)"
+                          icon="i-lucide-square"
                           color="neutral"
                           variant="ghost"
                           size="sm"
-                          aria-label="编辑目标"
-                          @click="openGoalForm(goal)"
-                        />
-                        <UButton
-                          icon="i-lucide-trash-2"
-                          color="error"
-                          variant="ghost"
-                          size="sm"
-                          aria-label="删除目标"
-                          @click="askDeleteGoal(goal)"
+                          label="取消"
+                          :loading="actionLoading('goal', goal.id, 'cancel')"
+                          :disabled="actionDisabled('goal', goal.id, 'cancel')"
+                          @click="runQueueControl('goal', goal, 'cancel')"
                         />
                       </div>
                     </div>
@@ -474,6 +621,33 @@ async function removeGoal() {
                       >
                         进度 {{ task.progress }}%
                       </span>
+                      <div
+                        v-if="canRetryTaskStatus(task.status) || canCancelTaskStatus(task.status)"
+                        class="queue-row__actions"
+                      >
+                        <UButton
+                          v-if="canRetryTaskStatus(task.status)"
+                          icon="i-lucide-rotate-ccw"
+                          color="primary"
+                          variant="ghost"
+                          size="sm"
+                          label="重试"
+                          :loading="actionLoading('task', task.id, 'retry')"
+                          :disabled="actionDisabled('task', task.id, 'retry')"
+                          @click="runQueueControl('task', task, 'retry')"
+                        />
+                        <UButton
+                          v-if="canCancelTaskStatus(task.status)"
+                          icon="i-lucide-square"
+                          color="neutral"
+                          variant="ghost"
+                          size="sm"
+                          label="取消"
+                          :loading="actionLoading('task', task.id, 'cancel')"
+                          :disabled="actionDisabled('task', task.id, 'cancel')"
+                          @click="runQueueControl('task', task, 'cancel')"
+                        />
+                      </div>
                     </div>
                   </article>
                 </QueueSection>
@@ -502,6 +676,9 @@ async function removeGoal() {
                     :phase="checkerApprovalPhase(item.status)"
                     :novel-title="scoped ? undefined : queueNovelTitle(item.novelId, item.novelTitle)"
                     :novel-to="scoped ? undefined : novelTasksPath(item.novelId, 'checker')"
+                    :busy-action="approvalBusyAction(item)"
+                    @retry="runQueueControl('approval', item, 'retry')"
+                    @cancel="runQueueControl('approval', item, 'cancel')"
                   />
                 </QueueSection>
               </div>
@@ -529,6 +706,7 @@ async function removeGoal() {
                     :phase="userApprovalPhase(item.status)"
                     :novel-title="scoped ? undefined : queueNovelTitle(item.novelId, item.novelTitle)"
                     :novel-to="scoped ? undefined : novelTasksPath(item.novelId, 'approvals')"
+                    :deciding="decidingDecision(item)"
                     @decide="decision => decide(item, decision)"
                   />
                 </QueueSection>

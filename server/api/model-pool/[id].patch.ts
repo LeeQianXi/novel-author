@@ -6,5 +6,6 @@ export default defineEventHandler(async (event) => {
   if (!updated) {
     throw createError({ statusCode: 404, message: '模型池条目不存在' })
   }
+  wakeModelPool()
   return { ok: true }
 })

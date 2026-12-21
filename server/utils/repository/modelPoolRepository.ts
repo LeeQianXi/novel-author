@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { asc, eq, sql } from 'drizzle-orm'
 import { db } from '../../database/client.ts'
 import { modelPool, provider, providerModel } from '../../database/schema.ts'
+import { publishRealtimeEvent } from '../realtime.ts'
 
 /** 模型池查询返回的数据库记录。 */
 interface ModelPoolRecord {
@@ -125,6 +126,7 @@ export async function createModelPoolEntry(input: CreateModelPoolEntryDto): Prom
   if (!created) {
     throw new Error('模型池条目创建失败')
   }
+  await publishRealtimeEvent({ type: 'model-pool.changed', entryId: id, action: 'created' })
   return created
 }
 
@@ -140,7 +142,9 @@ export async function updateModelPoolEntry(
     .set({ scale: input.scale, updatedAt: sql`now()` })
     .where(eq(modelPool.id, id))
     .returning({ id: modelPool.id })
-  return result.length > 0
+  if (result.length === 0) return false
+  await publishRealtimeEvent({ type: 'model-pool.changed', entryId: id, action: 'updated' })
+  return true
 }
 
 /** 删除模型池条目。
@@ -150,5 +154,7 @@ export async function deleteModelPoolEntry(id: string): Promise<boolean> {
   const result = await db.delete(modelPool)
     .where(eq(modelPool.id, id))
     .returning({ id: modelPool.id })
-  return result.length > 0
+  if (result.length === 0) return false
+  await publishRealtimeEvent({ type: 'model-pool.changed', entryId: id, action: 'deleted' })
+  return true
 }

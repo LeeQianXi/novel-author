@@ -6,6 +6,13 @@ import { generateText, hasToolCall, stepCountIs } from 'ai'
 import { db } from '../database/client'
 import * as schema from '../database/schema'
 import { approval, goal, modelPool, novel, task } from '../database/schema'
+import {
+  abortAllModelPoolRuns,
+  registerActiveModelPoolRun,
+  setModelPoolWakeHandler,
+  type ModelPoolAbortReason
+} from './modelPoolCoordinator'
+import { publishRealtimeEvent } from './realtime.ts'
 
 /** 数据库事务类型。 */
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -90,6 +97,44 @@ interface Claimed {
 }
 
 const POLL_INTERVAL = 2000
+const DEFAULT_RUN_TIMEOUT_MS = 10 * 60 * 1000
+
+/** 解析单次模型执行超时毫秒数。
+ */
+function resolveRunTimeoutMs() {
+  const raw = process.env.MODEL_POOL_RUN_TIMEOUT_MS
+  if (!raw) {
+    return DEFAULT_RUN_TIMEOUT_MS
+  }
+  const value = Number(raw)
+  if (!Number.isFinite(value) || value < 1000) {
+    console.warn('[model-pool] MODEL_POOL_RUN_TIMEOUT_MS 无效，使用默认超时')
+    return DEFAULT_RUN_TIMEOUT_MS
+  }
+  return Math.trunc(value)
+}
+
+/** 将中止原因或异常转换为可读的失败说明。
+ * @param error - 原始异常
+ * @param reason - 中止原因
+ * @param timeoutMs - 超时毫秒数
+ */
+function failureMessage(error: unknown, reason: ModelPoolAbortReason | null, timeoutMs: number) {
+  if (reason === 'timeout') {
+    return `模型执行超时（超过 ${Math.max(1, Math.round(timeoutMs / 1000))} 秒），已中止，可人工重试`
+  }
+  if (reason === 'disconnect') {
+    return '数据库连接中断，执行已中止，可人工重试'
+  }
+  if (reason === 'shutdown') {
+    return '服务停止，执行已中止，可人工重试'
+  }
+  if (reason === 'cancel') {
+    return '执行已人工取消'
+  }
+  const message = error instanceof Error ? error.message : ''
+  return (message || 'Agent 执行失败').slice(0, 10000)
+}
 
 /** 生成池对象锁的键。
  * @param kind - 对象类型
@@ -233,6 +278,13 @@ async function claimItem(entry: ResolvedPoolEntry, slot: number): Promise<Claime
     })
     if (!item) return null
     claimed = true
+    await publishRealtimeEvent({
+      type: 'queues.changed',
+      novelId: item.novelId,
+      entity: item.kind,
+      entityId: item.id,
+      action: 'claimed'
+    })
     return { connection, entry, item }
   } finally {
     if (!claimed) await connection.end().catch(() => {})
@@ -319,7 +371,7 @@ async function assertCompleted(item: ClaimedItem) {
 async function runItem(entry: ResolvedPoolEntry, item: ClaimedItem, signal: AbortSignal) {
   const identity = identityOf(item)
   // 每次领取都创建独立动作范围，只注入本对象所属小说、队列上下文与身份。
-  const scope = getActionService().forContext(
+  const scope = actionService.forContext(
     item.kind === 'goal'
       ? { novelId: item.novelId, identity, goalId: item.id, taskId: null, approvalId: null }
       : item.kind === 'task'
@@ -327,11 +379,16 @@ async function runItem(entry: ResolvedPoolEntry, item: ClaimedItem, signal: Abor
         : { novelId: item.novelId, identity, goalId: item.goalId, taskId: item.taskId, approvalId: item.id }
   )
   const finishTool = completionTool(item.kind)
-  const model = await resolveLanguageModel(modelGlobalId(entry.providerId, entry.modelId))
   const startedAt = Date.now()
-  let result
+  let inputTokens = 0
+  let outputTokens = 0
   try {
-    result = await generateText({
+    if (signal.aborted) {
+      throw new Error('执行已中止')
+    }
+    // 模型、消息与工具集均为本次领取新建，避免跨对象复用上下文。
+    const model = await resolveLanguageModel(modelGlobalId(entry.providerId, entry.modelId))
+    const result = await generateText({
       model,
       instructions: `${getIdentityPrompt(identity)}\n\n处理当前池中的对象，完成后调用 ${finishTool} 结束。`,
       messages: [{ role: 'user', content: buildAssignment(item) }],
@@ -339,17 +396,24 @@ async function runItem(entry: ResolvedPoolEntry, item: ClaimedItem, signal: Abor
       stopWhen: [hasToolCall(finishTool), stepCountIs(30)],
       abortSignal: signal
     })
+    inputTokens = result.usage?.inputTokens ?? 0
+    outputTokens = result.usage?.outputTokens ?? 0
+    await assertCompleted(item)
   } catch (error) {
-    await logCall(entry, item, { inputTokens: 0, outputTokens: 0, latencyMs: Date.now() - startedAt, success: false })
+    await logCall(entry, item, {
+      inputTokens,
+      outputTokens,
+      latencyMs: Date.now() - startedAt,
+      success: false
+    })
     throw error
   }
   await logCall(entry, item, {
-    inputTokens: result.usage?.inputTokens ?? 0,
-    outputTokens: result.usage?.outputTokens ?? 0,
+    inputTokens,
+    outputTokens,
     latencyMs: Date.now() - startedAt,
     success: true
   })
-  await assertCompleted(item)
 }
 
 /** 将失去执行锁的运行中对象转为待人工处理。 */
@@ -357,24 +421,30 @@ async function recoverOrphanItems() {
   // 锁已释放但仍在运行的对象可能产生过副作用，转待人工检查后再重试。
   const running = await db.select({
     kind: sql<ClaimedItem['kind']>`'goal'::text`,
-    id: sql<string>`${goal.id}::text`
+    id: sql<string>`${goal.id}::text`,
+    novelId: novel.externalId
   })
     .from(goal)
+    .innerJoin(novel, eq(novel.id, goal.novelId))
     .where(eq(goal.status, 'running'))
     .unionAll(
       db.select({
         kind: sql<ClaimedItem['kind']>`'task'::text`,
-        id: task.id
+        id: task.id,
+        novelId: novel.externalId
       })
         .from(task)
+        .innerJoin(novel, eq(novel.id, task.novelId))
         .where(eq(task.status, 'running'))
     )
     .unionAll(
       db.select({
         kind: sql<ClaimedItem['kind']>`'approval'::text`,
-        id: approval.id
+        id: approval.id,
+        novelId: novel.externalId
       })
         .from(approval)
+        .innerJoin(novel, eq(novel.id, approval.novelId))
         .where(eq(approval.status, 'running'))
     )
   if (!running.length) return
@@ -384,43 +454,70 @@ async function recoverOrphanItems() {
   try {
     for (const item of running) {
       const lockKey = objectLockKey(item.kind, item.id)
-      const lock = await connectionDb.execute<{ locked: boolean }>(
-        sql`select pg_try_advisory_lock(hashtextextended(${lockKey}, 0)) as locked`
-      )
-      if (!lock.rows[0]?.locked) continue
+      let locked = false
       try {
+        const lock = await connectionDb.execute<{ locked: boolean }>(
+          sql`select pg_try_advisory_lock(hashtextextended(${lockKey}, 0)) as locked`
+        )
+        locked = Boolean(lock.rows[0]?.locked)
+        if (!locked) continue
+        let changed = false
         if (item.kind === 'goal') {
-          await connectionDb.update(goal)
+          const updated = await connectionDb.update(goal)
             .set({
               status: 'blocked',
               summary: '运行中断，请检查已产生的变更后重试',
               updatedAt: sql`now()`
             })
             .where(and(eq(goal.id, Number(item.id)), eq(goal.status, 'running')))
+            .returning({ id: goal.id })
+          changed = updated.length > 0
         } else if (item.kind === 'task') {
-          await connectionDb.update(task)
+          const updatedTask = await connectionDb.update(task)
             .set({
               status: 'blocked',
               summary: '运行中断，请检查已产生的变更后重试',
               updatedAt: sql`now()`
             })
             .where(and(eq(task.id, item.id), eq(task.status, 'running')))
-          await connectionDb.update(approval)
-            .set({ status: 'blocked', updatedAt: sql`now()` })
+            .returning({ id: task.id })
+          const updatedApprovals = await connectionDb.update(approval)
+            .set({
+              status: 'blocked',
+              review: '来源任务运行中断，请先重试任务',
+              updatedAt: sql`now()`
+            })
             .where(and(eq(approval.taskId, item.id), inArray(approval.status, ['queued', 'running'])))
+            .returning({ id: approval.id })
+          changed = updatedTask.length > 0 || updatedApprovals.length > 0
         } else {
-          await connectionDb.update(approval)
+          const updatedApprovals = await connectionDb.update(approval)
             .set({
               status: 'blocked',
               review: '运行中断，请检查已产生的变更后重试',
               updatedAt: sql`now()`
             })
             .where(and(eq(approval.id, item.id), eq(approval.status, 'running')))
+            .returning({ id: approval.id })
+          changed = updatedApprovals.length > 0
         }
+        if (changed) {
+          await publishRealtimeEvent({
+            type: 'queues.changed',
+            novelId: item.novelId,
+            entity: item.kind,
+            entityId: item.id,
+            action: 'recovered'
+          })
+        }
+      } catch (error) {
+        console.error('[model-pool] 恢复中断对象失败', { kind: item.kind, id: item.id }, error)
       } finally {
-        await connectionDb.execute(
-          sql`select pg_advisory_unlock(hashtextextended(${lockKey}, 0))`
-        )
+        if (locked) {
+          await connectionDb.execute(
+            sql`select pg_advisory_unlock(hashtextextended(${lockKey}, 0))`
+          ).catch(error => console.error('[model-pool] 释放恢复锁失败', error))
+        }
       }
     }
   } finally {
@@ -428,115 +525,234 @@ async function recoverOrphanItems() {
   }
 }
 
+/** 统计各角色当前可派发的队列数量。 */
+async function loadRoleDemands() {
+  const rows = await db.select({
+    role: sql<AgentIdentity>`'planner'::text`,
+    count: sql<number>`count(*)::int`
+  })
+    .from(goal)
+    .where(eq(goal.status, 'queued'))
+    .unionAll(
+      db.select({
+        role: sql<AgentIdentity>`'worker'::text`,
+        count: sql<number>`count(*)::int`
+      })
+        .from(task)
+        .where(eq(task.status, 'queued'))
+    )
+    .unionAll(
+      db.select({
+        role: sql<AgentIdentity>`'checker'::text`,
+        count: sql<number>`count(*)::int`
+      })
+        .from(approval)
+        .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
+        .where(and(eq(approval.status, 'queued'), eq(task.status, 'done')))
+    )
+  const demands = new Map<AgentIdentity, number>()
+  for (const row of rows) {
+    if (row.count > 0) {
+      demands.set(row.role, row.count)
+    }
+  }
+  return demands
+}
+
+/** 将执行失败的对象转为待人工处理，并保留可读原因。
+ * @param item - 处理对象
+ * @param message - 失败说明
+ */
+async function markItemBlocked(item: ClaimedItem, message: string) {
+  if (item.kind === 'goal') {
+    await db.update(goal)
+      .set({ status: 'blocked', summary: message, updatedAt: sql`now()` })
+      .where(and(eq(goal.id, item.id), eq(goal.status, 'running')))
+  } else if (item.kind === 'task') {
+    await db.update(task)
+      .set({ status: 'blocked', summary: message, updatedAt: sql`now()` })
+      .where(and(eq(task.id, item.id), eq(task.status, 'running')))
+    await db.update(approval)
+      .set({
+        status: 'blocked',
+        review: '来源任务执行未完成，请先重试任务',
+        updatedAt: sql`now()`
+      })
+      .where(and(eq(approval.taskId, item.id), inArray(approval.status, ['queued', 'running'])))
+  } else {
+    await db.update(approval)
+      .set({ status: 'blocked', review: message, updatedAt: sql`now()` })
+      .where(and(eq(approval.id, item.id), eq(approval.status, 'running')))
+  }
+  await publishRealtimeEvent({
+    type: 'queues.changed',
+    novelId: item.novelId,
+    entity: item.kind,
+    entityId: item.id,
+    action: 'blocked'
+  })
+}
+
 /** 启动模型池轮询，返回服务关闭时的清理函数。 */
 export function startModelPool() {
-  // 活跃槽位只保存本次运行的取消信号和执行过程，结束后移除。
-  const active = new Map<string, { controller: AbortController, promise: Promise<void> }>()
+  // 活跃槽位只保存本次运行的执行过程，结束后移除；对象级中止由协调器管理。
+  const active = new Map<string, Promise<void>>()
+  const runTimeoutMs = resolveRunTimeoutMs()
   let stopped = false
-  let polling = false
+  let pendingPoll = false
+  let pollTask: Promise<void> | null = null
   let lastRecovery = 0
 
-  /** poll。 */
-  async function poll() {
-    if (stopped || polling) return
-    polling = true
+  /** 执行单个槽位的领取与处理。 */
+  async function executeSlot(entry: ResolvedPoolEntry, slot: number) {
+    const claim = await claimItem(entry, slot)
+    if (!claim) {
+      return
+    }
+    const controller = new AbortController()
+    let abortReason: ModelPoolAbortReason | null = null
+    const abortWith = (reason: ModelPoolAbortReason) => {
+      if (abortReason) {
+        return
+      }
+      abortReason = reason
+      controller.abort(reason)
+    }
+    const disposeActive = registerActiveModelPoolRun(claim.item.kind, claim.item.id, abortWith)
+    const timeout = setTimeout(() => abortWith('timeout'), runTimeoutMs)
+    timeout.unref()
+    const onDisconnect = () => abortWith('disconnect')
+    claim.connection.on('error', onDisconnect)
+    if (stopped) {
+      abortWith('shutdown')
+    }
     try {
-      if (Date.now() - lastRecovery > 30000) {
-        await recoverOrphanItems()
-        lastRecovery = Date.now()
-      }
-      const queued = await db.select({ role: sql<AgentIdentity>`'planner'::text` })
-        .from(goal)
-        .where(eq(goal.status, 'queued'))
-        .union(
-          db.select({ role: sql<AgentIdentity>`'worker'::text` })
-            .from(task)
-            .where(eq(task.status, 'queued'))
-        )
-        .union(
-          db.select({ role: sql<AgentIdentity>`'checker'::text` })
-            .from(approval)
-            .innerJoin(task, and(eq(task.id, approval.taskId), eq(task.novelId, approval.novelId)))
-            .where(and(eq(approval.status, 'queued'), eq(task.status, 'done')))
-        )
-      const pendingRoles = queued.map(row => row.role)
-      if (!pendingRoles.length) return
-      const entries = await db.select({
-        id: modelPool.id,
-        role: modelPool.role,
-        providerModel: modelPool.providerModel,
-        scale: modelPool.scale
-      })
-        .from(modelPool)
-        .where(inArray(modelPool.role, pendingRoles))
-      const resolvedEntries: ResolvedPoolEntry[] = []
-      for (const entry of entries) {
-        try {
-          resolvedEntries.push({
-            id: entry.id,
-            role: entry.role as AgentIdentity,
-            providerModel: entry.providerModel,
-            scale: entry.scale,
-            ...resolveModelRef(entry.providerModel)
-          })
-        } catch (error) {
-          console.error('[model-pool]', error)
-        }
-      }
-      for (const entry of resolvedEntries) {
-        for (let slot = 0; slot < entry.scale; slot++) {
-          const key = `${entry.id}:${slot}`
-          if (stopped || active.has(key)) continue
-          const controller = new AbortController()
-          const promise = (async () => {
-            const claim = await claimItem(entry, slot)
-            if (!claim) return
-            /** 处理on Disconnect。 */
-            const onDisconnect = () => controller.abort()
-            claim.connection.on('error', onDisconnect)
-            try {
-              await runItem(claim.entry, claim.item, controller.signal)
-            } catch (error) {
-              const message = (error instanceof Error ? error.message : 'Agent 执行失败').slice(0, 10000)
-              if (claim.item.kind === 'goal') {
-                await db.update(goal)
-                  .set({ status: 'blocked', summary: message, updatedAt: sql`now()` })
-                  .where(and(eq(goal.id, claim.item.id), eq(goal.status, 'running')))
-              } else if (claim.item.kind === 'task') {
-                await db.update(task)
-                  .set({ status: 'blocked', summary: message, updatedAt: sql`now()` })
-                  .where(and(eq(task.id, claim.item.id), eq(task.status, 'running')))
-                await db.update(approval)
-                  .set({ status: 'blocked', updatedAt: sql`now()` })
-                  .where(and(eq(approval.taskId, claim.item.id), inArray(approval.status, ['queued', 'running'])))
-              } else {
-                await db.update(approval)
-                  .set({ status: 'blocked', review: message, updatedAt: sql`now()` })
-                  .where(and(eq(approval.id, claim.item.id), eq(approval.status, 'running')))
-              }
-            } finally {
-              // 关闭连接释放跨进程锁，槽位可领取下一项。
-              await claim.connection.end().catch(() => {})
-            }
-          })().catch(error => console.error('[model-pool]', error))
-            .finally(() => active.delete(key))
-          active.set(key, { controller, promise })
-        }
-      }
+      await runItem(claim.entry, claim.item, controller.signal)
     } catch (error) {
-      console.error('[model-pool]', error)
+      const message = failureMessage(error, abortReason, runTimeoutMs)
+      try {
+        await markItemBlocked(claim.item, message)
+      } catch (updateError) {
+        console.error('[model-pool] 写入失败状态失败', updateError)
+      }
     } finally {
-      polling = false
+      clearTimeout(timeout)
+      claim.connection.off('error', onDisconnect)
+      disposeActive()
+      // 关闭连接释放跨进程锁，槽位可领取下一项。
+      await claim.connection.end().catch(() => {})
     }
   }
 
-  const timer = setInterval(() => void poll(), POLL_INTERVAL)
+  /** 启动一个槽位的执行，结束后移除活跃标记并立即检查下一项。 */
+  function startSlot(entry: ResolvedPoolEntry, slot: number) {
+    const key = `${entry.id}:${slot}`
+    const promise = executeSlot(entry, slot)
+      .catch(error => console.error('[model-pool]', error))
+      .finally(() => {
+        active.delete(key)
+        schedulePoll()
+      })
+    active.set(key, promise)
+  }
+
+  /** 按角色待派发数量与空闲槽位启动执行。 */
+  async function pollCycle() {
+    if (stopped) {
+      return
+    }
+    if (Date.now() - lastRecovery > 30000) {
+      await recoverOrphanItems()
+      lastRecovery = Date.now()
+    }
+    const demands = await loadRoleDemands()
+    if (!demands.size) {
+      return
+    }
+    const pendingRoles = [...demands.keys()]
+    const entries = await db.select({
+      id: modelPool.id,
+      role: modelPool.role,
+      providerModel: modelPool.providerModel,
+      scale: modelPool.scale
+    })
+      .from(modelPool)
+      .where(inArray(modelPool.role, pendingRoles))
+      .orderBy(asc(modelPool.createdAt), asc(modelPool.id))
+    const entriesByRole = new Map<AgentIdentity, ResolvedPoolEntry[]>()
+    for (const entry of entries) {
+      try {
+        const resolved: ResolvedPoolEntry = {
+          id: entry.id,
+          role: entry.role as AgentIdentity,
+          providerModel: entry.providerModel,
+          scale: entry.scale,
+          ...resolveModelRef(entry.providerModel)
+        }
+        const roleEntries = entriesByRole.get(resolved.role) ?? []
+        roleEntries.push(resolved)
+        entriesByRole.set(resolved.role, roleEntries)
+      } catch (error) {
+        console.error('[model-pool]', error)
+      }
+    }
+    for (const [role, roleEntries] of entriesByRole) {
+      let remaining = demands.get(role) ?? 0
+      if (remaining <= 0 || !roleEntries.length) {
+        continue
+      }
+      const maxScale = Math.max(...roleEntries.map(entry => entry.scale))
+      // 按槽位轮转各模型条目，让同池模型共同分担队列，避免单个高副本条目独占。
+      for (let slot = 0; slot < maxScale && remaining > 0; slot++) {
+        for (const entry of roleEntries) {
+          if (remaining <= 0) {
+            break
+          }
+          if (slot >= entry.scale) {
+            continue
+          }
+          const key = `${entry.id}:${slot}`
+          if (stopped || active.has(key)) {
+            continue
+          }
+          remaining -= 1
+          startSlot(entry, slot)
+        }
+      }
+    }
+  }
+
+  /** 触发一次调度；已有调度进行中时合并为下一轮。 */
+  function schedulePoll() {
+    if (stopped) {
+      return
+    }
+    if (pollTask) {
+      pendingPoll = true
+      return
+    }
+    pendingPoll = false
+    pollTask = pollCycle()
+      .catch(error => console.error('[model-pool]', error))
+      .finally(() => {
+        pollTask = null
+        if (pendingPoll && !stopped) {
+          pendingPoll = false
+          schedulePoll()
+        }
+      })
+  }
+
+  const unregisterWake = setModelPoolWakeHandler(schedulePoll)
+  const timer = setInterval(() => schedulePoll(), POLL_INTERVAL)
   timer.unref()
-  void poll()
+  schedulePoll()
   return async () => {
     stopped = true
+    pendingPoll = false
+    unregisterWake()
     clearInterval(timer)
-    for (const worker of active.values()) worker.controller.abort()
-    await Promise.allSettled([...active.values()].map(worker => worker.promise))
+    abortAllModelPoolRuns('shutdown')
+    await Promise.allSettled([...(pollTask ? [pollTask] : []), ...active.values()])
   }
 }

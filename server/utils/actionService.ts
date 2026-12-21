@@ -140,3 +140,8 @@ export class ActionService {
 
 /** action Service。 */
 export const actionService = new ActionService()
+
+registerPoolActions()
+registerGoalActions()
+registerWorkflowActions()
+registerReferenceActions()

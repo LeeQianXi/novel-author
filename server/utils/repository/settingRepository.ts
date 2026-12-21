@@ -2,6 +2,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { db } from '../../database/client.ts'
 import { workspaceSetting } from '../../database/schema.ts'
+import { publishRealtimeEvent } from '../realtime.ts'
 
 const SETTING_ID = 'default'
 
@@ -87,5 +88,6 @@ export async function updateWorkspaceSettings(input: UpdateWorkspaceSettingsDto)
   if (!row) {
     throw new Error('工作台设置更新失败')
   }
+  await publishRealtimeEvent({ type: 'settings.changed', action: 'updated' })
   return toWorkspaceSettings(row)
 }

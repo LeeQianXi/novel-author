@@ -21,12 +21,16 @@ export function registerPoolActions() {
       if (!goal) {
         throw new Error('未找到当前目标')
       }
+      if (goal.status !== 'running') {
+        throw new Error('当前目标不在运行中，无法派发任务')
+      }
       const task = await pushNovelTask({
         novelId: context.novelId,
         goalId: goal.id,
         title: input.task,
         brief: input.brief
       })
+      wakeModelPool()
       return { id: task.id }
     }
   })

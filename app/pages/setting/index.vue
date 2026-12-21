@@ -146,7 +146,7 @@ async function saveSettings(event: FormSubmitEvent<SettingsSchema>) {
           <div class="setting-row__label">
             <label class="setting-row__title">任务与审批刷新间隔</label>
             <p class="setting-row__hint">
-              任务与审批页轮询队列的间隔，1–60 秒
+              实时更新异常时的兜底轮询间隔，1–60 秒
             </p>
           </div>
           <div class="setting-row__control">
