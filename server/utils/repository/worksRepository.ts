@@ -1,6 +1,6 @@
 /** 持久化小说、分卷、章节和设定数据。 */
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, inArray, ne, sql } from 'drizzle-orm'
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core'
 import { db } from '../../database/client.ts'
 import {
@@ -1971,6 +1971,46 @@ export async function getNovelChapters(novelId: string): Promise<ChapterDto[]> {
     .where(eq(novel.externalId, novelId))
     .orderBy(asc(volume.sortOrder), asc(volume.id), asc(chapterVolume.sortOrder), asc(chapter.id))
   return rows.map(toChapter)
+}
+
+/** 按标题搜索并读取有界章节选项，不返回正文。
+ * @param novelId - 作品 ID
+ * @param query - 标题关键词
+ * @param limit - 返回条数上限
+ */
+export async function listChapterOptions(
+  novelId: string,
+  query: string,
+  limit: number
+): Promise<ChapterOptionDto[]> {
+  const conditions = [eq(novel.externalId, novelId)]
+  if (query) {
+    const escaped = query.replace(/[\\%_]/g, char => `\\${char}`)
+    conditions.push(ilike(chapter.title, `%${escaped}%`))
+  }
+  const rows = await db.select({
+    id: chapter.id,
+    title: chapter.title,
+    volumeTitle: volume.title
+  })
+    .from(chapter)
+    .innerJoin(novel, eq(novel.id, chapter.novelId))
+    .innerJoin(chapterVolume, and(
+      eq(chapterVolume.chapterId, chapter.id),
+      eq(chapterVolume.novelId, chapter.novelId)
+    ))
+    .innerJoin(volume, and(
+      eq(volume.id, chapterVolume.volumeId),
+      eq(volume.novelId, chapter.novelId)
+    ))
+    .where(and(...conditions))
+    .orderBy(asc(volume.sortOrder), asc(volume.id), asc(chapterVolume.sortOrder), asc(chapter.id))
+    .limit(limit)
+  return rows.map(row => ({
+    id: String(row.id),
+    title: row.title,
+    volumeTitle: row.volumeTitle
+  }))
 }
 
 /** 获取章节详情。

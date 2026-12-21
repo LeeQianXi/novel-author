@@ -132,7 +132,7 @@
     {
       "id": "wugang",
       "title": "雾港纪事",
-      "genre": "eastern_mystery",
+      "genre": "东方悬疑",
       "premise": "每逢大雾，雾港便有人失踪。渡灯人少女沈知微循着一条废弃航线，寻找三年前消失在雾里的兄长。",
       "status": "serializing",
       "cover": "amber",
@@ -167,7 +167,7 @@
     {
       "id": "shanhai",
       "title": "山海邮差",
-      "genre": "road_fantasy",
+      "genre": "公路奇幻",
       "premise": "一个送不出信的邮差，沿着只存在于旧地图上的山路，替亡者把最后一封信送到收信人手里。",
       "status": "draft",
       "cover": "jade",
@@ -188,7 +188,7 @@
     {
       "id": "qiri",
       "title": "七日回响",
-      "genre": "mystery",
+      "genre": "悬疑推理",
       "premise": "城市每天清晨都会重置一次记忆，只有录音师林见保留了七天的回响。",
       "status": "completed",
       "cover": "indigo",

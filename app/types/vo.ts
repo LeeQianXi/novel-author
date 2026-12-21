@@ -15,8 +15,6 @@ export interface NovelVo {
   title: string
   /** 自由文本题材。 */
   genre: string
-  /** 题材展示文案，已知预设显示中文名，其余原样显示。 */
-  genreLabel: string
   premise: string
   status: NovelStatus
   cover: NovelCover
@@ -159,6 +157,8 @@ export interface NodeFieldRowVo {
 export interface ApprovalVo {
   id: string
   novelId: string
+  /** 作品标题（队列接口附带）。 */
+  novelTitle?: string
   taskId: string
   kind: ApprovalKind
   title: string
@@ -173,15 +173,27 @@ export interface ApprovalVo {
   createdAt: string
   /** 日期时间展示文案。 */
   createdAtLabel: string
+  /** ISO 8601 时间字符串。 */
+  updatedAt: string
+  /** 日期时间展示文案。 */
+  updatedAtLabel: string
 }
 
 export interface TaskVo {
   id: string
   novelId: string
+  /** 作品标题（队列接口附带）。 */
+  novelTitle?: string
   goalId: number
+  /** 工单标题（队列接口附带）。 */
+  goalTitle?: string
   title: string
   status: TaskStatus
   progress?: number
+  /** ISO 8601 时间字符串。 */
+  createdAt: string
+  /** 日期时间展示文案。 */
+  createdAtLabel: string
   /** ISO 8601 时间字符串。 */
   updatedAt: string
   /** 日期时间展示文案。 */
@@ -192,16 +204,49 @@ export interface TaskVo {
 export interface GoalVo {
   id: number
   novelId: string
+  /** 作品标题（队列接口附带）。 */
+  novelTitle?: string
   title: string
   description: string
   chapterId: number | null
+  /** 关联章节标题（队列接口附带）。 */
+  chapterTitle?: string | null
+  /** 是否已生成任务（队列接口附带）。 */
+  hasTasks?: boolean
   status: TaskStatus
+  /** ISO 8601 时间字符串。 */
+  createdAt: string
+  /** 日期时间展示文案。 */
+  createdAtLabel: string
+  /** ISO 8601 时间字符串。 */
+  updatedAt: string
+  /** 日期时间展示文案。 */
+  updatedAtLabel: string
   summary: string
 }
 
 export interface GoalsVo {
   goals: GoalVo[]
   currentGoalId: number | null
+}
+
+export interface QueueBucketVo<T, S extends string = string> {
+  items: T[]
+  total: number
+  statusCounts: Partial<Record<S, number>>
+}
+
+export interface QueueOverviewVo {
+  goals: QueueBucketVo<GoalVo, TaskStatus>
+  tasks: QueueBucketVo<TaskVo, TaskStatus>
+  checkerApprovals: QueueBucketVo<ApprovalVo, ApprovalStatus>
+  userApprovals: QueueBucketVo<ApprovalVo, ApprovalStatus>
+}
+
+export interface ChapterOptionVo {
+  id: string
+  title: string
+  volumeTitle: string
 }
 
 export interface CallLogVo {

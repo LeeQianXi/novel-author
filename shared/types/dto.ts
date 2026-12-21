@@ -311,6 +311,8 @@ export interface UpdateNodeDto {
 export interface ApprovalDto {
   id: string
   novelId: string
+  /** 作品标题（队列接口附带）。 */
+  novelTitle?: string
   taskId: string
   kind: ApprovalKind
   title: string
@@ -323,6 +325,8 @@ export interface ApprovalDto {
   review: string
   /** ISO 8601 时间字符串。 */
   createdAt: string
+  /** ISO 8601 时间字符串。 */
+  updatedAt: string
 }
 
 export interface DecideApprovalDto {
@@ -343,10 +347,16 @@ export interface ApprovalReviewResultDto {
 export interface TaskDto {
   id: string
   novelId: string
+  /** 作品标题（队列接口附带）。 */
+  novelTitle?: string
   goalId: number
+  /** 工单标题（队列接口附带）。 */
+  goalTitle?: string
   title: string
   status: TaskStatus
   progress?: number
+  /** ISO 8601 时间字符串。 */
+  createdAt: string
   /** ISO 8601 时间字符串。 */
   updatedAt: string
   summary: string
@@ -355,16 +365,45 @@ export interface TaskDto {
 export interface GoalDto {
   id: number
   novelId: string
+  /** 作品标题（队列接口附带）。 */
+  novelTitle?: string
   title: string
   description: string
   chapterId: number | null
+  /** 关联章节标题（队列接口附带）。 */
+  chapterTitle?: string | null
+  /** 是否已生成任务（队列接口附带）。 */
+  hasTasks?: boolean
   status: TaskStatus
+  /** ISO 8601 时间字符串。 */
+  createdAt: string
+  /** ISO 8601 时间字符串。 */
+  updatedAt: string
   summary: string
 }
 
 export interface GoalsDto {
   goals: GoalDto[]
   currentGoalId: number | null
+}
+
+export interface QueueBucketDto<T, S extends string = string> {
+  items: T[]
+  total: number
+  statusCounts: Partial<Record<S, number>>
+}
+
+export interface QueueOverviewDto {
+  goals: QueueBucketDto<GoalDto, TaskStatus>
+  tasks: QueueBucketDto<TaskDto, TaskStatus>
+  checkerApprovals: QueueBucketDto<ApprovalDto, ApprovalStatus>
+  userApprovals: QueueBucketDto<ApprovalDto, ApprovalStatus>
+}
+
+export interface ChapterOptionDto {
+  id: string
+  title: string
+  volumeTitle: string
 }
 
 export interface CreateGoalDto {

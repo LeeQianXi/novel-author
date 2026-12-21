@@ -1,23 +1,10 @@
 /** 管理工单及其关联章节。 */
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import type { InferColumnsDataTypes } from 'drizzle-orm'
+import { summarizeStatusCounts } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
-import { chapter, goal, novel } from '../../database/schema.ts'
+import { chapter, goal, novel, task } from '../../database/schema.ts'
 
-/** 工单数据库记录类型。 */
-interface GoalRecord {
-  /** ID。 */
-  id: number
-  /** 标题。 */
-  title: string
-  /** 描述。 */
-  description: string
-  /** 章节ID。 */
-  chapterId: number | null
-  /** 状态。 */
-  status: string
-  /** 摘要。 */
-  summary: string
-}
 /** 工单创建输入。 */
 interface CreateGoalInput {
   /** 标题。 */
@@ -34,8 +21,13 @@ const GOAL_SELECT = {
   description: goal.description,
   chapterId: goal.chapterId,
   status: goal.status,
+  createdAt: goal.createdAt,
+  updatedAt: goal.updatedAt,
   summary: goal.summary
 }
+
+/** 工单数据库记录类型。 */
+type GoalRecord = InferColumnsDataTypes<typeof GOAL_SELECT>
 
 /** 读取数据库错误的 PostgreSQL 错误码。
  * @param error - 错误信息
@@ -62,6 +54,8 @@ function toGoal(row: GoalRecord, novelId: string): GoalDto {
     description: row.description,
     chapterId: row.chapterId,
     status: row.status as TaskStatus,
+    createdAt: new Date(row.createdAt).toISOString(),
+    updatedAt: new Date(row.updatedAt).toISOString(),
     summary: row.summary
   }
 }
@@ -87,8 +81,59 @@ export async function listGoals(novelId: string): Promise<GoalDto[]> {
     .from(goal)
     .innerJoin(novel, eq(novel.id, goal.novelId))
     .where(eq(novel.externalId, novelId))
-    .orderBy(asc(goal.id))
+    .orderBy(asc(goal.createdAt), asc(goal.id))
   return rows.map(row => toGoal(row, novelId))
+}
+
+/** 读取有界工单队列与状态汇总。
+ * @param novelId - 作品 ID；为空时查询全部作品
+ * @param limit - 返回条数上限
+ */
+export async function listQueueGoals(
+  novelId: string | undefined,
+  limit: number
+): Promise<QueueBucketDto<GoalDto, TaskStatus>> {
+  const scope = novelId ? eq(novel.externalId, novelId) : undefined
+  const itemBase = db.select({
+    ...GOAL_SELECT,
+    novelId: novel.externalId,
+    novelTitle: novel.title,
+    chapterTitle: chapter.title,
+    taskCount: sql<number>`(select count(*)::int from ${task} where ${task.novelId} = ${goal.novelId} and ${task.goalId} = ${goal.id})`
+  })
+    .from(goal)
+    .innerJoin(novel, eq(novel.id, goal.novelId))
+    .leftJoin(chapter, and(eq(chapter.id, goal.chapterId), eq(chapter.novelId, goal.novelId)))
+  const countBase = db.select({
+    status: goal.status,
+    count: sql<number>`count(*)::int`
+  })
+    .from(goal)
+    .innerJoin(novel, eq(novel.id, goal.novelId))
+  const [rows, countRows] = await Promise.all([
+    (scope ? itemBase.where(scope) : itemBase)
+      .orderBy(
+        sql`case when ${goal.status} = 'running' then 0 when ${goal.status} in ('done', 'failed', 'cancelled') then 2 else 1 end`,
+        sql`case when ${goal.status} in ('done', 'failed', 'cancelled') then ${goal.updatedAt} end desc nulls last`,
+        sql`case when ${goal.status} in ('done', 'failed', 'cancelled') then ${goal.createdAt} end desc nulls last`,
+        sql`case when ${goal.status} not in ('done', 'failed', 'cancelled') then ${goal.createdAt} end asc nulls last`,
+        asc(goal.id)
+      )
+      .limit(limit),
+    (scope ? countBase.where(scope) : countBase).groupBy(goal.status)
+  ])
+  const { total, statusCounts } = summarizeStatusCounts<TaskStatus>(countRows)
+
+  return {
+    items: rows.map(row => ({
+      ...toGoal(row, row.novelId),
+      novelTitle: row.novelTitle,
+      chapterTitle: row.chapterTitle,
+      hasTasks: row.taskCount > 0
+    })),
+    total,
+    statusCounts
+  }
 }
 
 /** 获取工单。

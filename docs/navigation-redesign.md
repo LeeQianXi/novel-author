@@ -20,7 +20,7 @@
 
 | 范围 | 侧栏内容 |
 | --- | --- |
-| 全局布局 | `AppBrand`；「工作台」；「工作台设置」及其子项（通用 / Provider / 向量化 / 模型池）；底部颜色模式 |
+| 全局布局 | `AppBrand`；「工作台」；「任务与审批」；「工作台设置」及其子项（通用 / Provider / 向量化 / 模型池）；底部颜色模式 |
 | 作品布局 | `AppBrand`；`ProjectSwitcher`；概览 / 章节列表链接与设定 / 协作可折叠分组；底部「返回工作台」「工作台设置」与颜色模式 |
 
 - 作品侧栏移除「模型与模型池」入口，作品页面不保留模型池快捷入口；模型相关配置统一从工作台设置进入。
@@ -37,6 +37,7 @@
 | 路径 | 页面文件 | 侧栏位置 | 页面说明 |
 | --- | --- | --- | --- |
 | `/` | `app/pages/index.vue` | 工作台 | 工作台总览、我的作品、待办与新建作品弹窗 |
+| `/tasks` | `app/pages/tasks.vue` | 任务与审批 | 汇总全部作品的工单规划、任务执行、检查队列与用户审批四个分页 |
 | `/setting` | `app/pages/setting.vue` + `app/pages/setting/index.vue` | 工作台设置 / 通用 | 工作台默认值；颜色模式改用 `UColorModeSelect` |
 | `/setting/provider` | `app/pages/setting/provider.vue` | 工作台设置 / Provider | Provider 管理、模型目录与模型测试 |
 | `/setting/embedding` | `app/pages/setting/embedding.vue` | 工作台设置 / 向量化 | 全局 Embedding 模型配置；页内不提供语义检索入口 |
@@ -54,7 +55,7 @@
 | `/novels/:id/nodes` | `app/pages/novels/[id]/nodes/index.vue` | 设定 / 节点管理（`exact: true`） | 节点类型定义（字段、排序、删除约束）与节点分布总览 |
 | `/novels/:id/nodes/:type` | `app/pages/novels/[id]/nodes/[type].vue` | 设定 / 节点管理 / 各类型名称 | 指定类型的节点内容管理；参数名改为 `route.params.type` |
 | `/novels/:id/settings` | `app/pages/novels/[id]/settings.vue` | 设定 / 作品设置 | 作品基本信息、状态、目标字数、封面与简介 |
-| `/novels/:id/tasks` | `app/pages/novels/[id]/tasks.vue` | 协作 / 任务与审批（待审批徽标） | 工单、任务、审批与调用记录；保留 `?tab=`；不含模型配置入口 |
+| `/novels/:id/tasks` | `app/pages/novels/[id]/tasks.vue` | 协作 / 任务与审批（待审批徽标） | 当前作品的工单规划、任务执行、检查队列与用户审批四个分页；保留 `?tab=`（`goals` / `tasks` / `checker` / `approvals`，兼容 `board` 与 `calls`）；不含模型配置入口 |
 | `/novels/:id/search` | `app/pages/novels/[id]/search.vue` | 协作 / 语义检索 | 固定当前作品的语义检索与索引重建 |
 
 ### 页面文件结构
@@ -62,6 +63,7 @@
 ```text
 app/pages/
 ├── index.vue
+├── tasks.vue                        # 全部作品的任务与审批（默认布局）
 ├── setting.vue                      # 嵌套路由外壳：#body 中渲染 <NuxtPage />
 ├── setting/
 │   ├── index.vue

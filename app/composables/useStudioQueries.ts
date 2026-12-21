@@ -1,14 +1,20 @@
 /** 封装工作台各页面的服务端数据查询。 */
+import {
+  DEFAULT_CHAPTER_OPTION_LIMIT,
+  MAX_QUEUE_LIMIT
+} from '#shared/constants'
 import type {
   ApprovalVo,
   CanonNodeVo,
   ChapterRelationsVo,
+  ChapterOptionVo,
   ChapterStatsVo,
   ChapterVo,
   EmbeddingIndexStatusVo,
   GoalVo,
   LevelVo,
   NodeTypeVo,
+  QueueOverviewVo,
   TaskVo,
   ValidationRuleVo
 } from '~/types/vo'
@@ -123,6 +129,29 @@ export function useDashboardQuery() {
       nodeCount: 0,
       nodeNovelCount: 0
     }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+/** 订阅章节选项查询，按关键词远程搜索并限制返回数量。
+ * @param novelId - 项目 ID
+ * @param query - 标题关键词
+ * @param enabled - 是否启用查询
+ */
+export function useChapterOptionsQuery(
+  novelId: MaybeRefOrGetter<string>,
+  query: MaybeRefOrGetter<string>,
+  enabled?: MaybeRefOrGetter<boolean>
+) {
+  const id = useNovelId(novelId)
+  const keyword = computed(() => toValue(query).trim())
+  return useQuery({
+    key: () => queryKeys.chapterOptions(id.value, keyword.value),
+    query: async () => (await queryFetch<ChapterOptionDto[]>(`/api/novels/${id.value}/chapters/options`, {
+      query: { query: keyword.value, limit: DEFAULT_CHAPTER_OPTION_LIMIT }
+    })).map(toChapterOptionVo),
+    enabled: () => Boolean(id.value) && (enabled === undefined || toValue(enabled)),
+    initialData: () => [] as ChapterOptionVo[],
     initialDataUpdatedAt: 0
   })
 }
@@ -274,6 +303,27 @@ export function useNovelGoalsQuery(novelId: MaybeRefOrGetter<string>) {
     query: async () => toGoalsVo(await queryFetch<GoalsDto>(`/api/novels/${id.value}/goals`)),
     enabled: () => Boolean(id.value),
     initialData: () => ({ goals: [] as GoalVo[], currentGoalId: null }),
+    initialDataUpdatedAt: 0
+  })
+}
+
+/** 订阅任务与审批队列查询；作品 ID 为空时读取全部作品。
+ * @param novelId - 可选作品 ID
+ */
+export function useQueuesQuery(novelId?: MaybeRefOrGetter<string | undefined>) {
+  const id = computed(() => novelId === undefined ? undefined : toValue(novelId))
+  return useQuery({
+    key: () => queryKeys.queues(id.value),
+    query: async () => toQueueOverviewVo(await queryFetch<QueueOverviewDto>(
+      id.value ? `/api/novels/${id.value}/queues` : '/api/queues',
+      { query: { limit: MAX_QUEUE_LIMIT } }
+    )),
+    initialData: (): QueueOverviewVo => ({
+      goals: { items: [], total: 0, statusCounts: {} },
+      tasks: { items: [], total: 0, statusCounts: {} },
+      checkerApprovals: { items: [], total: 0, statusCounts: {} },
+      userApprovals: { items: [], total: 0, statusCounts: {} }
+    }),
     initialDataUpdatedAt: 0
   })
 }

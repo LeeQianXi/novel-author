@@ -9,6 +9,7 @@ export const queryKeys = {
   chapterPages: (id: string, volumeId?: string) => volumeId
     ? ['novel', id, 'chapter-pages', volumeId]
     : ['novel', id, 'chapter-pages'],
+  chapterOptions: (id: string, query = '') => ['novel', id, 'chapter-options', query],
   continueChapter: (id: string) => ['novel', id, 'chapter-continue'],
   validationRules: (id: string) => ['novel', id, 'validation-rules'],
   chapter: (id: string) => ['chapter', id],
@@ -20,6 +21,7 @@ export const queryKeys = {
   approvals: (id: string) => ['novel', id, 'approvals'],
   tasks: (id: string) => ['novel', id, 'tasks'],
   goals: (id: string) => ['novel', id, 'goals'],
+  queues: (id?: string) => id ? ['novel', id, 'queues'] : ['queues'],
   modelPool: (role?: 'planner' | 'worker' | 'checker') => role ? ['model-pool', role] : ['model-pool'],
   providers: () => ['providers'],
   models: () => ['models'],

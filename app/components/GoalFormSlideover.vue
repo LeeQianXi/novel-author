@@ -2,15 +2,13 @@
 <script setup lang="ts">
 import { z } from 'zod'
 import type { FormSubmitEvent } from '@nuxt/ui'
-import type { ChapterVo, GoalVo } from '~/types/vo'
+import type { GoalVo } from '~/types/vo'
 
 const props = defineProps<{
   /** 项目ID。 */
   novelId: string
   /** 工单。 */
   goal?: GoalVo | null
-  /** 章节列表。 */
-  chapters: ChapterVo[]
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
@@ -30,19 +28,81 @@ const goalForm = reactive<Partial<GoalSchema>>({
   chapterId: ''
 })
 
-const chapterOptions = computed(() => [
-  { label: '无关联章节', value: '' },
-  ...props.chapters.map(chapter => ({
-    label: `${chapter.volumeTitle} · ${chapter.title}`,
-    value: String(chapter.id)
-  }))
-])
+/** 章节下拉选项。 */
+interface ChapterSelectItem {
+  /** 展示名称。 */
+  label: string
+  /** 章节 ID 字符串。 */
+  value: string
+}
+
+const searchTerm = ref('')
+const debouncedSearch = ref('')
+
+watchDebounced(searchTerm, (value) => {
+  debouncedSearch.value = value.trim()
+}, { debounce: 250 })
+
+const {
+  data: chapterOptionsData,
+  error: chapterOptionsQueryError,
+  refresh: refreshChapterOptions,
+  isLoading: chapterOptionsLoading
+} = useChapterOptionsQuery(
+  () => props.novelId,
+  () => debouncedSearch.value,
+  () => open.value
+)
+
+/** 无关联章节选项值；Combobox 不允许使用空字符串作为选项值。 */
+const NO_CHAPTER_VALUE = '__none__'
+
+const selectedChapterItem = ref<ChapterSelectItem | null>(null)
+
+const chapterOptions = computed(() => {
+  const options = new Map<string, ChapterSelectItem>()
+  options.set(NO_CHAPTER_VALUE, { label: '无关联章节', value: NO_CHAPTER_VALUE })
+  if (selectedChapterItem.value) {
+    options.set(selectedChapterItem.value.value, selectedChapterItem.value)
+  }
+  for (const option of chapterOptionsData.value) {
+    options.set(option.id, {
+      label: `${option.volumeTitle} · ${option.title}`,
+      value: option.id
+    })
+  }
+  return [...options.values()]
+})
+
+watch([() => goalForm.chapterId, chapterOptionsData], ([value, options]) => {
+  if (!value || value === NO_CHAPTER_VALUE) {
+    selectedChapterItem.value = null
+    return
+  }
+  const matched = options.find(option => option.id === value)
+  if (matched) {
+    selectedChapterItem.value = {
+      label: `${matched.volumeTitle} · ${matched.title}`,
+      value: matched.id
+    }
+  } else if (selectedChapterItem.value?.value !== value) {
+    selectedChapterItem.value = {
+      label: `章节 #${value}`,
+      value
+    }
+  }
+})
+
+const chapterOptionsError = computed(() => (
+  chapterOptionsQueryError.value ? getErrorMessage(chapterOptionsQueryError.value, '加载章节选项失败') : ''
+))
 
 /** resetForm。 */
 function resetForm() {
+  selectedChapterItem.value = null
   goalForm.title = ''
   goalForm.description = ''
-  goalForm.chapterId = ''
+  goalForm.chapterId = NO_CHAPTER_VALUE
 }
 
 /** 加载form。
@@ -51,11 +111,22 @@ function resetForm() {
 function loadForm(goal: GoalVo) {
   goalForm.title = goal.title
   goalForm.description = goal.description
-  goalForm.chapterId = goal.chapterId ? String(goal.chapterId) : ''
+  if (goal.chapterId) {
+    selectedChapterItem.value = {
+      label: goal.chapterTitle ?? `章节 #${goal.chapterId}`,
+      value: String(goal.chapterId)
+    }
+    goalForm.chapterId = String(goal.chapterId)
+  } else {
+    selectedChapterItem.value = null
+    goalForm.chapterId = NO_CHAPTER_VALUE
+  }
 }
 
 watch(open, (isOpen) => {
   if (!isOpen) {
+    searchTerm.value = ''
+    debouncedSearch.value = ''
     return
   }
   if (props.goal) {
@@ -65,29 +136,26 @@ watch(open, (isOpen) => {
   }
 }, { immediate: true })
 
-/** 工单 Payload的数据结构。 */
-interface GoalPayload {
-  /** 标题。 */
-  title: string
-  /** 描述。 */
-  description: string
-  /** 章节ID。 */
-  chapterId: number | null
-}
-
 const { mutateAsync: saveGoalMutation, isLoading: saving } = useMutation({
-  mutation: async (payload: GoalPayload) => toGoalVo(props.goal
+  mutation: async (payload: CreateGoalDto) => toGoalVo(props.goal
     ? await $fetch<GoalDto>(`/api/novels/${props.novelId}/goals/${props.goal.id}`, { method: 'PATCH', body: payload })
     : await $fetch<GoalDto>(`/api/novels/${props.novelId}/goals`, { method: 'POST', body: payload })),
-  onSuccess: () => queryCache.invalidateQueries({ key: queryKeys.goals(props.novelId) })
+  onSuccess: async () => {
+    await Promise.all([
+      queryCache.invalidateQueries({ key: queryKeys.goals(props.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.queues(props.novelId) }),
+      queryCache.invalidateQueries({ key: queryKeys.queues() }),
+      queryCache.invalidateQueries({ key: queryKeys.dashboard() })
+    ])
+  }
 })
 
 /** 保存工单。 */
 async function saveGoal(event: FormSubmitEvent<GoalSchema>) {
-  const payload: GoalPayload = {
+  const payload: CreateGoalDto = {
     title: event.data.title,
     description: event.data.description,
-    chapterId: event.data.chapterId ? Number(event.data.chapterId) : null
+    chapterId: event.data.chapterId && event.data.chapterId !== NO_CHAPTER_VALUE ? Number(event.data.chapterId) : null
   }
   try {
     await saveGoalMutation(payload)
@@ -152,13 +220,23 @@ async function saveGoal(event: FormSubmitEvent<GoalSchema>) {
         >
           <USelectMenu
             v-model="goalForm.chapterId"
+            v-model:search-term="searchTerm"
             :items="chapterOptions"
             value-key="value"
             label-key="label"
+            ignore-filter
+            :loading="chapterOptionsLoading"
             :virtualize="true"
-            :search-input="{ placeholder: '搜索章节' }"
+            :search-input="{ placeholder: '搜索章节标题' }"
             placeholder="选择章节"
             class="w-full"
+          />
+          <InlineError
+            v-if="chapterOptionsError"
+            class="mt-2"
+            title="加载章节选项失败"
+            :message="chapterOptionsError"
+            @retry="refreshChapterOptions"
           />
         </UFormField>
       </UForm>

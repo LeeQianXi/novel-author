@@ -58,11 +58,11 @@
 - [x] Action Service — 动作注册、zod 校验、身份白名单 allowedIdentities、按处理对象串行执行与结束控制；上下文覆盖目标/任务/审批
 - [x] 已注册动作 — 目标规划（enqueue_task、list_novel_tasks、complete_goal）、任务工作流（save_task_draft、request_chapter_review、propose_change、complete_task）、审批检查（complete_approval）与资料读取共 13 个动作
 * [A] 读取/检索动作注册 — novelReadActions 与 novelSearchActions 共 8 个动作已定义但未注册，Agent 暂不可用
-- [x] 任务与审批页 — 工单规划状态、任务记录、审批队列、调用记录三个标签页，按工作台设置的间隔轮询（默认每 5 秒）
+- [x] 任务与审批页 — 共享 `TaskApprovalWorkspace`，分「工单规划 / 任务执行 / 检查队列 / 用户审批」四个分页；按「正在处理 > 排队中 > 已经完成」排序并折叠截断，队列 FIFO 与模型池领取顺序一致；队列接口按 `limit` 返回有界条目并聚合状态计数，不在前后端加载全量记录；提供作品页 `/novels/:id/tasks` 与全部作品顶层页 `/tasks`，按工作台设置的间隔轮询（默认每 5 秒）
 - [x] 章节审批应用 — 审批检查通过进入 pending 后，chapter_submit 经版本校验把章节从 draft 批准为 canon
 * [P] 其他审批应用 — state_extraction 与 setting_change 提议无法批准落地
 - [x] 调用记录 — 按身份拆分为 planner_call_log / worker_call_log / checker_call_log，分别绑定 goal/task/approval，合并展示最近 500 条
-- [x] 类型系统分层 — `shared/types` 集中闭合枚举（`enums`）、领域值对象（`domain`）与 API DTO（`dto`），前端 `app/types/vo.ts` 定义含展示字段的 VO 并由 `viewModels` 统一映射；数据库行类型统一为 `XxxRow` / `XxxInsertRow`，仓储返回 DTO；题材改为自由文本 `string`（最长 50，移除枚举约束，仅保留预设中文展示映射）
+- [x] 类型系统分层 — `shared/types` 集中闭合枚举（`enums`）、领域值对象（`domain`）与 API DTO（`dto`），前端 `app/types/vo.ts` 定义含展示字段的 VO 并由 `viewModels` 统一映射；数据库行类型统一为 `XxxRow` / `XxxInsertRow`，仓储返回 DTO；题材改为自由文本 `string`（最长 50，移除枚举约束与展示映射，直接存储与展示用户填写的题材文本）
 - [x] 数据模型 — PostgreSQL 24 张表，覆盖作品、章节、世界观、Provider/模型、工作台设置、模型池、三身份队列与三张调用日志（schema 已重构，迁移待确认）
 - [x] 历史迁移 — 仓库已有 0000–0009 迁移文件
 * [A] 应用链式池与设置迁移 — schema 已新增 workspace_setting（含全局 embedding_provider_model）、model_pool（role/provider_model/scale）、goal 队列字段、approval.task_id/队列字段与 review，拆分 planner_call_log/worker_call_log/checker_call_log，从 goal/task/approval 移除模型快照列与 provider_model 外键，移除 role_binding、leader_goal/scheduling_event/conversation、chapter_embedding/node_embedding 的 provider_id/model_id 列与外键，以及 novel/workspace_setting 的题材枚举 CHECK 约束；待用户确认后生成迁移

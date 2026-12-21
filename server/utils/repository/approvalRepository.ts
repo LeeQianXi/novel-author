@@ -1,5 +1,7 @@
 /** 读取审批记录并处理审批决定。 */
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import type { InferColumnsDataTypes } from 'drizzle-orm'
+import { CHECKER_APPROVAL_STATUSES, summarizeStatusCounts, USER_APPROVAL_STATUSES } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
 import { approval, chapter, novel, task } from '../../database/schema.ts'
 
@@ -16,19 +18,18 @@ const APPROVAL_SELECT = {
   diff: approval.diff,
   status: approval.status,
   review: approval.review,
-  createdAt: approval.createdAt
+  createdAt: approval.createdAt,
+  updatedAt: approval.updatedAt
 }
 
-/** 列出审批列表。
- * @param novelId - 项目 ID
+/** 审批数据库记录类型。 */
+type ApprovalRecord = InferColumnsDataTypes<typeof APPROVAL_SELECT>
+
+/** 转换为审批 DTO。
+ * @param row - 数据库记录
  */
-export async function listApprovals(novelId: string): Promise<ApprovalDto[]> {
-  const rows = await db.select(APPROVAL_SELECT)
-    .from(approval)
-    .innerJoin(novel, eq(novel.id, approval.novelId))
-    .where(eq(novel.externalId, novelId))
-    .orderBy(desc(approval.createdAt), asc(approval.id))
-  return rows.map(row => ({
+function toApproval(row: ApprovalRecord): ApprovalDto {
+  return {
     id: row.id,
     novelId: row.novelId,
     taskId: row.taskId,
@@ -41,8 +42,86 @@ export async function listApprovals(novelId: string): Promise<ApprovalDto[]> {
     diff: row.diff,
     status: row.status as ApprovalStatus,
     review: row.review,
-    createdAt: row.createdAt.toISOString()
-  }))
+    createdAt: new Date(row.createdAt).toISOString(),
+    updatedAt: new Date(row.updatedAt).toISOString()
+  }
+}
+
+/** 列出审批列表。
+ * @param novelId - 项目 ID
+ */
+export async function listApprovals(novelId: string): Promise<ApprovalDto[]> {
+  const rows = await db.select(APPROVAL_SELECT)
+    .from(approval)
+    .innerJoin(novel, eq(novel.id, approval.novelId))
+    .where(eq(novel.externalId, novelId))
+    .orderBy(asc(approval.createdAt), asc(approval.id))
+  return rows.map(toApproval)
+}
+
+/** 获取单条审批。
+ * @param novelId - 作品 ID
+ * @param approvalId - 审批 ID
+ */
+export async function getApproval(novelId: string, approvalId: string): Promise<ApprovalDto | null> {
+  const [row] = await db.select(APPROVAL_SELECT)
+    .from(approval)
+    .innerJoin(novel, eq(novel.id, approval.novelId))
+    .where(and(eq(novel.externalId, novelId), eq(approval.id, approvalId)))
+    .limit(1)
+  return row ? toApproval(row) : null
+}
+
+/** 读取有界审批队列与状态汇总。
+ * @param novelId - 作品 ID；为空时查询全部作品
+ * @param scope - 队列类别
+ * @param limit - 返回条数上限
+ */
+export async function listQueueApprovals(
+  novelId: string | undefined,
+  scope: 'checker' | 'user',
+  limit: number
+): Promise<QueueBucketDto<ApprovalDto, ApprovalStatus>> {
+  const statuses = scope === 'checker' ? CHECKER_APPROVAL_STATUSES : USER_APPROVAL_STATUSES
+  const conditions = [inArray(approval.status, [...statuses])]
+  if (novelId) conditions.push(eq(novel.externalId, novelId))
+  const where = and(...conditions)
+
+  const [rows, countRows] = await Promise.all([
+    db.select({
+      ...APPROVAL_SELECT,
+      novelTitle: novel.title
+    })
+      .from(approval)
+      .innerJoin(novel, eq(novel.id, approval.novelId))
+      .where(where)
+      .orderBy(
+        sql`case when ${approval.status} = 'running' then 0 when ${approval.status} in ('changes_requested', 'approved', 'rejected') then 2 else 1 end`,
+        sql`case when ${approval.status} in ('changes_requested', 'approved', 'rejected') then ${approval.updatedAt} end desc nulls last`,
+        sql`case when ${approval.status} in ('changes_requested', 'approved', 'rejected') then ${approval.createdAt} end desc nulls last`,
+        sql`case when ${approval.status} not in ('changes_requested', 'approved', 'rejected') then ${approval.createdAt} end asc nulls last`,
+        asc(approval.id)
+      )
+      .limit(limit),
+    db.select({
+      status: approval.status,
+      count: sql<number>`count(*)::int`
+    })
+      .from(approval)
+      .innerJoin(novel, eq(novel.id, approval.novelId))
+      .where(where)
+      .groupBy(approval.status)
+  ])
+  const { total, statusCounts } = summarizeStatusCounts<ApprovalStatus>(countRows)
+
+  return {
+    items: rows.map(row => ({
+      ...toApproval(row),
+      novelTitle: row.novelTitle
+    })),
+    total,
+    statusCounts
+  }
 }
 
 /** 处理审批审批。

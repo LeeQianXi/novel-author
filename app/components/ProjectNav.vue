@@ -52,6 +52,7 @@ const items = computed<NavigationMenuItem[]>(() => {
       label: '协作',
       icon: 'i-lucide-users',
       type: 'trigger',
+      defaultOpen: true,
       value: 'collab',
       children: [
         {

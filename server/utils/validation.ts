@@ -1,7 +1,14 @@
 /** 定义服务端请求参数的校验规则。 */
 import type { H3Event } from 'h3'
 import { z } from 'zod'
-import { DEFAULT_NOVEL_GENRE, NOVEL_GENRE_MAX_LENGTH } from '#shared/constants'
+import {
+  DEFAULT_CHAPTER_OPTION_LIMIT,
+  DEFAULT_NOVEL_GENRE,
+  DEFAULT_QUEUE_LIMIT,
+  MAX_CHAPTER_OPTION_LIMIT,
+  MAX_QUEUE_LIMIT,
+  NOVEL_GENRE_MAX_LENGTH
+} from '#shared/constants'
 
 const requiredText = (message: string) => z.string().trim().min(1, message)
 
@@ -133,6 +140,17 @@ export const nodeTypeOrderSchema = z.object({
 export const semanticSearchSchema = z.object({
   query: z.string().trim().min(1, '检索内容不能为空').max(2000, '检索内容过长'),
   limit: z.number().int().min(1, '检索数量无效').max(20, '检索数量无效').default(8)
+})
+
+/** 队列查询 校验结构。 */
+export const queueQuerySchema = z.object({
+  limit: z.coerce.number().int('数量无效').min(1, '数量无效').max(MAX_QUEUE_LIMIT, '数量无效').default(DEFAULT_QUEUE_LIMIT)
+})
+
+/** 章节选项查询 校验结构。 */
+export const chapterOptionQuerySchema = z.object({
+  query: z.string().trim().max(100, '搜索内容过长').default(''),
+  limit: z.coerce.number().int('数量无效').min(1, '数量无效').max(MAX_CHAPTER_OPTION_LIMIT, '数量无效').default(DEFAULT_CHAPTER_OPTION_LIMIT)
 })
 
 /** 章节 页码 查询 校验结构。 */

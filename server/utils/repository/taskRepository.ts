@@ -1,28 +1,10 @@
 /** 管理任务队列、任务状态和交接结果。 */
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import type { InferColumnsDataTypes } from 'drizzle-orm'
+import { summarizeStatusCounts } from '#shared/utils/queue'
 import { db } from '../../database/client.ts'
-import { novel, task } from '../../database/schema.ts'
-
-/** 任务查询返回的数据库记录。 */
-interface TaskRecord {
-  /** ID。 */
-  id: string
-  /** 项目ID。 */
-  novelId: string
-  /** 工单ID。 */
-  goalId: number
-  /** 标题。 */
-  title: string
-  /** 状态。 */
-  status: string
-  /** 进度。 */
-  progress: number | null
-  /** 更新时间时间。 */
-  updatedAt: Date | string
-  /** 摘要。 */
-  summary: string
-}
+import { goal, novel, task } from '../../database/schema.ts'
 
 /** 将任务加入身份队列所需的信息。 */
 interface CreateTaskInput {
@@ -43,9 +25,13 @@ const TASK_SELECT = {
   title: task.title,
   status: task.status,
   progress: task.progress,
+  createdAt: task.createdAt,
   updatedAt: task.updatedAt,
   summary: task.summary
 }
+
+/** 任务查询返回的数据库记录。 */
+type TaskRecord = InferColumnsDataTypes<typeof TASK_SELECT>
 
 /** 转换为任务。
  * @param row - 数据库记录
@@ -58,6 +44,7 @@ function toTask(row: TaskRecord): TaskDto {
     title: row.title,
     status: row.status as TaskStatus,
     progress: row.progress ?? undefined,
+    createdAt: new Date(row.createdAt).toISOString(),
     updatedAt: new Date(row.updatedAt).toISOString(),
     summary: row.summary
   }
@@ -71,8 +58,56 @@ export async function listNovelTasks(novelId: string): Promise<TaskDto[]> {
     .from(task)
     .innerJoin(novel, eq(novel.id, task.novelId))
     .where(eq(novel.externalId, novelId))
-    .orderBy(desc(task.createdAt), desc(task.id))
+    .orderBy(asc(task.createdAt), asc(task.id))
   return rows.map(toTask)
+}
+
+/** 读取有界任务队列与状态汇总。
+ * @param novelId - 作品 ID；为空时查询全部作品
+ * @param limit - 返回条数上限
+ */
+export async function listQueueTasks(
+  novelId: string | undefined,
+  limit: number
+): Promise<QueueBucketDto<TaskDto, TaskStatus>> {
+  const scope = novelId ? eq(novel.externalId, novelId) : undefined
+  const itemBase = db.select({
+    ...TASK_SELECT,
+    novelTitle: novel.title,
+    goalTitle: goal.title
+  })
+    .from(task)
+    .innerJoin(novel, eq(novel.id, task.novelId))
+    .innerJoin(goal, and(eq(goal.id, task.goalId), eq(goal.novelId, task.novelId)))
+  const countBase = db.select({
+    status: task.status,
+    count: sql<number>`count(*)::int`
+  })
+    .from(task)
+    .innerJoin(novel, eq(novel.id, task.novelId))
+  const [rows, countRows] = await Promise.all([
+    (scope ? itemBase.where(scope) : itemBase)
+      .orderBy(
+        sql`case when ${task.status} = 'running' then 0 when ${task.status} in ('done', 'failed', 'cancelled') then 2 else 1 end`,
+        sql`case when ${task.status} in ('done', 'failed', 'cancelled') then ${task.updatedAt} end desc nulls last`,
+        sql`case when ${task.status} in ('done', 'failed', 'cancelled') then ${task.createdAt} end desc nulls last`,
+        sql`case when ${task.status} not in ('done', 'failed', 'cancelled') then ${task.createdAt} end asc nulls last`,
+        asc(task.id)
+      )
+      .limit(limit),
+    (scope ? countBase.where(scope) : countBase).groupBy(task.status)
+  ])
+  const { total, statusCounts } = summarizeStatusCounts<TaskStatus>(countRows)
+
+  return {
+    items: rows.map(row => ({
+      ...toTask(row),
+      novelTitle: row.novelTitle,
+      goalTitle: row.goalTitle
+    })),
+    total,
+    statusCounts
+  }
 }
 
 /** 查找项目 任务。

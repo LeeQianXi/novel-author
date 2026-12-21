@@ -1,164 +1,278 @@
-<!-- 展示审批内容并接收审批决定。 -->
+<!-- 以布局行展示审批内容并接收审批决定。 -->
 <script setup lang="ts">
 import type { ApprovalVo } from '~/types/vo'
+import { QUEUE_PHASE_META } from '~/utils/taskQueue'
+import type { QueuePhase } from '#shared/utils/queue'
 
-defineProps<{ item: ApprovalVo }>()
+const props = defineProps<{
+  /** 审批条目。 */
+  item: ApprovalVo
+  /** 全局视图显示的作品名称。 */
+  novelTitle?: string
+  /** 全局视图跳转的作品任务页地址。 */
+  novelTo?: string
+  /** 展示用的队列阶段。 */
+  phase?: QueuePhase
+}>()
 
-const emit = defineEmits<{ decide: [decision: ApprovalDecision] }>()
+const emit = defineEmits<{
+  /** 提交用户审批决定。 */
+  decide: [decision: ApprovalDecision]
+}>()
+
+const phaseMeta = computed(() => props.phase ? QUEUE_PHASE_META[props.phase] : null)
 </script>
 
 <template>
-  <UPageCard
-    :title="item.title"
-    :description="item.description"
-    :ui="{ header: 'card-header' }"
+  <article
+    class="approval-row"
+    :data-phase="phase"
   >
-    <template #header>
-      <div class="approval-card__head">
+    <div class="approval-row__head">
+      <div class="approval-row__title-line">
+        <h3 class="approval-row__title">
+          {{ item.title }}
+        </h3>
+        <UBadge
+          :color="APPROVAL_STATUS_META[item.status].color"
+          variant="subtle"
+          size="xs"
+        >
+          {{ APPROVAL_STATUS_META[item.status].label }}
+        </UBadge>
         <UBadge
           color="neutral"
-          variant="subtle"
-          size="sm"
+          variant="soft"
+          size="xs"
         >
           {{ APPROVAL_KIND_META[item.kind] }}
         </UBadge>
         <UBadge
           :color="APPROVAL_RISK_META[item.risk].color"
           variant="subtle"
-          size="sm"
+          size="xs"
         >
           风险 {{ APPROVAL_RISK_META[item.risk].label }}
         </UBadge>
-        <span class="approval-card__time">{{ item.createdAtLabel }}</span>
-      </div>
-    </template>
-
-    <template #footer>
-      <div class="approval-card__footer">
-        <div class="approval-card__diff">
-          <div
-            v-for="field in item.diff"
-            :key="field.label"
-            class="approval-card__diff-item"
-          >
-            <span class="approval-card__diff-label">{{ field.label }}：</span>
-            <span class="approval-card__diff-value">{{ field.value }}</span>
-          </div>
-        </div>
-
-        <div class="approval-card__evidence">
-          证据 · {{ item.evidence }}
-        </div>
-
-        <div
-          v-if="item.review"
-          class="approval-card__evidence"
+        <NuxtLink
+          v-if="novelTitle"
+          :to="novelTo"
+          class="approval-row__novel"
         >
-          检查结论 · {{ item.review }}
-        </div>
-
-        <div class="approval-card__actions">
-          <span class="approval-card__source">{{ item.source }}</span>
-
-          <template v-if="item.status === 'pending'">
-            <UButton
-              class="approval-card__reject"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              icon="i-lucide-x"
-              label="驳回"
-              @click="emit('decide', 'rejected')"
-            />
-            <UButton
-              size="sm"
-              icon="i-lucide-check"
-              label="批准入正典"
-              @click="emit('decide', 'approved')"
-            />
-          </template>
-          <UBadge
-            v-else
-            class="approval-card__result"
-            :color="APPROVAL_STATUS_META[item.status].color"
-            variant="subtle"
-            size="sm"
-          >
-            {{ APPROVAL_STATUS_META[item.status].label }}
-          </UBadge>
-        </div>
+          {{ novelTitle }}
+        </NuxtLink>
       </div>
-    </template>
-  </UPageCard>
+
+      <div class="approval-row__meta">
+        <span
+          v-if="phaseMeta"
+          class="approval-row__phase"
+          :data-phase="phase"
+        >
+          {{ phaseMeta.label }}
+        </span>
+        <span class="approval-row__time">
+          提交 {{ item.createdAtLabel }}
+          <template v-if="item.status !== 'pending'">
+            · 更新 {{ item.updatedAtLabel }}
+          </template>
+        </span>
+      </div>
+    </div>
+
+    <p
+      v-if="item.description"
+      class="approval-row__description"
+    >
+      {{ item.description }}
+    </p>
+
+    <div
+      v-if="item.diff.length"
+      class="approval-row__diff"
+    >
+      <div
+        v-for="field in item.diff"
+        :key="field.label"
+        class="approval-row__diff-item"
+      >
+        <span class="approval-row__diff-label">{{ field.label }}：</span>
+        <span class="approval-row__diff-value">{{ field.value }}</span>
+      </div>
+    </div>
+
+    <div
+      v-if="item.evidence || item.review"
+      class="approval-row__notes"
+    >
+      <p
+        v-if="item.evidence"
+        class="approval-row__note"
+      >
+        证据 · {{ item.evidence }}
+      </p>
+      <p
+        v-if="item.review"
+        class="approval-row__note"
+      >
+        检查结论 · {{ item.review }}
+      </p>
+    </div>
+
+    <div class="approval-row__actions">
+      <span class="approval-row__source">{{ item.source }}</span>
+
+      <template v-if="item.status === 'pending'">
+        <UButton
+          class="approval-row__reject"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          icon="i-lucide-x"
+          label="驳回"
+          @click="emit('decide', 'rejected')"
+        />
+        <UButton
+          size="sm"
+          icon="i-lucide-check"
+          label="批准入正典"
+          @click="emit('decide', 'approved')"
+        />
+      </template>
+    </div>
+  </article>
 </template>
 
 <style scoped>
-.approval-card__head {
+.approval-row {
+  padding: 0.9rem 1rem;
+}
+
+.approval-row + .approval-row {
+  border-top: 1px solid var(--ui-border-muted);
+}
+
+.approval-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.approval-row__title-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  width: 100%;
+  gap: 0.45rem;
+  min-width: 0;
 }
 
-.approval-card__time {
-  margin-left: auto;
-  font-size: 0.75rem;
+.approval-row__title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+}
+
+.approval-row__novel {
+  font-size: 0.72rem;
+  color: var(--ui-primary);
+  text-decoration: none;
+}
+
+.approval-row__novel:hover {
+  text-decoration: underline;
+}
+
+.approval-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+  font-size: 0.72rem;
   color: var(--ui-text-dimmed);
 }
 
-.approval-card__footer {
-  width: 100%;
+.approval-row__phase {
+  color: var(--ui-text-muted);
 }
 
-.approval-card__diff {
+.approval-row__phase[data-phase="processing"] {
+  color: var(--ui-info);
+}
+
+.approval-row__phase[data-phase="completed"] {
+  color: var(--ui-success);
+}
+
+.approval-row__time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.approval-row__description {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--ui-text-muted);
+  white-space: pre-wrap;
+}
+
+.approval-row__diff {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  margin-top: 0.65rem;
 }
 
-.approval-card__diff-item {
-  padding: 0.35rem 0.75rem;
+.approval-row__diff-item {
+  padding: 0.3rem 0.65rem;
   border-radius: 0.5rem;
   background-color: var(--ui-bg-muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   line-height: 1.6;
 }
 
-.approval-card__diff-label {
+.approval-row__diff-label {
   color: var(--ui-text-dimmed);
 }
 
-.approval-card__diff-value {
+.approval-row__diff-value {
   color: var(--ui-text);
 }
 
-.approval-card__evidence {
-  margin-top: 0.75rem;
-  padding: 0.5rem 0.75rem;
+.approval-row__notes {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+}
+
+.approval-row__note {
+  margin: 0;
+  padding: 0.45rem 0.7rem;
   border-left: 2px solid color-mix(in oklab, var(--ui-primary) 50%, transparent);
   border-radius: 0.4rem;
   background-color: color-mix(in oklab, var(--ui-bg-muted) 75%, transparent);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   line-height: 1.7;
   color: var(--ui-text-muted);
 }
 
-.approval-card__actions {
+.approval-row__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  margin-top: 1rem;
+  margin-top: 0.75rem;
 }
 
-.approval-card__source {
+.approval-row__source {
   font-size: 0.7rem;
   color: var(--ui-text-dimmed);
 }
 
-.approval-card__reject,
-.approval-card__result {
+.approval-row__reject {
   margin-left: auto;
 }
 </style>

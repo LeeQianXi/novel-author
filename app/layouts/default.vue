@@ -22,6 +22,11 @@ const items: NavigationMenuItem[] = [
     exact: true
   },
   {
+    label: '任务与审批',
+    icon: 'i-lucide-list-checks',
+    to: '/tasks'
+  },
+  {
     label: '工作台设置',
     icon: 'i-lucide-settings',
     type: 'trigger',

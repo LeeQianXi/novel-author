@@ -69,7 +69,7 @@ useHead({
                   类型
                 </dt>
                 <dd class="detail-value">
-                  {{ project.genreLabel }}
+                  {{ project.genre }}
                 </dd>
               </div>
               <div class="detail-item">

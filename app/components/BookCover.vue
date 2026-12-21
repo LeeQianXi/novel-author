@@ -4,7 +4,7 @@ import type { NovelVo } from '~/types/vo'
 
 const props = withDefaults(defineProps<{
   /** 作品。 */
-  project: Pick<NovelVo, 'title' | 'genreLabel' | 'cover' | 'status'>
+  project: Pick<NovelVo, 'title' | 'genre' | 'cover' | 'status'>
   /** 大小。 */
   size?: 'sm' | 'md' | 'lg'
   /** compact。 */
@@ -41,7 +41,7 @@ const initial = computed(() => props.project.title.trim().slice(0, 1) || '书')
 
       <template v-else>
         <div class="book-cover__top">
-          <span class="book-cover__genre">{{ project.genreLabel }}</span>
+          <span class="book-cover__genre">{{ project.genre }}</span>
           <span
             v-if="statusLabel"
             class="book-cover__status"

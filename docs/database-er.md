@@ -33,7 +33,7 @@ erDiagram
         text cover_url "封面地址，可空"
         varchar cover "封面色机器码，默认 amber"
         text summary "作品梗概，可空"
-        varchar genre "题材机器码，可空"
+        varchar genre "自由文本题材，可空"
         jsonb tags "标签数组，默认 []"
         jsonb meta "扩展元数据，默认 {}"
         varchar status "项目状态，默认 draft"
@@ -400,7 +400,7 @@ erDiagram
 - **模型与角色绑定**：`provider_model` 主键为 `(provider_id, model_id)`，模型 API 对外使用 `provider_id:model_id` 作为全局模型标识；`role_binding` 显式保存主/备用 Provider 和模型 ID，通过复合外键保证模型身份。`task`、`call_log` 同时保存模型展示快照与可空的 Provider/模型外键；模型删除后快照仍保留历史展示。
 - **向量索引**：`chapter_embedding.embedding` 和 `node_embedding.embedding` 使用 pgvector `vector(1024)`；需要 PostgreSQL `vector` 扩展，`0003` 迁移已在开头创建该扩展。两张表分别通过 `(novel_id, chapter_id)` 和 `(novel_id, node_id)` 复合外键级联到章节/节点，通过 `(provider_id, model_id)` 复合外键关联 `provider_model`（模型删除时级联清理向量），唯一约束包含 `provider_id + model_id`，并各自建立基于 `vector_cosine_ops` 的 HNSW 索引；`0003` 已执行。
 - **入参检查**：`provider.protocol` 限定为 `openai`、`anthropic`、`ollama`、`openrouter`；`provider.status` 限定为 `connected`、`configured`、`unconfigured`。
-- **枚举与非负约束**：`novel.status`、`novel.genre`、`node_type.color` 已加枚举 check；`novel.genre` 的持久化值是英文机器码，中文仅用于展示层。`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order` 已加非负 check。
+- **枚举与非负约束**：`novel.status`、`node_type.color` 已加枚举 check；`novel.genre` 为自由文本（最长 50），直接以填写内容存储与展示。`novel` 的目标字数/字数/章节数、`volume.sort_order`、`node_type.sort_order` 已加非负 check。
 - **工作流预留表**：`task`、`approval`、`call_log` 已在 schema 中建模，迁移待 schema 调整完成后重新生成；运行时 API 尚未接入，接口当前返回空数据。`ChapterInsights` 返回空结构。作品域、Provider、模型目录、角色绑定和向量索引已使用数据库。
 
 ## sort_order 策略

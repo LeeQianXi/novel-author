@@ -175,7 +175,7 @@ function handleLayoutChange() {
             >
               {{ NOVEL_STATUS_META[project.status].label }}
             </UBadge>
-            <span>{{ project.genreLabel }}</span>
+            <span>{{ project.genre }}</span>
             <span>· {{ project.volumes.length }} 卷</span>
           </div>
           <p class="overview__premise">

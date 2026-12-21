@@ -19,6 +19,7 @@ import type {
   NodeTypeVo,
   NovelVo,
   ProviderVo,
+  QueueOverviewVo,
   SemanticSearchResponseVo,
   TaskVo,
   ValidationRuleVo,
@@ -92,7 +93,6 @@ export function toNovelVo(dto: NovelDto): NovelVo {
     id: dto.id,
     title: dto.title,
     genre: dto.genre,
-    genreLabel: formatNovelGenre(dto.genre),
     premise: dto.premise,
     status: dto.status,
     cover: dto.cover,
@@ -226,6 +226,7 @@ export function toApprovalVo(dto: ApprovalDto): ApprovalVo {
   return {
     id: dto.id,
     novelId: dto.novelId,
+    ...(dto.novelTitle === undefined ? {} : { novelTitle: dto.novelTitle }),
     taskId: dto.taskId,
     kind: dto.kind,
     title: dto.title,
@@ -237,7 +238,9 @@ export function toApprovalVo(dto: ApprovalDto): ApprovalVo {
     status: dto.status,
     review: dto.review,
     createdAt: dto.createdAt,
-    createdAtLabel: formatDateTimeLabel(dto.createdAt)
+    createdAtLabel: formatDateTimeLabel(dto.createdAt),
+    updatedAt: dto.updatedAt,
+    updatedAtLabel: formatDateTimeLabel(dto.updatedAt)
   }
 }
 
@@ -245,10 +248,14 @@ export function toTaskVo(dto: TaskDto): TaskVo {
   return {
     id: dto.id,
     novelId: dto.novelId,
+    ...(dto.novelTitle === undefined ? {} : { novelTitle: dto.novelTitle }),
     goalId: dto.goalId,
+    ...(dto.goalTitle === undefined ? {} : { goalTitle: dto.goalTitle }),
     title: dto.title,
     status: dto.status,
     progress: dto.progress,
+    createdAt: dto.createdAt,
+    createdAtLabel: formatDateTimeLabel(dto.createdAt),
     updatedAt: dto.updatedAt,
     updatedAtLabel: formatDateTimeLabel(dto.updatedAt),
     summary: dto.summary
@@ -259,10 +266,17 @@ export function toGoalVo(dto: GoalDto): GoalVo {
   return {
     id: dto.id,
     novelId: dto.novelId,
+    ...(dto.novelTitle === undefined ? {} : { novelTitle: dto.novelTitle }),
     title: dto.title,
     description: dto.description,
     chapterId: dto.chapterId,
+    ...(dto.chapterTitle === undefined ? {} : { chapterTitle: dto.chapterTitle }),
+    ...(dto.hasTasks === undefined ? {} : { hasTasks: dto.hasTasks }),
     status: dto.status,
+    createdAt: dto.createdAt,
+    createdAtLabel: formatDateTimeLabel(dto.createdAt),
+    updatedAt: dto.updatedAt,
+    updatedAtLabel: formatDateTimeLabel(dto.updatedAt),
     summary: dto.summary
   }
 }
@@ -271,6 +285,34 @@ export function toGoalsVo(dto: GoalsDto): GoalsVo {
   return {
     goals: dto.goals.map(toGoalVo),
     currentGoalId: dto.currentGoalId
+  }
+}
+
+function toQueueBucketVo<TDto, TVo, S extends string>(
+  bucket: QueueBucketDto<TDto, S>,
+  map: (dto: TDto) => TVo
+): QueueBucketVo<TVo, S> {
+  return {
+    items: bucket.items.map(map),
+    total: bucket.total,
+    statusCounts: bucket.statusCounts
+  }
+}
+
+export function toQueueOverviewVo(dto: QueueOverviewDto): QueueOverviewVo {
+  return {
+    goals: toQueueBucketVo(dto.goals, toGoalVo),
+    tasks: toQueueBucketVo(dto.tasks, toTaskVo),
+    checkerApprovals: toQueueBucketVo(dto.checkerApprovals, toApprovalVo),
+    userApprovals: toQueueBucketVo(dto.userApprovals, toApprovalVo)
+  }
+}
+
+export function toChapterOptionVo(dto: ChapterOptionDto): ChapterOptionVo {
+  return {
+    id: dto.id,
+    title: dto.title,
+    volumeTitle: dto.volumeTitle
   }
 }
 

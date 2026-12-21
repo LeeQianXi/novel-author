@@ -49,7 +49,7 @@ const projectMenuItems = computed<DropdownMenuItem[]>(() => [
         class="min-w-0 flex-1"
       >
         <span class="block truncate text-sm font-medium text-highlighted">{{ project.title }}</span>
-        <span class="block truncate text-[11px] text-dimmed">{{ project.genreLabel }} · {{ NOVEL_STATUS_META[project.status].label }}</span>
+        <span class="block truncate text-[11px] text-dimmed">{{ project.genre }} · {{ NOVEL_STATUS_META[project.status].label }}</span>
       </span>
       <template #trailing>
         <UIcon

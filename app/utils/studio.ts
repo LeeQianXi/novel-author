@@ -53,22 +53,6 @@ export const NOVEL_STATUS_META: Record<NovelStatus, { label: string, color: Sema
   completed: { label: '已完结', color: 'neutral' }
 }
 
-/** 题材预设中文名称；用户也可填写预设之外的任意题材。 */
-export const NOVEL_GENRE_LABELS: Record<string, string> = {
-  eastern_mystery: '东方悬疑',
-  eastern_fantasy: '东方奇幻',
-  mystery: '悬疑推理',
-  road_fantasy: '公路奇幻',
-  urban: '都市',
-  science_fiction: '科幻',
-  historical: '历史'
-}
-
-/** 获取题材展示文案，未命中的自由题材原样显示。 */
-export function formatNovelGenre(genre: string): string {
-  return NOVEL_GENRE_LABELS[genre] ?? genre
-}
-
 /** 分卷 状态 元数据。 */
 export const VOLUME_STATUS_META: Record<VolumeStatus, { label: string, color: SemanticColor }> = {
   planned: { label: '规划中', color: 'neutral' },
